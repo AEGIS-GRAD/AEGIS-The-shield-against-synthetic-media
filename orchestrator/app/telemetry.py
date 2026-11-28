@@ -66,6 +66,12 @@ JUDGE_ADJUDICATION_LATENCY = Histogram(
 )
 
 # 5. Global Orchestration Requests
+EVIDENCE_SEAL_FAILURES_TOTAL = Counter(
+    "aegis_evidence_seal_failures_total",
+    "Verdicts returned without a sealed evidence record (vault unavailable, disk full, I/O error)",
+    ["reason"],
+)
+
 ORCHESTRATOR_REQUESTS_TOTAL = Counter(
     "aegis_orchestrator_requests_total",
     "Total requests processed by the orchestrator",

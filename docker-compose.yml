@@ -418,6 +418,7 @@ services:
       - "9090:9090"
     volumes:
       - ./security/telemetry/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./security/telemetry/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
     tmpfs:
       - /prometheus:rw,noexec,nosuid,size=256m,mode=1777
       - /tmp:rw,noexec,nosuid,size=16m,mode=1777
@@ -465,9 +466,17 @@ services:
       - "8444:8444" # Live SSE Telemetry & Prometheus /metrics
     volumes:
       - ./security:/app/security:ro
+      # Week 12 Task 3 (DR-4/DR-5): the vault and the Wazuh alert intake used to live
+      # inside the read-only ./security mount, so every live incident and alert write
+      # failed. They now sit on a writable volume; the alert spool stays on /tmp so an
+      # outage of one disk does not take the other with it.
+      - aegis_live_evidence:/data
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=128m,mode=1777
     environment:
+      - AEGIS_VAULT_DIR=/data/vault
+      - AEGIS_ALERT_LOG_DIR=/data/alerts
+      - AEGIS_ALERT_SPOOL_DIR=/tmp/aegis_alert_spool
       - AEGIS_INGESTION_HOST=0.0.0.0
       - AEGIS_INGESTION_PORT=8443
       - AEGIS_TELEMETRY_HOST=0.0.0.0
@@ -528,3 +537,6 @@ services:
 networks:
   aegis_net:
     driver: bridge
+
+volumes:
+  aegis_live_evidence:

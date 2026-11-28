@@ -88,6 +88,8 @@ def test_referenced_scripts_and_suites_exist():
         "security/tests/test_harness_integration.py",
         "security/tests/test_prnu.py",
         "security/tests/test_stream_dos_hardening.py",
+        "security/tests/test_failure_drills.py",
+        "security/telemetry/alert_rules.yml",
         "security/tests/test_llm_prompt_defenses.py",
         "mcp/tests/test_mcp_security_hardening.py",
         "eval/tests/test_poisoning_and_alignment_study_b.py",

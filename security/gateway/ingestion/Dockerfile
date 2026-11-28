@@ -18,7 +18,9 @@ RUN pip install --no-cache-dir --upgrade pip==26.3 setuptools==84.2.1 wheel==0.4
     && pip install --no-cache-dir -r /tmp/requirements.txt && rm -f /tmp/requirements.txt
 
 COPY --chown=appuser:appuser security /app/security
-RUN chown -R appuser:appuser /app
+# /data = writable evidence/alert volume (Week 12 Task 3); created here so Docker
+# initialises the named volume with appuser ownership.
+RUN chown -R appuser:appuser /app && mkdir -p /data/vault /data/alerts && chown -R appuser:appuser /data
 
 ENV PYTHONPATH=/app:/app/security
 ENV AEGIS_INGESTION_HOST=0.0.0.0

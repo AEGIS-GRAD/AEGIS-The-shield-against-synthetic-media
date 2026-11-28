@@ -60,3 +60,9 @@ class OrchestrationResponse(BaseModel):
     guards_applied: Optional[List[str]] = None
     cross_examination_findings: Optional[List[Dict[str, Any]]] = None
     adjudication_latency_ms: Optional[float] = None
+    # Chain of evidence (Week 12 drill DR-5): False means the verdict was produced but
+    # could NOT be sealed in the evidence vault (disk full, vault down). It is not
+    # court-usable evidence until it is re-sealed.
+    evidence_sealed: Optional[bool] = None
+    evidence_record_id: Optional[str] = None
+    evidence_error: Optional[str] = None

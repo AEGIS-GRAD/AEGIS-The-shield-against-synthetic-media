@@ -1,0 +1,61 @@
+# AEGIS Prometheus alert rules - Week 12 Cybersecurity Task 3 (failure drills).
+# One group per drilled failure; each alert names its runbook in
+# security/docs/runbooks/. Loaded by prometheus.yml (rule_files).
+groups:
+  - name: aegis-dr1-detectors
+    rules:
+      - alert: AegisDetectorDown
+        expr: up{job=~"aegis_detector_.*"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: "Detector {{ $labels.job }} is not responding"
+          runbook: "security/docs/runbooks/RB-01_detector_down.md"
+      - alert: AegisCircuitBreakerOpen
+        expr: aegis_circuit_breaker_state == 2
+        for: 15s
+        labels: {severity: warning}
+        annotations:
+          summary: "Circuit breaker OPEN for {{ $labels.detector }}; requests skip this detector"
+          runbook: "security/docs/runbooks/RB-01_detector_down.md"
+
+  - name: aegis-dr3-dr4-live-integrity-and-alerting
+    rules:
+      - alert: AegisIngestionDown
+        expr: up{job="aegis_ingestion"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: "Live ingestion gateway is down - cameras are not being verified"
+          runbook: "security/docs/runbooks/RB-04_siem_down.md"
+      - alert: AegisAlertDeliveryFailing
+        expr: increase(aegis_alerts_delivery_total{status="failed"}[5m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Alerts are failing to reach {{ $labels.destination }} (spooled for retry)"
+          runbook: "security/docs/runbooks/RB-04_siem_down.md"
+      - alert: AegisAlertDeadLetters
+        expr: aegis_alerts_dlq_size > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Alerts reached the dead-letter queue and need manual replay"
+          runbook: "security/docs/runbooks/RB-04_siem_down.md"
+
+  - name: aegis-dr5-evidence
+    rules:
+      - alert: AegisEvidenceNotSealed
+        expr: increase(aegis_evidence_seal_failures_total[5m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Verdicts are being returned without sealed evidence ({{ $labels.reason }})"
+          runbook: "security/docs/runbooks/RB-05_vault_disk_full.md"
+
+  - name: aegis-dr6-llm
+    rules:
+      - alert: AegisPlannerFallingBack
+        expr: sum(rate(aegis_planner_fallbacks_total[5m])) > 0.05
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "LLM planner is falling back to the rule-based baseline"
+          runbook: "security/docs/runbooks/RB-06_llm_provider_down.md"
