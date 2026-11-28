@@ -105,6 +105,7 @@ jobs:
             security/tests/test_dual_mode_gateway.py \
             security/tests/test_device_lifecycle.py \
             security/tests/test_live_ingestion.py \
+            security/tests/test_month3_pentest_live.py \
             -v -rs
 
   injection-suite:
@@ -144,6 +145,7 @@ jobs:
             mcp/tests/test_mcp_security_hardening.py \
             eval/tests/test_poisoning_and_alignment_study_b.py \
             security/tests/test_required_security_ci_gates.py \
+            security/tests/test_month3_pentest.py \
             -v -rs
 
   validator-suite:

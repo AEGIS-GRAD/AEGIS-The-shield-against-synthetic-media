@@ -85,6 +85,22 @@ _DEFAULT_TOKEN_SPECS: List[Tuple[str, str, Set[str], bool]] = [
     ("aegis-mcp-tenant-b-token", "mcp-tenant-b", set(ALL_SCOPES), False),
 ]
 
+# Month 3 pen-test PT3-M01: the demo tokens above are published in the source tree, so
+# they must never authenticate a production deployment. Real tokens come from
+# AEGIS_MCP_TOKENS_JSON.
+_DEMO_TOKEN_DIGESTS: Set[str] = set()
+
+
+def _is_prod_profile() -> bool:
+    return os.environ.get("AEGIS_SECURITY_PROFILE", "dev").strip().lower() == "prod"
+
+
+def _demo_tokens_allowed() -> bool:
+    if _is_prod_profile():
+        return False
+    return os.environ.get("AEGIS_MCP_DISABLE_DEMO_TOKENS", "0").strip().lower() not in {"1", "true", "yes"}
+
+
 # Contextvar allows transport middleware or test harnesses to propagate bearer tokens cleanly
 _CURRENT_AUTH_TOKEN: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
     "aegis_mcp_auth_token",
@@ -154,6 +170,7 @@ class MCPAuthManager:
     def _load_default_tokens(self) -> None:
         for raw, pid, scopes, is_admin in _DEFAULT_TOKEN_SPECS:
             self.register_token(raw, pid, scopes, is_admin=is_admin)
+            _DEMO_TOKEN_DIGESTS.add(_hash_token(raw))
 
     def register_token(
         self,
@@ -202,6 +219,8 @@ class MCPAuthManager:
     def require_auth(self) -> bool:
         if self._require_auth_override is not None:
             return self._require_auth_override
+        if _is_prod_profile():  # PT3-M02: prod never falls back to anonymous all-scope access
+            return True
         return os.environ.get("AEGIS_MCP_REQUIRE_AUTH", "0").strip().lower() in {
             "1",
             "true",
@@ -246,6 +265,9 @@ class MCPAuthManager:
 
         with self._lock:
             combined = dict(self._tokens_by_digest)
+        if not _demo_tokens_allowed():
+            for digest in _DEMO_TOKEN_DIGESTS:
+                combined.pop(digest, None)
         combined.update(self._load_env_tokens())
 
         for stored_digest, principal in combined.items():

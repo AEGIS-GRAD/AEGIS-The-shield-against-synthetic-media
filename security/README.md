@@ -33,6 +33,14 @@ pytest security/ -v
 - Dual-profile security gateway (PROD zero-trust enforce vs. DEV permissive sandbox)
 - Real-time Server-Sent Events (SSE) telemetry hub & attack injection bridge
 
+To run the Month 3 full pen-test (77 vectors across every entry point; see
+[`docs/month3_pentest_log.md`](./docs/month3_pentest_log.md)):
+
+```bash
+pytest security/tests/test_month3_pentest.py security/tests/test_month3_pentest_live.py -v
+cd security/gateway/validator && pytest tests/test_month3_pentest_gateway.py -v
+```
+
 To run the automated 8-vector penetration test suite against the live streaming gateway:
 
 ```bash
