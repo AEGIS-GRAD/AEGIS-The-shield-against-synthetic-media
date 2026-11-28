@@ -2,7 +2,7 @@
 
 This directory houses AEGIS's **5-layer security and DevSecOps engineering stack** protecting both verification paths (file uploads and live surveillance feeds), internal service-to-service communication, AI reasoning pipelines, forensic evidence custody, and CI/CD supply-chain gates.
 
-For a curated reading guide and complete table of contents covering every SecDevOps document across the repository, start with **[`docs/README.md`](docs/README.md)** and **[`THREAT_MODEL_full.md`](../shared/threat_model/THREAT_MODEL_full.md)**.
+For a curated reading guide and complete table of contents covering every SecDevOps document across the repository, start with **[`docs/README.md`](docs/README.md)**, **[`docs/thesis_security_evaluation.md`](docs/thesis_security_evaluation.md)**, and **[`THREAT_MODEL_full.md`](../shared/threat_model/THREAT_MODEL_full.md)**.
 
 ---
 
@@ -30,7 +30,7 @@ For a curated reading guide and complete table of contents covering every SecDev
 
 | Path | Responsibility | Key Modules / Entrypoints |
 |---|---|---|
-| [`docs/`](docs/README.md) | Architecture specs, pentest logs, audit reports, IR SOPs & SQL cookbooks | [`docs/README.md`](docs/README.md), [`secdevops_architecture_master.md`](docs/secdevops_architecture_master.md), [`ci_branch_protection_guide.md`](docs/ci_branch_protection_guide.md) |
+| [`docs/`](docs/README.md) | Architecture specs, thesis security evaluation, pentest logs, failure-drill runbooks, audit reports, IR SOPs & SQL cookbooks | [`docs/README.md`](docs/README.md), [`thesis_security_evaluation.md`](docs/thesis_security_evaluation.md), [`secdevops_architecture_master.md`](docs/secdevops_architecture_master.md), [`ci_branch_protection_guide.md`](docs/ci_branch_protection_guide.md) |
 | [`gateway/`](gateway/README.md) | Edge upload validation & live camera ingestion gateway | `validator/app/main.py`, `ingestion/server.py`, `ingestion/telemetry.py`, `rtsp_bridge/bridge.py`, `nginx.conf.template`, `nginx.mtls.conf.template` |
 | [`transport/`](transport/) | Camera & inter-service PKI, device lifecycle, session binding, mesh audit | `generate_certs.py`, `device_lifecycle.py`, `session_binding.py`, `mtls_service_mesh.py`, `audit_mesh_connections.py` |
 | [`stream_integrity/`](stream_integrity/README.md) | Stateful temporal sequence & timestamp validation | `stream_validator.py`, `tests/test_stream_validator.py` |
@@ -68,6 +68,8 @@ python security/attacks/generate_attack_streams.py --output-dir security/fixture
 | **Dynamic penetration test runners** | `pytest security/tests/run_surveillance_pentest.py security/tests/run_prod_pentest.py -v` |
 | **Month 3 full pen-test (77 vectors, [log](./docs/month3_pentest_log.md))** | `pytest security/tests/test_month3_pentest.py security/tests/test_month3_pentest_live.py -v` |
 | **Month 3 pen-test: gateway image/audio/video/text vectors** | `cd security/gateway/validator && pytest tests/test_month3_pentest_gateway.py -v` |
+| **Failure drills & runbook verification ([report](./docs/failure_drills_report.md))** | `pytest security/tests/test_failure_drills.py -v -rs` |
+| **Standalone offline bundle verifier ([CLI](../tools/evidence_verifier/README.md))** | `python tools/evidence_verifier/aegis_verify.py tools/evidence_verifier/sample_bundles/ && pytest tools/evidence_verifier/tests/ -v` |
 
 ---
 
