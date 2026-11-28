@@ -1,0 +1,38 @@
+# ==============================================================================
+# AEGIS Development Port Mappings Overlay (Pen-test R-04 / Week 12)
+#
+# Production (default):  docker compose up
+#   Only exposes :8081 (API Gateway) and :8443 (Camera Ingestion).
+#   Internal detector microservices (8000-8006) remain unexposed to host network.
+#
+# Development / Local Testing:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# ==============================================================================
+services:
+  orchestrator:
+    ports:
+      - "8000:8000"
+
+  detector_video_classifier:
+    ports:
+      - "8001:8000"
+
+  detector_aasist:
+    ports:
+      - "8002:8000"
+
+  detector_rppg:
+    ports:
+      - "8003:8000"
+
+  detector_syncnet:
+    ports:
+      - "8004:8000"
+
+  detector_text:
+    ports:
+      - "8005:8000"
+
+  detector_image:
+    ports:
+      - "8006:8000"

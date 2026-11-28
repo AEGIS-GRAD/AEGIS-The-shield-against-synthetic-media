@@ -231,6 +231,11 @@ def log_decision(
         db.close()
 
 
+class GroundTruthAlreadyConfirmedError(ValueError):
+    """Raised when attempting to re-label a job whose ground truth has already been confirmed."""
+    pass
+
+
 def normalize_ground_truth_label(label: str) -> str:
     """Normalizes ground-truth labels to canonical AUTHENTIC or SYNTHETIC."""
     norm = (label or "").strip().upper()
@@ -343,6 +348,11 @@ def confirm_ground_truth(
         )
         if not rows:
             return []
+
+        if any(row.ground_truth_label is not None for row in rows):
+            raise GroundTruthAlreadyConfirmedError(
+                f"Ground truth already confirmed for job '{job_id}'. Re-labeling is not permitted."
+            )
 
         now = datetime.now(timezone.utc)
         updated = [_apply_ground_truth_to_row(row, norm_gt, confirmed_by, now) for row in rows]

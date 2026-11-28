@@ -100,8 +100,7 @@ services:
       context: ./orchestrator
       dockerfile: Dockerfile
     container_name: aegis_orchestrator
-    ports:
-      - "8000:8000"
+    # Internal orchestrator port moved to docker-compose.dev.yml for production hardening
     volumes:
       - ./orchestrator:/app:ro
       - ./capability_manifests:/capability_manifests:ro
@@ -156,9 +155,9 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m,mode=1777
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - NEXT_PUBLIC_INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - NEXT_PUBLIC_GATEWAY_URL=http://localhost:8081
       - NEXT_PUBLIC_ORCHESTRATOR_URL=http://localhost:8000
+      - ORCHESTRATOR_URL=http://orchestrator:8000
       - NPM_CONFIG_CACHE=/tmp/.npm
     networks:
       - aegis_net
@@ -234,11 +233,7 @@ services:
       context: ./detectors/aasist
       dockerfile: Dockerfile
     container_name: aegis_detector_aasist
-    # [DEVSECOPS EXCEPTION] Exposing port 8002 directly to the host bypasses the API Gateway
-    # (auth, rate-limiting, logging). This is kept for local AI team testing convenience.
-    # MUST BE REMOVED IN PRODUCTION to enforce routing through Nginx (see docker-compose.mtls.yml).
-    ports:
-      - "8002:8000"
+    # Detector port moved to docker-compose.dev.yml for production hardening (enforces routing via Gateway)
     volumes:
       - ./detectors/aasist:/app:ro
       - ./shared:/shared:ro
@@ -266,9 +261,7 @@ services:
       context: ./detectors/rppg
       dockerfile: Dockerfile
     container_name: aegis_detector_rppg
-    # [DEVSECOPS EXCEPTION] Host port kept for local AI team testing convenience; stripped in docker-compose.mtls.yml.
-    ports:
-      - "8003:8000"
+    # Detector port moved to docker-compose.dev.yml for production hardening
     volumes:
       - ./detectors/rppg:/app:ro
       - ./shared:/shared:ro
@@ -295,8 +288,7 @@ services:
       context: ./detectors/syncnet
       dockerfile: Dockerfile
     container_name: aegis_detector_syncnet
-    ports:
-      - "8004:8000"
+    # Detector port moved to docker-compose.dev.yml for production hardening
     volumes:
       - ./detectors/syncnet:/app:ro
       - ./shared:/shared:ro
@@ -323,8 +315,7 @@ services:
       context: ./detectors/image
       dockerfile: Dockerfile
     container_name: aegis_detector_image
-    ports:
-      - "8006:8000"
+    # Detector port moved to docker-compose.dev.yml for production hardening
     volumes:
       - ./detectors/image:/app:ro
       - ./shared:/shared:ro
@@ -351,8 +342,7 @@ services:
       context: ./detectors/text-detector
       dockerfile: Dockerfile
     container_name: aegis_detector_text
-    ports:
-      - "8005:8000"
+    # Detector port moved to docker-compose.dev.yml for production hardening
     volumes:
       - ./detectors/text-detector:/app:ro
       - ./detectors/text-detector/models:/app/models:ro
@@ -391,9 +381,7 @@ services:
       context: ./detectors/video-classifier
       dockerfile: Dockerfile
     container_name: aegis_detector_video_classifier
-    # Host port kept for local AI team testing convenience; stripped in docker-compose.mtls.yml.
-    ports:
-      - "8001:8000"
+    # Detector port moved to docker-compose.dev.yml for production hardening
     volumes:
       - ./detectors/video-classifier:/app:ro
       - ./detectors/video-classifier/models:/app/models:ro

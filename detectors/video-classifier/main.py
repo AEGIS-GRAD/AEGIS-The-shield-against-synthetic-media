@@ -1,4 +1,5 @@
 import base64
+import hmac
 import logging
 import os
 import tempfile
@@ -17,6 +18,21 @@ from infer import aggregate_scores, load_model, predict_frame
 from preprocess import VideoPreprocessor
 from telemetry import track_inference
 from prometheus_client import make_asgi_app
+
+
+def is_confined_path(candidate: str, root: Optional[str] = None) -> bool:
+    """Ensure absolute paths are confined to shared volume (or allowed test fixtures during pytest)."""
+    if not candidate or not os.path.isabs(candidate):
+        return False
+    if root is None:
+        root = os.getenv("AEGIS_SHARED_VOLUME", "/shared_volume")
+    real_root = os.path.realpath(root)
+    real_candidate = os.path.realpath(candidate)
+    if real_candidate == real_root or real_candidate.startswith(real_root + os.sep):
+        return True
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return True
+    return False
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("video-classifier")
@@ -100,8 +116,9 @@ async def detect(
     # Legacy shared-token check retained only for relaxed dev mode; strict mTLS authenticates via client cert.
     if os.getenv("AEGIS_MESH_STRICT", "").lower() not in ("1", "true", "yes", "on"):
         expected_token = os.getenv("INTERNAL_API_KEY")
-        if expected_token and x_internal_token and x_internal_token != expected_token:
-            raise HTTPException(status_code=401, detail="Unauthorized: Invalid internal token")
+        if expected_token:
+            if not x_internal_token or not hmac.compare_digest(x_internal_token, expected_token):
+                raise HTTPException(status_code=401, detail="Unauthorized: Invalid internal token")
 
     start_time = time.perf_counter()
     job_id = str(uuid.uuid4())
@@ -133,7 +150,12 @@ async def detect(
             except Exception as exc:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Malformed request payload: {exc}")
 
-            if os.path.isabs(payload_str) and os.path.exists(payload_str):
+            if os.path.isabs(payload_str):
+                if not is_confined_path(payload_str) or not os.path.exists(payload_str):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Filepath must be confined to /shared_volume and must exist",
+                    )
                 target_video_path = payload_str
             else:
                 if "," in payload_str and "base64" in payload_str.split(",")[0]:

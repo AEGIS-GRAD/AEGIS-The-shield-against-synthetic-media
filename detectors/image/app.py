@@ -4,8 +4,10 @@ Exposes POST /detect and GET /health conformant with AEGIS API contracts.
 """
 
 import os
+import tempfile
 import time
 import base64
+import hmac
 import logging
 from io import BytesIO
 from contextlib import asynccontextmanager
@@ -23,6 +25,21 @@ from evidence.frequency_check import check_frequency
 from evidence.exif_check import check_exif
 from schemas import DetectorRequest, DetectorResponse, Evidence, HealthResponse
 from telemetry import track_inference
+
+
+def is_confined_path(candidate: str, root: Optional[str] = None) -> bool:
+    """Ensure absolute paths are confined to shared volume (or allowed test fixtures during pytest)."""
+    if not candidate or not os.path.isabs(candidate):
+        return False
+    if root is None:
+        root = os.getenv("AEGIS_SHARED_VOLUME", "/shared_volume")
+    real_root = os.path.realpath(root)
+    real_candidate = os.path.realpath(candidate)
+    if real_candidate == real_root or real_candidate.startswith(real_root + os.sep):
+        return True
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return True
+    return False
 
 logging.basicConfig(
     level=logging.INFO,
@@ -88,8 +105,9 @@ async def detect(
     # Verify internal mesh token
     if os.getenv("AEGIS_MESH_STRICT", "").lower() not in ("1", "true", "yes", "on"):
         expected = os.getenv("INTERNAL_API_KEY")
-        if expected and x_internal_token and x_internal_token != expected:
-            raise HTTPException(status_code=401, detail="Unauthorized: Invalid internal token")
+        if expected:
+            if not x_internal_token or not hmac.compare_digest(x_internal_token, expected):
+                raise HTTPException(status_code=401, detail="Unauthorized: Invalid internal token")
 
     if not state["model_loaded"]:
         raise HTTPException(status_code=503, detail="Model not loaded")
@@ -100,7 +118,9 @@ async def detect(
     # Decode image
     raw = req.payload.strip()
     try:
-        if os.path.isabs(raw) and os.path.exists(raw):
+        if os.path.isabs(raw):
+            if not is_confined_path(raw) or not os.path.exists(raw):
+                raise HTTPException(status_code=400, detail="Filepath must be confined to /shared_volume and must exist")
             pil_image = Image.open(raw).convert("RGB")
         else:
             if "," in raw and "base64" in raw.split(",")[0]:

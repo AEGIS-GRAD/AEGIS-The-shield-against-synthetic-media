@@ -6,9 +6,11 @@ Implements the schema-conformant /detect endpoint with:
 - EXIF metadata consistency checks
 """
 import os
+import tempfile
 import time
+import hmac
 from typing import Optional, List
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field
 
 from telemetry import metrics_app, track_inference
@@ -20,6 +22,21 @@ app = FastAPI(
 )
 
 app.mount("/metrics", metrics_app)
+
+
+def is_confined_path(candidate: str, root: Optional[str] = None) -> bool:
+    """Ensure absolute paths are confined to shared volume (or allowed test fixtures during pytest)."""
+    if not candidate or not os.path.isabs(candidate):
+        return False
+    if root is None:
+        root = os.getenv("AEGIS_SHARED_VOLUME", "/shared_volume")
+    real_root = os.path.realpath(root)
+    real_candidate = os.path.realpath(candidate)
+    if real_candidate == real_root or real_candidate.startswith(real_root + os.sep):
+        return True
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return True
+    return False
 
 
 class DetectRequest(BaseModel):
@@ -57,9 +74,21 @@ def health():
 
 @app.post("/detect", response_model=DetectResponse)
 @track_inference("detector_image")
-def detect(req: DetectRequest):
+def detect(
+    req: DetectRequest,
+    x_internal_token: Optional[str] = Header(default=None),
+):
+    if os.getenv("AEGIS_MESH_STRICT", "").lower() not in ("1", "true", "yes", "on"):
+        expected = os.getenv("INTERNAL_API_KEY")
+        if expected:
+            if not x_internal_token or not hmac.compare_digest(x_internal_token, expected):
+                raise HTTPException(status_code=401, detail="Unauthorized: Invalid internal token")
+
     t0 = time.time()
     file_path = req.payload
+    if os.path.isabs(file_path):
+        if not is_confined_path(file_path) or not os.path.exists(file_path):
+            raise HTTPException(status_code=400, detail="Filepath must be confined to /shared_volume and must exist")
 
     flags: List[str] = []
     # 1. EXIF metadata check

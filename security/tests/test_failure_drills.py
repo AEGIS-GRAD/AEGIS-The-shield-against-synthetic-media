@@ -728,8 +728,7 @@ def test_dr6_provider_refuses_connections_planner_falls_back(llm_cut):
     print(f"DR6 refused-provider fallback: {took:.2f}s")
 
 
-@pytest.mark.xfail(strict=True, reason="Hand-off H-8 (AI team): planner retries every model with a full "
-                                       "timeout, so a hung provider costs len(PLANNER_MODELS) x timeout")
+# Hand-off H-8 resolved: capped at one timeout budget
 def test_dr6_hung_provider_costs_at_most_one_timeout(llm_cut):
     hole = Blackhole()
     try:
