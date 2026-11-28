@@ -10,10 +10,11 @@ independent mTLS-authenticated node in the service mesh when deployed separately
 
 from __future__ import annotations
 
+import hmac
 import os
 from typing import Any, Dict, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 try:
@@ -53,7 +54,16 @@ def health() -> Dict[str, str]:
 
 
 @app.post("/judge", response_model=JudgeReport)
-def judge(req: JudgeRequest) -> JudgeReport:
+def judge(
+    req: JudgeRequest,
+    x_internal_token: Optional[str] = Header(default=None),
+) -> JudgeReport:
+    if os.getenv("AEGIS_MESH_STRICT", "").lower() not in ("1", "true", "yes", "on"):
+        expected = os.getenv("INTERNAL_API_KEY")
+        if expected:
+            if not x_internal_token or not hmac.compare_digest(x_internal_token, expected):
+                raise HTTPException(status_code=401, detail="Unauthorized: Invalid internal token")
+
     return _get_judge().judge_file(
         raw_responses=req.raw_responses,
         conditions=req.conditions,

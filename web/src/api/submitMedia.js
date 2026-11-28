@@ -6,7 +6,6 @@
 import { logger } from "./systemLogger";
 
 const API_GATEWAY_URL = process.env.NEXT_PUBLIC_API_GATEWAY_URL || "http://localhost:8081";
-const INTERNAL_API_KEY = process.env.NEXT_PUBLIC_INTERNAL_API_KEY || "aegis-secret-key-change-in-prod";
 const ORCHESTRATOR_BASE_URL = process.env.NEXT_PUBLIC_ORCHESTRATOR_URL || "http://localhost:8000";
 
 export const DEMO_PRESETS = [
@@ -178,7 +177,6 @@ export async function submitMediaGateway(file) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Internal-Token": INTERNAL_API_KEY,
         },
         body: JSON.stringify({
           job_id: `job-${Date.now()}`,
@@ -193,9 +191,6 @@ export async function submitMediaGateway(file) {
 
       response = await fetch(endpoint, {
         method: "POST",
-        headers: {
-          "X-Internal-Token": INTERNAL_API_KEY,
-        },
         body: formData,
         signal: AbortSignal.timeout ? AbortSignal.timeout(2000) : undefined,
       });
@@ -261,23 +256,23 @@ export async function submitMediaWithProgress(file, onProgress) {
     is_audio: isAudio,
   });
 
-  // Attempt real Orchestrator connection
-  logger.info("Orchestrator", `Sending health check to ${ORCHESTRATOR_BASE_URL}/health...`);
+  // Attempt real Orchestrator connection via Next.js server route /api/analyze
+  logger.info("Orchestrator", `Sending health check to /api/analyze...`);
 
   let probe;
   try {
-    probe = await fetch(`${ORCHESTRATOR_BASE_URL}/health`, {
+    probe = await fetch(`/api/analyze`, {
       method: "GET",
-      signal: AbortSignal.timeout ? AbortSignal.timeout(1500) : undefined,
+      signal: AbortSignal.timeout ? AbortSignal.timeout(2500) : undefined,
     });
   } catch (err) {
-    logger.error("Orchestrator", `Backend unreachable at ${ORCHESTRATOR_BASE_URL}/health. Connection refused or timeout.`, {
+    logger.error("Orchestrator", `Backend unreachable via /api/analyze. Connection refused or timeout.`, {
       error: err.message,
-      target_url: `${ORCHESTRATOR_BASE_URL}/health`,
+      target_url: `/api/analyze`,
     });
 
     throw new Error(
-      `BACKEND OFFLINE: Failed to connect to Python Orchestrator at ${ORCHESTRATOR_BASE_URL}. Go to the terminal to see what the error is and verify uvicorn/fastapi is running.`
+      `BACKEND OFFLINE: Failed to connect to Python Orchestrator via server route. Go to the terminal to verify backend is running.`
     );
   }
 
@@ -288,28 +283,25 @@ export async function submitMediaWithProgress(file, onProgress) {
     );
   }
 
-  logger.info("Orchestrator", `Health check OK. Dispatching media to ${ORCHESTRATOR_BASE_URL}/orchestrate...`);
+  logger.info("Orchestrator", `Health check OK. Dispatching media to /api/analyze...`);
 
   const formData = new FormData();
   formData.append("file", file);
 
   let orchestrateRes;
   try {
-    orchestrateRes = await fetch(`${ORCHESTRATOR_BASE_URL}/orchestrate`, {
+    orchestrateRes = await fetch(`/api/analyze`, {
       method: "POST",
-      headers: {
-        "X-API-Key": INTERNAL_API_KEY,
-      },
       body: formData,
       signal: AbortSignal.timeout ? AbortSignal.timeout(45000) : undefined,
     });
   } catch (err) {
-    logger.error("Orchestrator", `POST /orchestrate network request failed`, {
+    logger.error("Orchestrator", `POST /api/analyze network request failed`, {
       error: err.message,
-      target_url: `${ORCHESTRATOR_BASE_URL}/orchestrate`,
+      target_url: `/api/analyze`,
     });
     throw new Error(
-      `PIPELINE NETWORK FAILURE: Failed to post media to ${ORCHESTRATOR_BASE_URL}/orchestrate. Go to the terminal to see what the error is.`
+      `PIPELINE NETWORK FAILURE: Failed to post media to /api/analyze. Go to the terminal to see what the error is.`
     );
   }
 

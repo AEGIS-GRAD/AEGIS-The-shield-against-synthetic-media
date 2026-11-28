@@ -147,7 +147,14 @@ def call_judge_llm(
 
     last_policy_reason: Optional[str] = None
     t0 = time.time()
+    deadline = t0 + DEFAULT_JUDGE_TIMEOUT_S
     for model_name in DEFAULT_JUDGE_MODELS:
+        remaining_budget = deadline - time.time()
+        if remaining_budget <= 0:
+            logger.warning("Debate Judge LLM total timeout budget exhausted across models")
+            last_policy_reason = "LLM_TIMEOUT_BUDGET_EXHAUSTED"
+            break
+        timeout_for_call = min(DEFAULT_JUDGE_TIMEOUT_S, max(0.1, remaining_budget))
         payload = {
             "model": model_name,
             "messages": messages,
@@ -155,7 +162,7 @@ def call_judge_llm(
             "response_format": {"type": "json_object"},
         }
         try:
-            with httpx.Client(timeout=DEFAULT_JUDGE_TIMEOUT_S, **tls_kwargs) as client:
+            with httpx.Client(timeout=timeout_for_call, **tls_kwargs) as client:
                 resp = client.post(target_url, headers=headers, json=payload)
             latency = round(time.time() - t0, 3)
 

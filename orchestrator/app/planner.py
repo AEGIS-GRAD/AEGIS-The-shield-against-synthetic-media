@@ -564,7 +564,13 @@ def call_llm(
     }
 
     t0 = time.time()
+    deadline = t0 + PLANNER_TIMEOUT_S
     for model_name in PLANNER_MODELS:
+        remaining_budget = deadline - time.time()
+        if remaining_budget <= 0:
+            logger.warning("Planner LLM total timeout budget exhausted across candidate models")
+            break
+        timeout_for_call = min(PLANNER_TIMEOUT_S, max(0.1, remaining_budget))
         payload = {
             "model": model_name,
             "messages": messages,
@@ -573,7 +579,7 @@ def call_llm(
         }
         try:
             if httpx is not None:
-                with httpx.Client(timeout=PLANNER_TIMEOUT_S, **tls_kwargs) as client:
+                with httpx.Client(timeout=timeout_for_call, **tls_kwargs) as client:
                     resp = client.post(
                         target_url,
                         headers=headers,
@@ -586,7 +592,7 @@ def call_llm(
                     target_url,
                     headers=headers,
                     json=payload,
-                    timeout=PLANNER_TIMEOUT_S,
+                    timeout=timeout_for_call,
                 )
             else:
                 return None, "NO_HTTP_CLIENT_AVAILABLE", 0.0

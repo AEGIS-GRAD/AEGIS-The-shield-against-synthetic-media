@@ -88,6 +88,8 @@ export default function LivePage() {
         });
         if (res.ok) {
           setInjectFeedback("Attack payload dispatched to gateway (:8444)");
+        } else if (res.status === 403) {
+          setInjectFeedback("Attack injection disabled in production (403)");
         } else {
           setInjectFeedback("Gateway responded with status " + res.status);
         }

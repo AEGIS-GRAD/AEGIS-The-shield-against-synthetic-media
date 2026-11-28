@@ -295,13 +295,25 @@ def submit_ground_truth_feedback(
     """
     engine = _get_reliability_engine()
     try:
+        from db import GroundTruthAlreadyConfirmedError
+    except ImportError:
+        try:
+            from app.db import GroundTruthAlreadyConfirmedError
+        except ImportError:
+            GroundTruthAlreadyConfirmedError = ValueError
+
+    try:
         result = engine.confirm_and_update(
             job_id=job_id,
             ground_truth_label=payload.ground_truth_label,
             confirmed_by=payload.confirmed_by,
             apply_to_manifests=payload.apply_to_manifests,
         )
+    except GroundTruthAlreadyConfirmedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
     except ValueError as exc:
+        if "already confirmed" in str(exc) or "409" in str(exc):
+            raise HTTPException(status_code=409, detail=str(exc))
         raise HTTPException(status_code=422, detail=str(exc))
 
     if not result.get("updated_claims"):
