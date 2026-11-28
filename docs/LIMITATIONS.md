@@ -1,7 +1,7 @@
 # AEGIS — Detector Limitations Discovered During Benchmarking
 
 **Author:** Role 3 — Benchmarking & Limitations
-**Status:** Week 4 baseline + Month 2 addendum — updated after each benchmark pass
+**Status:** Week 4 baseline + Month 2 addendum + Month 3 update (2026-11-28) — current state is in [Section 9](#9-month-2-limitation-status-m2-l1-to-m2-l15), [Section 10](#10-month-3-findings) and [Section 11](#11-known-failure-conditions-by-detector-month-3); Sections 1–8 are kept as the historical record
 **Feeds:** Month 2/3 debate-layer design, `orchestrator/app/rules.py` eligibility logic, and live surveillance pipeline
 **Cross-references:** `docs/failure_notes.md`, `capability_manifests/*.json`, `eval/scripts/test_edge_cases.py`
 
@@ -291,13 +291,13 @@ The three guardrails implemented in Week 3 (duration, luminance, occlusion) exis
 - [ ] **AASIST input guardrails** — runtime `insufficient_signal` path matching rPPG's implementation. *(Note: ~~video-classifier guardrails~~ resolved in Month 2 via startup checkpoint validation and MTCNN alignment).*
 - [ ] **Night-vision / IR footage handling** — current luminance guardrail is not calibrated for IR (which has high luminance values but is monochromatic).
 - [ ] **Compression-level metadata enrichment** — `ffprobe` bitrate and codec history added to orchestrator `metadata.py` as an eligibility signal.
-- [ ] **Per-frame score distribution surfaced to debate layer** — not just aggregated mean from the video-classifier.
-- [ ] **VAD pre-filter for AASIST** — to isolate speech segments before scoring.
-- [ ] **Fix Score-Inversion Trap in Streaming rPPG (M2-L1)** — Prevent flat signal from emitting `score=1.000` (SYNTHETIC) in `detectors/rppg/streaming/streaming.py`.
-- [ ] **Eliminate Temporal Blind Spots during Gap Resets (M2-L2)** — Implement graceful interpolation or state carry-over for face-tracking interruptions.
-- [ ] **Streaming rPPG Face ROI & Luminance Guardrails (M2-L3)** — Port MTCNN bounding-box and minimum luminance checks into `detectors/rppg/streaming/`.
+- [x] **Per-frame score distribution surfaced to debate layer** — not just aggregated mean from the video-classifier. *Month 3: frame scores, maximum, variance and flagged-frame ratio reach the video claim (`debate/claim_wrapper.py`).*
+- [x] **VAD pre-filter for AASIST** — to isolate speech segments before scoring. *Month 3: non-speech input now returns `not_applicable` (`detectors/aasist/vad_filter.py`). It gates the whole clip; it does not cut out speech segments.*
+- [ ] **Fix Score-Inversion Trap in Streaming rPPG (M2-L1)** — Prevent flat signal from emitting `score=1.000` (SYNTHETIC) in `detectors/rppg/streaming/streaming.py`. *Partial, see Section 9.*
+- [ ] **Eliminate Temporal Blind Spots during Gap Resets (M2-L2)** — Implement graceful interpolation or state carry-over for face-tracking interruptions. *Partial, see Section 9.*
+- [ ] **Streaming rPPG Face ROI & Luminance Guardrails (M2-L3)** — Port MTCNN bounding-box and minimum luminance checks into `detectors/rppg/streaming/`. *Partial, see Section 9.*
 - [ ] **Calibrate Streaming rPPG Logistic Mapping (M2-L4)** — Fit `snr_midpoint_db` and `snr_slope` against empirical benchmark distributions.
-- [ ] **Wire Streaming rPPG into Live Surveillance Pipeline (M2-L5)** — Integrate multi-modal physiological verification alongside MobileNetV3 in `live_pipeline/`.
+- [ ] **Wire Streaming rPPG into Live Surveillance Pipeline (M2-L5)** — Integrate multi-modal physiological verification alongside MobileNetV3 in `live_pipeline/`. *Partial, see Section 9.*
 - [x] **Calibrate Feed-Integrity Fusion Weights (M2-L6)** — Resolved in Month 3 (Task 4): Redesigned fusion into tiers (`security/fusion/feed_fusion.py`). Tier 1 enforces hard alerts on broken hash chain, sequence gaps, or PRNU failure; Tier 2 decouples clean-stream AI scores from 0.5 dilution; and anti-flapping hysteresis prevents flapping on clean streams. Validated with `capability_manifests/fusion.json` and surveillance benchmark re-run.
 - [ ] **Remove Placeholder Evidence Fallbacks in SIEM Alerts (M2-L7)** — Replace empty-string SHA-256 and dummy camera IP with authentic forensic hardware bindings.
 - [ ] **Fix Sliding Window Anomaly Attribution (M2-L8)** — Attribute stream anomalies across all overlapping temporal windows in `live_pipeline.py`.
@@ -494,5 +494,114 @@ The three guardrails implemented in Week 3 (duration, luminance, occlusion) exis
 
 ---
 
-*Last updated: Month 2 wrap-up (2026-10-27). Append new findings here after each benchmark pass — do not delete earlier entries, mark resolved items with a strikethrough.*
+## 9. Month 2 Limitation Status (M2-L1 to M2-L15)
+
+Checked on 2026-11-28 against `main` at commit `e68a1cd`. **Resolved** means the described defect is gone from the path it was reported on. **Partial** means part of it is fixed, or it is fixed in one code path and not another. **Open** means no effective fix, or the fix has not been verified by a real measurement.
+
+Totals: **4 resolved, 8 partial, 3 open.**
+
+Tests re-run for this table (Windows, Python 3.13): streaming rPPG limitation tests, engine streaming rPPG tests and fusion tests (49 passed); `debate/tests` (170 passed).
+
+| ID | Limitation | Status | Evidence | What remains |
+|---|---|---|---|---|
+| M2-L1 | Flat signal scored as 100% synthetic | **Partial** | `engine/edge_model/streaming_rppg.py` returns `motionless_face` with score 0.5. `detectors/rppg/streaming/streaming.py:132` still returns 1.0, and `test_m2_l1_flat_signal_returns_confident_synthetic` still passes. | Fix or retire the detector-folder implementation. In `engine/live_pipeline.py:131` the neutral 0.5 is still blended at weight 0.4; exclude it. |
+| M2-L2 | Warm-up and gap blind spots | **Partial** | The engine detector reports `warming_up` with progress. The detector-folder version still resets on gaps over 1 s (test passes). | The 6 s without evidence remains. The engine detector does not reset on face loss, so it joins samples from before and after a gap into one pulse trace. |
+| M2-L3 | Unvalidated ROI, whole-frame sampling | **Partial** | The engine detector returns `not_applicable` without a face. `roi_mean_rgb(box=None)` still averages the whole frame (test passes). | No skin or luminance check on the face box in either path. |
+| M2-L4 | Uncalibrated SNR-to-score mapping | **Open** | `snr_midpoint_db=1.0`, `snr_slope=0.6` unchanged (test passes). The engine detector uses `1 - spectral purity`, also unfitted; `streaming-rppg.json` has `checkpoint: null`. | Fit and validate on labelled streams. |
+| M2-L5 | rPPG missing from the live pipeline | **Partial** | rPPG is wired into `engine/live_pipeline.py` and `security/gateway/ingestion/live_inference.py`. | `live_pipeline/live_pipeline.py`, used by the surveillance benchmark, is still spatial only. Gateway inference is off by default (M3-L22). |
+| M2-L6 | Equal-weight fusion degeneracy | **Resolved** | Tiered fusion in `security/fusion/feed_fusion.py`; `test_m2_l6_resolved_tiered_fusion_decouples_ai_score` passes. | No calibrator is passed by default, so the "calibrated" score is the raw score. |
+| M2-L7 | Placeholder evidence in alerts | **Partial** | Gateway integrity alerts in `server.py` pass the frame hash and camera ID. `build_incident_alert()` still defaults to `192.168.10.50` and the empty-string hash (`feed_fusion.py:339-345, 384`; test passes). | Reject alerts that lack evidence instead of filling it in. |
+| M2-L8 | Window anomaly attribution; PCE not thresholded | **Partial** | PCE below 50 now raises a Tier 1 alert (`test_m2_l8_resolved_prnu_pce_thresholded_in_fusion` passes). `live_pipeline.py:273` still clears window anomalies every stride. | Keep anomalies for the full 16-frame window. Other reports that call M2-L8 resolved cover only the PCE half. |
+| M2-L9 | AASIST dropped before the judge | **Resolved** | `aasist` is in `DEBATE_KNOWN_DETECTORS`; adapter and rule are covered by `debate/tests`. | Applies to the single-file path. The bundle path does not call the judge (M3-L16). |
+| M2-L10 | Hard-coded operating conditions | **Resolved** | `media_metadata.py` measures luminance and face presence; `judge_bridge.build_operating_conditions` uses them. | Face presence is one yes/no from a Haar cascade over 10 frames, and an unknown value defaults to "face present". |
+| M2-L11 | 65% abstention, false-synthetic on `067.mp4` | **Partial** | [Task 7 report](../eval/reports/task7_judge_abstention_report.md), frozen scores: false-synthetic 1 → 0; `INTEGRITY_UNKNOWN` 13 → 1 of 20. | `UNCERTAIN` rose 0 → 15, so non-decisive cases went from 65% to 80%. The 5% figure comes from projected checkpoint scores, not a model run. |
+| M2-L12 | Judge fixtures from random weights | **Open** | `eval/scripts/build_judge_cases.py` still reads `week_benchmark_raw.csv`; no regenerated fixture set exists. | Rebuild the 20 cases from the deployed checkpoint and re-run the judge. |
+| M2-L13 | Circular surveillance benchmark | **Open** | `benchmark_surveillance_pipeline.py:66-74` and `benchmark_month2_vs_month1.py:239-240` still set hash and PRNU flags from the scenario name. `security/fixtures/` is git-ignored. The report note saying the hash chain is "verified cryptographically" does not match the script. | Compute both checks from the stream bytes; publish reproducible fixtures. |
+| M2-L14 | Planner latency over the 3 s SLA | **Partial** | Compact prompt, decision cache and local tier are implemented. All 34 records in `planner_latency_benchmark_results.json` used the mock planner, and the script adds simulated model time. | Measure against a real local model. The reported P95 of 0.159 s is not evidence that the SLA is met. |
+| M2-L15 | Load test without inference | **Resolved** | [Load test with models in the loop](../eval/reports/live_inference_load_test_report.md), re-reported here, not re-run. | The result is itself a limit: 2 feeds at 25 FPS on a 16-thread CPU (M3-L23). |
+
+---
+
+## 10. Month 3 Findings
+
+"Verified" means it was reproduced or read directly in code or raw data on 2026-11-28. "Reported" means it comes from a Month 3 report and was not re-run.
+
+### 10.1 Evaluation integrity (read this before citing any Month 3 number)
+
+| ID | Finding | Evidence | Consequence |
+|---|---|---|---|
+| M3-L1 | The image row of the full-system benchmark is generated from random distributions, not model inference. | Verified: `run_full_system_benchmark.py:273-305` | 95.0% / AUC 0.9879 / ECE 0.071 / 39.9 ms must not be cited. |
+| M3-L2 | The video, image and audio calibrators were fitted on generated scores (100 samples each). The image data is labelled for the replaced detector. The audio loader's real-inference branch reads class 1 as synthetic while the service treats class 0 as spoof. The video calibrator predates the DF40 checkpoint. | Verified: `eval/calibration/datasets.py`, checkpoint JSON `num_samples`, `detectors/aasist/app.py:268`. For audio, generated data is inferred: 100 samples exceeds the 53 fixture clips. | Calibrated video, image and audio probabilities and their ECE values are unsupported, including thresholded ablation results. The text Platt calibrator (72 real predictions) is not affected. |
+| M3-L3 | The video cross-dataset generalization matrix is produced by `simulate_model_inference()`. | Verified: `evaluate_video_generalization.py:71-162` | No cross-dataset claim can be made from it, for either checkpoint. |
+| M3-L4 | RQ1 and RQ2 use simulated detector outputs; RQ1 and planner latency use a mock planner. Alignment study A uses a rule-based simulated planner. Study B injects scores, and its "LLM judge" falls back to hand-written rules without an API key. | Verified: `run_rq1_rq2_evidence_package.py`, `run_reliability_loop_eval.py`, `benchmark_planner_latency.py`, `run_alignment_study_b.py:166-230` | These show how the logic behaves under assumed detector behaviour. The p-values do not describe real detectors. Which judge study B's published run used is not recorded. |
+| M3-L5 | Several benchmark values are constants: live-path accuracy, AUC, ECE and Brier; edge EER (5.2% / 5.5%); text latency (147.2 ms); most peak RAM figures; Month 2 real-time ratio 1.9406. | Verified: `run_full_system_benchmark.py:451-503, 588`; `profile_edge_hardware.py:343-352` | Not measurements. |
+| M3-L6 | Report text contradicts raw data. Dubbed audio is described as 0% → 100% detection; the CSV gives 40% → 80% at 0.5 and 40% → 33% at 0.65. The benchmark reports 0 false-authentics for fusion; its CSV has 1. It states temperature T=1.42; the file holds 0.22. "65% → 20% abstention" and "85.7% → 91.5%" compare different systems, sample sets and metrics. | Verified: `multimodal_ablation_results.csv`, `full_system_benchmark_raw.csv` | Correct both reports before any of this reaches a paper. |
+
+### 10.2 Video
+
+| ID | Finding | Evidence |
+|---|---|---|
+| M3-L7 | On the 60-clip ablation set the DF40 model alone reaches 58.3% balanced accuracy: 100% detection and 10% false alarms on the 20 nominal clips, but 54.5% false alarms overall and 85.7% on 7 authentic low-light clips. 10 of 38 manipulated clips were certified authentic. | Verified from CSV |
+| M3-L8 | The service crops the tight MTCNN box with no margin or alignment; training used aligned crops with a 1.3× margin. The training guide asks for this fix before deployment. The ablation applied the 1.3× margin in its own script, so its numbers do not describe the deployed service. | Verified: `preprocess.py:97-107, 129`; `README_df40_finetune.md` Section H; `run_multimodal_ablation.py:135` |
+| M3-L9 | Weak on lip-only manipulation: held-out `wav2lip` AUC 0.724, recall 25.6% (other held-out methods: AUC above 0.99). | Reported: training guide |
+| M3-L10 | Video evidence is indicative only. `flagged_range` spans the first to last flagged sample, including unflagged frames between them; "blending artifacts" is fixed template wording, not a detected artifact type; Grad-CAM shows model attention, not proof of manipulation. | Verified: `detectors/video-classifier/main.py` |
+
+### 10.3 Image and text
+
+| ID | Finding | Evidence |
+|---|---|---|
+| M3-L11 | Image: on 200 web images, 38% detection, 9% false positives, AUC 0.743. Of AI images detected when clean, JPEG Q25 hides 61%, noise (σ=14) 55%, 4× downscaling 45%. The recommended tiled scoring is not implemented. The 95% baseline on the 300-image set is reported without per-sample data. | Reported: [robustness findings](../eval/reports/robustness/robustness_findings_v1.md) |
+| M3-L12 | Text: on 60 + 60 out-of-distribution samples (LoRA model, CPU), 100% detection but 27% of human texts flagged. 25% homoglyph substitution lowers detection to 88% and raises false positives to 42%; confusable folding is not implemented. The benchmark's 86.7% text row uses these LoRA scores but labels them as the as-is model. | Reported results; label mismatch verified |
+| M3-L13 | The planner reads every manifest, including a stale `detector_image.json` describing the unused MIRROR model, while the container behind that name runs Community Forensics (`image.json`). Mock plans also schedule `image`, `fusion` and `streaming-rppg`, and omit `video-classifier` on a clean video. | Verified: `docker-compose.yml`, manifests, planner benchmark records |
+| M3-L14 | The registry does not control deployment: no service reads `registry.json`. It marks the as-is text model active while Compose enables the LoRA model by default. Only text has a live gate evaluator; image and video pass the regression check on previously recorded metrics. | Verified: `model_registry/gate.py:590-608`, `docker-compose.yml` |
+| M3-L15 | The registry demo used 16 samples and showed no accuracy gain from LoRA. On a clean clone, 4 registry tests fail while copying files; the traced one is the git-ignored `eval/data/text/text_eval_manifest.jsonl`. | Demo reported; test run verified (16 passed, 4 failed with verifier tests) |
+
+### 10.4 Bundles
+
+| ID | Finding | Evidence |
+|---|---|---|
+| M3-L16 | **A media bundle can be certified AUTHENTIC while one item is flagged fake.** Video 0.02 + text 0.90 gives 0.326, `AUTHENTIC`, agreement `disagree`; video 0.02 + audio 0.80 gives 0.332, `AUTHENTIC`. The design note says disagreement falls back to `UNCERTAIN`; `bundle_fusion.py` does not do this. | Verified by running `fuse_bundle` and `compute_agreement` |
+| M3-L17 | The bundle endpoint uses weighted averaging, not the judge, does not run SyncNet, and does not log the decision. | Verified: `main.py` `orchestrate_bundle`, `bundle_router.py` |
+| M3-L18 | Evidence bundles: all 11 samples behave as expected (6 accepted, 5 tampered rejected), but signatures are HMAC with a default key committed in the repository. Anyone with the key can produce a bundle that verifies; this is not non-repudiation. | Verified: verifier run; `aegis_verify.py:39` |
+
+### 10.5 MCP
+
+| ID | Finding | Evidence |
+|---|---|---|
+| M3-L19 | Authentication is off unless `AEGIS_MCP_REQUIRE_AUTH=1` or a token is supplied; path-root confinement is optional. | Verified: `mcp/mcp_security.py` |
+| M3-L20 | The Compose `mcp` service is a placeholder (`tail -f /dev/null`); the server is not deployed by the stack. | Verified: `docker-compose.yml` |
+| M3-L21 | 44 server tests pass. The client end-to-end test was not run (MCP SDK not installed on the check machine). The 12-case penetration test was written by the team and not independently repeated. | Test run verified; pen test reported |
+
+### 10.6 Live path
+
+| ID | Finding | Evidence |
+|---|---|---|
+| M3-L22 | **The default deployment runs no AI on the live path.** Without `AEGIS_LIVE_INFERENCE=1` the gateway uses a fixed score of 0.10, so an intact stream reads `AUTHENTIC` whatever it shows. Compose does not set the flag, and the ingestion image does not copy `engine/`. | Verified: `server.py:85, 636-642`, `docker-compose.yml`, ingestion `Dockerfile` |
+| M3-L23 | With inference on: 2 feeds at 25 FPS pass; 4 feeds reach p95 4.5 s. Memory grew about 53 MB/h in a 60-minute soak (WATCH). Mean fake probability was 0.88 on the authentic sample feed and 0.84 on the deepfake feed. | Reported: [load test](../eval/reports/live_inference_load_test_report.md), [soak](../eval/reports/live_inference_soak_report.md) |
+| M3-L24 | Three live implementations behave differently. `engine/live_pipeline.py` has no integrity checks or uncertain verdict, and during warm-up its default 0.5 is returned as `authentic`. | Verified: code |
+| M3-L25 | Edge figures are CPU emulation, not Jetson hardware. Mean window latency 217 ms meets the 267 ms budget but p95 is 323 ms; the profile uses random frames and covers only the spatial model and rPPG. PRNU separation was tested on three sample videos, not physical cameras. | Reported; p95 verified from JSON |
+
+---
+
+## 11. Known Failure Conditions by Detector (Month 3)
+
+| Detector | Known failure conditions | How the system reacts today |
+|---|---|---|
+| Video classifier (DF40 EfficientNet-B0) | Low light; lip-only manipulation; dubbed audio over real frames; crop mismatch (M3-L7 to L9). Compression remains a documented risk. | Judge lowers weight in low light. The service itself has no input-quality refusal. |
+| rPPG (file) | Under 2 s, very dark, occluded face; face-swaps that keep the donor pulse. Returned neutral 0.5 on 27 of 60 ablation clips. | `inconclusive` guardrails; low weight. |
+| Streaming rPPG | 6 s warm-up; unfitted score mapping; flat signal scores 1.0 in the detector-folder version; gaps are joined in the engine version. | Partial guardrails (Section 9). |
+| SyncNet | Silent, dark or occluded input; legitimate dubbing. Gave only 0.92, 0.65 or 0.5 on the 60 clips, including 0.92 on authentic ones; adding it to video raised nominal false alarms from 10% to 20%. | `not_applicable` for missing input; dubbing rule needs metadata saying the audio is dubbed. |
+| AASIST | Under 1 s; codec and re-encoding mismatch; unfitted calibration (M3-L2). | VAD returns `not_applicable` for non-speech. Short-clip minimum is a manifest rule. |
+| Image (Community Forensics) | Out-of-distribution web images; JPEG, noise, blur and downscaling; missing EXIF on authentic images. | Under 40% detection on the web set with no abstention rule for it. |
+| Text (desklib) | Under 40 words; 40–149 words weaker; human-text false positives; homoglyphs; code; mixed human/AI documents. | `not_applicable` under 40 words; attenuation to 149; `chunk_disagreement` flag. |
+| Live edge model (MobileNetV3) | Did not separate the authentic and deepfake sample feeds; falls back to the full frame when no face is found. | None. Disabled by default in the gateway. |
+| Feed fusion | Integrity tier relies on flags from its caller; the offline benchmark supplies them by scenario name. | Integrity failure always gives `INTEGRITY_UNKNOWN`. |
+| Judge | High non-decisive rate on uncalibrated video scores; not re-evaluated on clean fixtures. | Abstains. |
+| Bundle fusion | One fake modality can be averaged away (M3-L16). | Agreement field reports `disagree`; the verdict does not change. |
+
+Not yet measured for any detector: demographic bias, and authentic professionally dubbed content. Performance fields in the video, AASIST, SyncNet, rPPG and image manifests are still empty (`PENDING`).
+
+---
+
+*Last updated: Month 3 wrap-up (2026-11-28). Append new findings here after each benchmark pass — do not delete earlier entries, mark resolved items with a strikethrough.*
 
