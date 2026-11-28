@@ -736,6 +736,9 @@ async def start_server():
     context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     if AEGIS_SECURITY_PROFILE == "prod":
         context.verify_mode = ssl.CERT_REQUIRED
+        # Month 3 pen-test PT3-L01: the design (device_authentication_design.md) specifies
+        # mTLS 1.3; create_default_context() alone still negotiates TLS 1.2.
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
     else:
         context.verify_mode = ssl.CERT_OPTIONAL
 

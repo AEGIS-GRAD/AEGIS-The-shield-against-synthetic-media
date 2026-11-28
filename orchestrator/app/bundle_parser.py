@@ -20,6 +20,14 @@ from typing import Optional, Dict, Any
 
 from fastapi import Request
 
+from security.gateway.upload_policy import (
+    SNIFF_BYTES,
+    UploadPolicyError,
+    check_upload,
+    safe_extension,
+    safe_identifier,
+)
+
 FILE_MODALITIES = {"image", "video", "audio"}
 TEXT_FIELD_ALIASES = ("text", "caption", "transcript")
 
@@ -38,21 +46,43 @@ class BundleRequest:
     # keys are modality strings: "image", "text", "video", "audio"
 
 
-async def parse_bundle(request: Request, upload_dir: str) -> BundleRequest:
+async def parse_bundle(
+    request: Request,
+    upload_dir: str,
+    max_file_bytes: Optional[int] = None,
+    enforce_types: bool = False,
+) -> BundleRequest:
     """
     Parse an incoming multipart request into a BundleRequest.
     Saves uploaded files to upload_dir with safe, unique names.
     Raises ValueError if the request contains no recognisable modalities.
+
+    Security (Month 3 pen-test, security/gateway/upload_policy.py):
+      * bundle_id must be a safe identifier - it is embedded in file names (PT3-B01).
+      * each file is capped at max_file_bytes (PT3-B02).
+      * with enforce_types (prod profile) each file must match its field's modality
+        allowlist and magic bytes (PT3-B03, PT3-B04).
+    Policy violations raise UploadPolicyError (a ValueError carrying an HTTP status).
     """
     form = await request.form()
-    bundle_id = str(form.get("bundle_id") or uuid.uuid4())
+    bundle_id = safe_identifier(str(form.get("bundle_id") or uuid.uuid4()), "bundle_id")
     bundle = BundleRequest(bundle_id=bundle_id)
 
     # ── Handle uploaded files ─────────────────────────────────────────────
     for modality in FILE_MODALITIES:
         file_field = form.get(modality)
         if file_field and hasattr(file_field, "filename") and file_field.filename:
-            suffix = os.path.splitext(file_field.filename)[1].lower() or ".bin"
+            suffix = safe_extension(file_field.filename) or ".bin"
+            file_field.file.seek(0, os.SEEK_END)
+            size = file_field.file.tell()
+            file_field.file.seek(0)
+            if max_file_bytes is not None and size > max_file_bytes:
+                raise UploadPolicyError(413, f"'{modality}' file exceeds the {max_file_bytes} byte limit.")
+            if enforce_types:
+                head = file_field.file.read(SNIFF_BYTES)
+                file_field.file.seek(0)
+                check_upload(file_field.filename, head, size,
+                             max_bytes=max_file_bytes or size, modality=modality)
             safe_name = f"{bundle_id}_{modality}{suffix}"
             save_path = os.path.join(upload_dir, safe_name)
             with open(save_path, "wb") as out:

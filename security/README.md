@@ -66,6 +66,8 @@ python security/attacks/generate_attack_streams.py --output-dir security/fixture
 | **Forensic vault soundness & integrity** | `pytest security/tests/test_forensic_soundness.py security/tests/test_evidence_vault.py security/tests/test_unified_evidence_vault.py security/tests/test_alert_routing.py security/tests/test_alert_resilience.py -v` |
 | **Supply chain, weights & CI policy guard** | `pytest security/tests/test_supply_chain_hardening.py security/tests/test_required_security_ci_gates.py -v` |
 | **Dynamic penetration test runners** | `pytest security/tests/run_surveillance_pentest.py security/tests/run_prod_pentest.py -v` |
+| **Month 3 full pen-test (77 vectors, [log](./docs/month3_pentest_log.md))** | `pytest security/tests/test_month3_pentest.py security/tests/test_month3_pentest_live.py -v` |
+| **Month 3 pen-test: gateway image/audio/video/text vectors** | `cd security/gateway/validator && pytest tests/test_month3_pentest_gateway.py -v` |
 
 ---
 

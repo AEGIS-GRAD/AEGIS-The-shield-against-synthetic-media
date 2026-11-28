@@ -22,9 +22,11 @@ import ssl
 import subprocess
 import sys
 import time
-from typing import Dict, Any, List, Set
+from typing import Any, Dict, List, Optional, Set
 
-from fastapi import FastAPI, HTTPException, Request
+import hmac
+
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -104,7 +106,7 @@ class AttackInjectRequest(BaseModel):
         description="Attack vector: prnu_splice, hash_break, timestamp_replay, framerate_flood, sequence_drop"
     )
     camera_id: str = Field(default="camera-001", description="Target camera identifier")
-    frames: int = Field(default=30, description="Number of attack frames to inject")
+    frames: int = Field(default=30, ge=1, le=300, description="Number of attack frames to inject")
 
 
 class IngestionTelemetryHub:
@@ -277,12 +279,30 @@ async def stream_telemetry(request: Request):
     )
 
 
+def _inject_allowed(token: Optional[str]) -> bool:
+    """Month 3 pen-test PT3-L09: in prod this endpoint lets anyone on the network fake
+    COMPROMISED events on the SOC dashboard and drive the camera certificate. It is
+    disabled unless the request carries AEGIS_TELEMETRY_INJECT_TOKEN, or an operator
+    explicitly enables it for a supervised demo (AEGIS_TELEMETRY_INJECT_ENABLED=1)."""
+    if os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower() != "prod":
+        return True
+    if os.environ.get("AEGIS_TELEMETRY_INJECT_ENABLED", "0").strip().lower() in {"1", "true", "yes"}:
+        return True
+    expected = os.environ.get("AEGIS_TELEMETRY_INJECT_TOKEN", "")
+    return bool(expected) and bool(token) and hmac.compare_digest(token.encode(), expected.encode())
+
+
 @telemetry_app.post("/telemetry/inject")
-async def inject_attack(body: AttackInjectRequest):
+async def inject_attack(
+    body: AttackInjectRequest,
+    x_inject_token: Optional[str] = Header(None, alias="X-Inject-Token"),
+):
     """
     Executes an attack injection against the live Ingestion Gateway (8443)
     and broadcasts the adversarial breach event across the telemetry stream (8444).
     """
+    if not _inject_allowed(x_inject_token):
+        raise HTTPException(status_code=403, detail="Attack injection is disabled in the prod profile.")
     profile = os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower()
     repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
     cert_dir = os.path.join(repo_root, "security", "transport", "certs")

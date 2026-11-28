@@ -268,6 +268,16 @@ class SurveillanceEvidenceVault:
 
             sealer = sealer_from_env()
         self.sealer = sealer
+        # Month 3 pen-test PT3-E04/E07: records HMAC'd with the public default key and no
+        # Ed25519 seal can be minted by anyone holding the source tree. Make that visible.
+        self.uses_public_hmac_key = self.signing_key == DEFAULT_SIGNING_KEY
+        self.authenticity_established = self.sealer is not None or not self.uses_public_hmac_key
+        if not self.authenticity_established and os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower() == "prod":
+            logger.critical(
+                "Evidence vault is signing with the PUBLIC development HMAC key and no Ed25519 "
+                "sealer is configured: exported bundles are integrity-checked but forgeable. "
+                "Set AEGIS_VAULT_SIGNING_KEY and/or AEGIS_VAULT_KEYRING_DIR."
+            )
         self.blobs_dir = self.vault_dir / "blobs"
         self.incidents_dir = self.vault_dir / "incidents"
         self.verifications_dir = self.vault_dir / "verifications"

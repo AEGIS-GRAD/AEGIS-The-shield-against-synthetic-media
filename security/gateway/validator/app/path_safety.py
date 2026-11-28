@@ -51,6 +51,11 @@ def is_confined_path(candidate: str, root: str) -> bool:
     """
     if not os.path.isabs(candidate):
         return False
+    # Month 3 pen-test PT3-A03: percent-encoded segments ('%2e%2e') and control
+    # characters are never legitimate in an internal path and may be decoded by a
+    # downstream service after this check has passed.
+    if "%" in candidate or any(ord(ch) < 32 for ch in candidate):
+        return False
     real_root = os.path.realpath(root)
     real_candidate = os.path.realpath(candidate)
     return real_candidate == real_root or real_candidate.startswith(real_root + os.sep)
