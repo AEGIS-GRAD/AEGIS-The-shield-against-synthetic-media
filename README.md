@@ -19,10 +19,19 @@ This repository is organized as a monorepo, where each main component resides in
 - **`debate/`** - Multi-agent arbitration and reporting layer.
 - **`eval/`** - Benchmarking, evaluation, and dataset tools.
 - **`web/`** - Frontend user interface for uploading and viewing reports.
-- **`mcp/`** - Model Context Protocol server exposing AEGIS as tools for external agents.
-- **`security/`** - Wazuh SIEM agent and custom decoders for live monitoring.
-- **`shared/`** - Shared utilities, global configurations, API contracts, and documentation across all microservices.
-- **`.github/workflows/`** - CI/CD pipelines (automated Docker build verification).
+- **`mcp/`** - Model Context Protocol server exposing hardened AEGIS tools (`mcp_security.py`) for external agents.
+- **`security/`** - Zero-trust mTLS mesh, Gateway Upload Validator, stream integrity & PRNU forensics, Evidence Vault, Wazuh SIEM routing, supply-chain hardening, and adversarial attack harness (see [`security/README.md`](security/README.md) & [`security/docs/README.md`](security/docs/README.md)).
+- **`shared/`** - Shared utilities, global configurations, API contracts, and system threat models ([`shared/threat_model/THREAT_MODEL_full.md`](shared/threat_model/THREAT_MODEL_full.md)).
+- **`.github/workflows/`** - CI/CD pipelines including required security gates ([`ci-security-gates.yml`](.github/workflows/ci-security-gates.yml)), supply-chain/container scanning ([`ci-security-supply-chain.yml`](.github/workflows/ci-security-supply-chain.yml)), core tests, Web UI CI, and Docker Compose checks.
+
+## 🛡️ Security & DevSecOps Overview
+
+AEGIS implements defense-in-depth across file verification, live surveillance streams, AI reasoning, forensic custody, and CI/CD:
+
+- **SecDevOps Hub & Documentation Index:** [`security/README.md`](security/README.md) and [`security/docs/README.md`](security/docs/README.md)
+- **Threat Model & §7.6 Acceptance Criteria:** [`shared/threat_model/THREAT_MODEL_full.md`](shared/threat_model/THREAT_MODEL_full.md)
+- **Strict Inter-Service mTLS Overlay:** [`docker-compose.mtls.yml`](docker-compose.mtls.yml)
+- **Required Security CI Gates:** [`ci-security-gates.yml`](.github/workflows/ci-security-gates.yml) & [`ci_branch_protection_guide.md`](security/docs/ci_branch_protection_guide.md)
 
 ## 🎯 Model Scope
 
