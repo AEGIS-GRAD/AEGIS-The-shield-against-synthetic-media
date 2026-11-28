@@ -58,6 +58,7 @@ from telemetry import (
     ORCHESTRATOR_REQUESTS_TOTAL,
     DETECTOR_OVERRULES_TOTAL,
     DETECTOR_CONFIRMED_WRONG_TOTAL,
+    EVIDENCE_SEAL_FAILURES_TOTAL,
     update_circuit_breaker_metrics,
     update_reliability_metrics,
 )
@@ -472,7 +473,14 @@ async def orchestrate(
 
         # Persist full verification, input hash, model versions, calibration version,
         # and debate transcript into the tamper-evident UnifiedEvidenceVault.
+        evidence_sealed = False
+        evidence_record_id = None
+        evidence_error = None
         vault = _get_evidence_vault()
+        if vault is None:
+            evidence_error = "Evidence vault unavailable"
+            EVIDENCE_SEAL_FAILURES_TOTAL.labels(reason="vault_unavailable").inc()
+            logger.critical(f"[{job_id}] Verdict returned WITHOUT sealed evidence: {evidence_error}")
         if vault is not None:
             try:
                 input_bytes = Path(tmp_path).read_bytes()
@@ -497,7 +505,7 @@ async def orchestrate(
                     "rounds": [r.model_dump() for r in judge_report.rounds],
                     "adjudication_latency_ms": judge_report.adjudication_latency_ms,
                 }
-                vault.store_verification(
+                sealed_record = vault.store_verification(
                     job_id=job_id,
                     modality=metadata.modality,
                     input_filename=metadata.filename,
@@ -510,8 +518,15 @@ async def orchestrate(
                     judge_transcript=judge_transcript,
                     siem_alert_tier=judge_report.verdict.siem_alert_tier,
                 )
+                evidence_sealed = True
+                evidence_record_id = getattr(sealed_record, "verification_id", None)
             except Exception as vault_exc:
-                logger.warning(f"Failed to seal verification in UnifiedEvidenceVault: {vault_exc}")
+                # Week 12 drill DR-5: the analysis still answers, but says plainly that this
+                # verdict is not sealed evidence (was a silent warning before).
+                reason = "disk_full" if getattr(vault_exc, "errno", None) == 28 else "io_error"
+                evidence_error = f"Evidence could not be sealed: {vault_exc}"
+                EVIDENCE_SEAL_FAILURES_TOTAL.labels(reason=reason).inc()
+                logger.critical(f"[{job_id}] Verdict returned WITHOUT sealed evidence: {vault_exc}")
 
         return OrchestrationResponse(
             job_id=job_id,
@@ -536,6 +551,9 @@ async def orchestrate(
             guards_applied=judge_report.guards_applied,
             cross_examination_findings=[f.model_dump() for f in judge_report.cross_examination_findings],
             adjudication_latency_ms=judge_report.adjudication_latency_ms,
+            evidence_sealed=evidence_sealed,
+            evidence_record_id=evidence_record_id,
+            evidence_error=evidence_error,
         )
     except Exception as exc:
         err_name = metadata.filename if metadata is not None else safe_filename

@@ -278,13 +278,20 @@ class FileAlertDestination(BaseAlertDestination):
 
     def __init__(self, log_path: Union[str, Path]):
         self.log_path = Path(log_path)
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            # Week 12 drill DR-4: an unavailable sink (read-only/full volume, Wazuh intake
+            # missing) must not crash the service that raises alerts; deliver() returns
+            # False and a ReliableAlertDestination wrapper spools the alert instead.
+            logger.critical(f"Alert sink {self.log_path} is unavailable ({exc}); alerts will be spooled/retried.")
 
     def deliver(self, alert: AEGISAlert) -> bool:
         ndjson_line = alert.to_wazuh_ndjson()
         try:
             with self._lock:
+                self.log_path.parent.mkdir(parents=True, exist_ok=True)
                 with open(self.log_path, "a", encoding="utf-8") as f:
                     f.write(ndjson_line)
                     f.flush()

@@ -1,6 +1,10 @@
 global:
   scrape_interval: 5s
 
+# Week 12 Task 3: alert rules for the drilled failures (see security/docs/runbooks/).
+rule_files:
+  - /etc/prometheus/alert_rules.yml
+
 scrape_configs:
   # ==========================================
   # DETECTOR MICROSERVICES (AI Tier)

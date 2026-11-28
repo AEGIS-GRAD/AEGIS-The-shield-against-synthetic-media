@@ -49,9 +49,68 @@ def _resolve_hmac_key(explicit: Optional[bytes]) -> bytes:
 
 
 def _write_new_manifest(path: Path, data: Dict[str, Any]) -> None:
-    """Append-only manifest write: refuses to overwrite an existing record."""
-    with open(path, "x", encoding="utf-8") as fh:
-        fh.write(json.dumps(data, indent=2))
+    """Append-only manifest write: refuses to overwrite an existing record.
+
+    If the disk fills mid-write the partial file is removed (it was created by this
+    call in exclusive mode, so nothing else can depend on it) - Week 12 drill DR-5.
+    """
+    try:
+        with open(path, "x", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, indent=2))
+    except FileExistsError:
+        raise
+    except OSError:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _repair_torn_tail(path: Path) -> None:
+    """Crash recovery for an append-only JSONL file (Week 12 drill DR-5).
+
+    A line is only acknowledged once its trailing newline is on disk. A file that does
+    not end in a newline therefore holds a torn, never-acknowledged write (disk full or
+    power loss mid-append); it is cut back to the last complete line. Without this the
+    next record parsed the torn line, fell back to the genesis hash and forked the chain.
+    """
+    if not path.exists():
+        return
+    size = path.stat().st_size
+    if size == 0:
+        return
+    with open(path, "rb+") as fh:
+        fh.seek(-1, os.SEEK_END)
+        if fh.read(1) == b"\n":
+            return
+        fh.seek(0)
+        data = fh.read()
+        keep = data.rfind(b"\n") + 1
+        fh.truncate(keep)
+    logger.critical(
+        f"Repaired torn tail of {path.name}: removed {size - keep} bytes of an unacknowledged "
+        "partial write (disk full or crash during append)."
+    )
+
+
+def _append_line(path: Path, line: str) -> None:
+    """Append one JSONL line atomically with respect to failures: either the whole line
+    (including its newline) is on disk, or the file is restored to its previous size."""
+    _repair_torn_tail(path)
+    before = path.stat().st_size if path.exists() else 0
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+    except OSError:
+        try:
+            with open(path, "rb+") as fh:
+                fh.truncate(before)
+        except OSError:
+            pass  # _repair_torn_tail() will clean it up on the next append
+        raise
 
 
 @contextlib.contextmanager
@@ -302,6 +361,7 @@ class SurveillanceEvidenceVault:
 
     def _get_latest_ledger_state(self) -> Tuple[int, str]:
         """Reads the latest index and chain hash from the ledger."""
+        _repair_torn_tail(self.ledger_path)
         if not self.ledger_path.exists() or self.ledger_path.stat().st_size == 0:
             return 0, GENESIS_HASH
 
@@ -342,8 +402,31 @@ class SurveillanceEvidenceVault:
         blob_full_path = blob_dir / blob_filename
         relpath = f"blobs/{prefix}/{blob_filename}"
 
-        if not blob_full_path.exists():
-            blob_full_path.write_bytes(frame_bytes)
+        # Atomic write (Week 12 drill DR-5): a blob interrupted by a full disk used to stay
+        # on disk under its full hash name and was then reused for every later store of
+        # the same content. Write to a temp file, then rename; rewrite a mismatching blob.
+        needs_write = not blob_full_path.exists()
+        if not needs_write:
+            try:
+                needs_write = hashlib.sha256(blob_full_path.read_bytes()).hexdigest() != frame_hash
+            except OSError:
+                needs_write = True
+            if needs_write:
+                logger.critical(f"Blob {relpath} did not match its content hash; rewriting it.")
+        if needs_write:
+            tmp_path = blob_dir / f".{blob_filename}.{uuid.uuid4().hex}.tmp"
+            try:
+                with open(tmp_path, "wb") as fh:
+                    fh.write(frame_bytes)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp_path, blob_full_path)
+            except OSError:
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+                raise
 
         return FrameBlobMeta(
             sha256=frame_hash,
@@ -456,8 +539,7 @@ class SurveillanceEvidenceVault:
             }
             if self.sealer is not None:
                 ledger_entry["seal"] = self.sealer.seal(incident_id, record_hash)
-            with open(self.ledger_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(ledger_entry) + "\n")
+            _append_line(self.ledger_path, json.dumps(ledger_entry))
 
         logger.info(f"Sealed incident {incident_id} at ledger index {new_index} (hash={record_hash[:8]}...)")
         return incident
@@ -547,8 +629,7 @@ class SurveillanceEvidenceVault:
             }
             if self.sealer is not None:
                 ledger_entry["seal"] = self.sealer.seal(verification_id, record_hash)
-            with open(self.ledger_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(ledger_entry) + "\n")
+            _append_line(self.ledger_path, json.dumps(ledger_entry))
 
         logger.info(f"Sealed verification {verification_id} ({modality}) at ledger index {new_index} (hash={record_hash[:8]}...)")
         return record
@@ -676,8 +757,7 @@ class SurveillanceEvidenceVault:
                 "record_hash": record_hash,
                 "signature": signature,
             }
-            with open(self.ledger_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(ledger_entry) + "\n")
+            _append_line(self.ledger_path, json.dumps(ledger_entry))
 
         return record
 
@@ -925,8 +1005,7 @@ class SurveillanceEvidenceVault:
             }
             if self.sealer is not None:
                 cp["seal"] = self.sealer.seal_checkpoint(cp["ledger_size"], cp["head_hash"], cp["head_record_id"])
-            with open(self.checkpoints_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(cp) + "\n")
+            _append_line(self.checkpoints_path, json.dumps(cp))
         return cp
 
     def load_checkpoints(self) -> List[Dict[str, Any]]:

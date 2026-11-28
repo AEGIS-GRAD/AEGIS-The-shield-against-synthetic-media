@@ -2,6 +2,7 @@ import asyncio
 import logging
 import ssl
 import json
+import tempfile
 import os
 import sys
 import time
@@ -31,7 +32,9 @@ try:
 except ImportError:
     from security.forensics.evidence_vault import SurveillanceEvidenceVault
 
-evidence_vault = SurveillanceEvidenceVault()
+# Week 12 drill DR-5 / pen-test: the default vault dir lives inside the read-only
+# ./security mount in compose; deployments point AEGIS_VAULT_DIR at a writable volume.
+evidence_vault = SurveillanceEvidenceVault(vault_dir=os.environ.get("AEGIS_VAULT_DIR") or None)
 
 try:
     from incident_response.alert_router import (
@@ -53,9 +56,34 @@ except ImportError:
     except ImportError:
         AlertRouter = None
 
-LOGS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'logs'))
+LOGS_DIR = os.environ.get("AEGIS_ALERT_LOG_DIR") or os.path.abspath(
+    os.path.join(os.path.dirname(__file__), '..', '..', 'logs'))
 wazuh_file_dest = FileAlertDestination(os.path.join(LOGS_DIR, "wazuh_alerts.jsonl")) if AlertRouter else None
-alert_router = AlertRouter(destinations=[wazuh_file_dest]) if wazuh_file_dest else None
+
+
+def _build_alert_destination(file_dest):
+    """Week 12 drill DR-4: wrap the Wazuh intake file in a disk spool (on a different
+    volume, /tmp by default) with backoff retries, so a SIEM/intake outage delays alerts
+    instead of losing them. Falls back to the bare file sink if the spool is unusable."""
+    if file_dest is None:
+        return None
+    try:
+        try:
+            from incident_response.alert_router import ReliableAlertDestination
+        except ImportError:
+            from security.incident_response.alert_router import ReliableAlertDestination
+        spool_root = os.environ.get("AEGIS_ALERT_SPOOL_DIR") or os.path.join(tempfile.gettempdir(), "aegis_alert_spool")
+        reliable = ReliableAlertDestination(file_dest, spool_dir=spool_root, max_attempts=20,
+                                            base_delay_seconds=1.0, max_delay_seconds=60.0)
+        reliable.start_background(interval_seconds=float(os.environ.get("AEGIS_ALERT_SPOOL_FLUSH_S", "2.0")))
+        return reliable
+    except Exception as spool_err:
+        logger.critical(f"Alert spool unavailable ({spool_err}); alerts go straight to {LOGS_DIR}.")
+        return file_dest
+
+
+alert_destination = _build_alert_destination(wazuh_file_dest)
+alert_router = AlertRouter(destinations=[alert_destination]) if alert_destination else None
 
 HOST = os.environ.get("AEGIS_INGESTION_HOST", "127.0.0.1")
 PORT = int(os.environ.get("AEGIS_INGESTION_PORT", "8443"))
@@ -396,6 +424,37 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     if live_metrics.enabled:
                         live_metrics.record(stream_id, {"stream": stream_id, "seq": seq, "event": "CLOCK_SKEW",
                                                         "skew_ms": skew_ms, "camera": camera_id})
+                    # Week 12 drill DR-3: skew was cut and shown on the HUD but never reached
+                    # the SIEM or the vault. Preserve the frame and route an alert like any
+                    # other integrity failure (verdict INTEGRITY_UNKNOWN, never AUTHENTIC).
+                    skew_incident_id = None
+                    try:
+                        inc = await asyncio.to_thread(
+                            evidence_vault.store_incident,
+                            camera_id=camera_id, threat_type="CLOCK_SKEW", sequence_number=seq,
+                            timestamp_ms=ts, primary_frame_bytes=frame_bytes,
+                            telemetry={"skew_ms": skew_ms, "max_skew_ms": MAX_CLOCK_SKEW_MS},
+                            reasoning_narrative=detail,
+                            severity="CRITICAL" if action == "SOCKET_SEVERED" else "WARNING",
+                            width=payload.get("width"), height=payload.get("height"),
+                        )
+                        skew_incident_id = inc.incident_id
+                    except Exception as vault_err:
+                        logger.warning(f"Vault storage failed for CLOCK_SKEW on {camera_id}: {vault_err}")
+                    if alert_router:
+                        try:
+                            alert_router.build_and_route_alert(
+                                verdict="INTEGRITY_UNKNOWN", combined_score=1.0, integrity_ok=False,
+                                camera_metadata={"camera_id": camera_id, "ip_address": client_ip},
+                                evidence_bundle={
+                                    "forensic_hash": expected_hash, "frame_sequence_range": [seq, seq],
+                                    "broken_at_sequence": seq, "technical_detail": detail,
+                                    "vault_incident_id": skew_incident_id,
+                                },
+                                threat_classification="STREAM_CLOCK_SKEW",
+                            )
+                        except Exception as route_err:
+                            logger.error(f"Alert routing failed for CLOCK_SKEW on {camera_id}: {route_err}")
                     if action == "SOCKET_SEVERED":
                         break
 
