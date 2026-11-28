@@ -71,6 +71,11 @@ class BundleMetadataSummary:
     files_verified: int = 0
     has_ed25519_seal: bool = False
     seal_status: str = "not checked (no --trusted-keys supplied; HMAC/SHA-256 verified)"
+    # Month 3 pen-test PT3-E04: integrity is not authenticity. ESTABLISHED = Ed25519 seal
+    # verified against a trusted keyring; SHARED_SECRET = HMAC with a private deployment key;
+    # NOT_ESTABLISHED = HMAC with the public development key (anyone can mint such a bundle).
+    authenticity: str = "UNKNOWN"
+    authenticity_detail: str = ""
 
 
 @dataclass
@@ -228,7 +233,54 @@ def _verify_optional_ed25519_seal(
     return True, f"Ed25519 kid={chk.kid} (node={chk.node_id}{tsa_note})"
 
 
+AUTH_ESTABLISHED = "ESTABLISHED"
+AUTH_SHARED_SECRET = "SHARED_SECRET"
+AUTH_NOT_ESTABLISHED = "NOT_ESTABLISHED"
+
+
 def verify_bundle(
+    target: Path | str,
+    *,
+    signing_key: bytes = DEFAULT_SIGNING_KEY,
+    trusted_keys_path: Optional[str] = None,
+    tsa_cert_paths: Optional[Sequence[str]] = None,
+    require_authenticity: bool = False,
+) -> VerificationResult:
+    """Verifies integrity (hashes, HMAC chain) and classifies authenticity.
+
+    With ``require_authenticity`` a bundle whose authenticity is not established
+    (public development key, no verified Ed25519 seal) is reported invalid.
+    """
+    res = _verify_bundle_integrity(
+        target,
+        signing_key=signing_key,
+        trusted_keys_path=trusted_keys_path,
+        tsa_cert_paths=tsa_cert_paths,
+    )
+    s = res.summary
+    seal_verified = any(c.name == "ed25519_seal" and c.passed for c in res.checks)
+    if seal_verified:
+        s.authenticity = AUTH_ESTABLISHED
+        s.authenticity_detail = "Ed25519 seal verified against the supplied trusted keyring."
+    elif hmac.compare_digest(signing_key, DEFAULT_SIGNING_KEY):
+        s.authenticity = AUTH_NOT_ESTABLISHED
+        s.authenticity_detail = (
+            "Signed with the public development HMAC key; anyone with the AEGIS source code can "
+            "produce a bundle that passes these checks. Verify with --trusted-keys (Ed25519) or "
+            "the deployment's private --key/--key-env."
+        )
+    else:
+        s.authenticity = AUTH_SHARED_SECRET
+        s.authenticity_detail = "HMAC verified with a private deployment key (shared-secret trust)."
+
+    if require_authenticity and res.is_valid and s.authenticity == AUTH_NOT_ESTABLISHED:
+        res.is_valid = False
+        res.error_reason = "Authenticity not established: " + s.authenticity_detail
+        res.checks.append(CheckResult("authenticity", False, res.error_reason))
+    return res
+
+
+def _verify_bundle_integrity(
     target: Path | str,
     *,
     signing_key: bytes = DEFAULT_SIGNING_KEY,
@@ -462,6 +514,8 @@ def _format_human(res: VerificationResult, *, verbose: bool = False, inspect: bo
         )
     else:
         lines.append(f"       Reason: {res.error_reason}")
+    if res.is_valid and s.authenticity == AUTH_NOT_ESTABLISHED:
+        lines.append("       WARNING: AUTHENTICITY NOT ESTABLISHED - " + s.authenticity_detail)
 
     if verbose:
         for chk in res.checks:
@@ -521,6 +575,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional trusted RFC 3161 TSA certificate path (PEM/DER, repeatable).",
     )
     parser.add_argument(
+        "--require-authenticity",
+        action="store_true",
+        help="Fail bundles whose authenticity is not established (public development key, no verified Ed25519 seal).",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -572,6 +631,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 signing_key=key_bytes,
                 trusted_keys_path=args.trusted_keys,
                 tsa_cert_paths=args.tsa_cert,
+                require_authenticity=args.require_authenticity,
             )
         )
 

@@ -37,6 +37,11 @@ server {
     error_page 429 = @rate_limited;
 
     # Enforce the API key on every request
+    # Month 3 pen-test PT3-C03: if INTERNAL_API_KEY is empty, the map above turns
+    # a *missing* header into a valid token. Reject empty tokens explicitly.
+    if ($http_x_internal_token = "") {
+        return 401 '{"error": "Unauthorized. Missing or invalid X-Internal-Token."}';
+    }
     if ($is_valid_token = 0) {
         return 401 '{"error": "Unauthorized. Missing or invalid X-Internal-Token."}';
     }

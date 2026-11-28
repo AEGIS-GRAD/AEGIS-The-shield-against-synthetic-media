@@ -108,12 +108,22 @@ services:
       - ./debate:/repo/debate:ro # mounted as /repo/debate so `import debate` resolves with PYTHONPATH=/repo
       - ./security:/repo/security:ro
       - ./shared:/shared:ro
+      # Month 3 pen-test PT3-C04: ./security is mounted read-only, so the default
+      # vault dir (security/vault) made every evidence write fail. Evidence now
+      # lives on a dedicated named volume owned by appuser (see orchestrator/Dockerfile).
+      - aegis_evidence_vault:/vault
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m,mode=1777
     networks:
       - aegis_net
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      # PT3-C01: without this the orchestrator ran in the permissive dev profile (no auth).
+      - AEGIS_SECURITY_PROFILE=${AEGIS_SECURITY_PROFILE:-prod}
+      - AEGIS_ANALYST_API_KEY=${AEGIS_ANALYST_API_KEY:-}
+      - AEGIS_CORS_ORIGINS=${AEGIS_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      - AEGIS_VAULT_DIR=/vault
+      - AEGIS_VAULT_SIGNING_KEY=${AEGIS_VAULT_SIGNING_KEY:-}
       - AEGIS_DB_PATH=/tmp/flight_recorder.db
       - DETECTOR_VIDEO_CLASSIFIER_URL=http://detector_video_classifier:8000
       - DETECTOR_RPPG_URL=http://detector_rppg:8000
@@ -482,6 +492,10 @@ services:
       - AEGIS_TELEMETRY_HOST=0.0.0.0
       - AEGIS_TELEMETRY_PORT=8444
       - AEGIS_SECURITY_PROFILE=${AEGIS_SECURITY_PROFILE:-prod}
+      # PT3-C02: nonce-bound hash-chain genesis; the legacy protocol accepts
+      # a verbatim replay of any earlier session from a valid camera cert.
+      - AEGIS_SESSION_BINDING=${AEGIS_SESSION_BINDING:-enforce}
+      - AEGIS_TELEMETRY_INJECT_TOKEN=${AEGIS_TELEMETRY_INJECT_TOKEN:-}
     networks:
       - aegis_net
     healthcheck:
@@ -540,3 +554,4 @@ networks:
 
 volumes:
   aegis_live_evidence:
+  aegis_evidence_vault:

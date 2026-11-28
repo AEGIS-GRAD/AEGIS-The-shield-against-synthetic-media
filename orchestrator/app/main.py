@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import logging
 import os
 import shutil
@@ -21,6 +23,20 @@ try:
     from starlette.status import HTTP_413_CONTENT_TOO_LARGE as HTTP_413_TOO_LARGE
 except ImportError:
     from starlette.status import HTTP_413_REQUEST_ENTITY_TOO_LARGE as HTTP_413_TOO_LARGE
+
+# Shared upload policy (security/gateway/upload_policy.py, cyber-owned). The repo root is
+# on PYTHONPATH as /repo in the container and via conftest in tests.
+for _candidate_root in (Path("/repo"), Path(__file__).resolve().parent.parent.parent):
+    if (_candidate_root / "security" / "gateway" / "upload_policy.py").exists():
+        if str(_candidate_root) not in sys.path:
+            sys.path.append(str(_candidate_root))
+        break
+from security.gateway.upload_policy import (  # noqa: E402
+    SNIFF_BYTES,
+    UploadPolicyError,
+    check_upload,
+    safe_identifier,
+)
 
 from media_metadata import get_input_metadata
 from rules import decide_detectors_to_call
@@ -51,6 +67,7 @@ from bundle_router import route_bundle
 from bundle_fusion import fuse_bundle, BundleFusionResult
 from bundle_agreement import compute_agreement, BundleAgreement
 
+
 # Configure vibrant terminal logging
 logging.basicConfig(
     level=logging.INFO,
@@ -67,6 +84,33 @@ MAX_FILE_SIZE = 100 * 1024 * 1024  # 100MB limit
 # Security Profile: "dev" (permissive for friction-free local dev) vs "prod" (strict zero-trust)
 AEGIS_SECURITY_PROFILE = os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower()
 
+# Month 3 pen-test PT3-F04: keys published in the repo (.env.example, source) or too
+# short to resist guessing. In prod the orchestrator refuses to serve with them.
+_PUBLIC_PLACEHOLDER_KEYS = {
+    "", "your_secure_token_here", "dev_default_key", "aegis-secret-key-change-in-prod",
+    "changeme", "change-me", "secret", "password",
+}
+_MIN_PROD_KEY_LENGTH = 12
+
+
+def _key_fingerprint(value: Optional[str]) -> str:
+    """Short, non-reversible tag for logs (PT3-F14: never log presented key values)."""
+    if not value:
+        return "<none>"
+    return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:10]
+
+
+def _keys_match(presented: Optional[str], expected: Optional[str]) -> bool:
+    """Constant-time comparison (PT3-F13)."""
+    if not presented or not expected:
+        return False
+    return hmac.compare_digest(presented.encode("utf-8"), expected.encode("utf-8"))
+
+
+def _prod_key_is_weak(key: Optional[str]) -> bool:
+    return (key or "").strip() in _PUBLIC_PLACEHOLDER_KEYS or len(key or "") < _MIN_PROD_KEY_LENGTH
+
+
 async def get_api_key(api_key_header: str = Security(api_key_header)):
     # Dual-profile authentication:
     # In 'dev' mode (default), allow requests through without credentials to facilitate local development and frontend testing.
@@ -74,19 +118,59 @@ async def get_api_key(api_key_header: str = Security(api_key_header)):
     if profile != "prod":
         valid_keys = {API_KEY, "dev_default_key", "aegis-secret-key-change-in-prod"}
         if api_key_header and api_key_header not in valid_keys and API_KEY != "dev_default_key":
-            logger.warning(f"Unauthorized API key attempt in dev mode: '{api_key_header}'")
+            logger.warning(f"Unauthorized API key attempt in dev mode ({_key_fingerprint(api_key_header)})")
             raise HTTPException(status_code=HTTP_403_FORBIDDEN, detail="Could not validate credentials")
         return api_key_header or "dev_permissive_key"
 
     # Prod profile: strict authentication required
     expected_key = os.environ.get("INTERNAL_API_KEY", API_KEY)
+    if _prod_key_is_weak(expected_key):
+        logger.critical(
+            "INTERNAL_API_KEY is a published placeholder or shorter than %d characters; "
+            "refusing authenticated requests until it is rotated.", _MIN_PROD_KEY_LENGTH,
+        )
+        raise HTTPException(status_code=503, detail="Service misconfigured: API key must be rotated.")
     if not api_key_header:
         logger.error("Missing X-API-Key header in production security mode.")
         raise HTTPException(status_code=HTTP_403_FORBIDDEN, detail="Authentication required: X-API-Key header missing")
-    if api_key_header != expected_key:
-        logger.warning(f"Invalid API key attempt in prod mode: '{api_key_header}'")
+    if not _keys_match(api_key_header, expected_key):
+        logger.warning(f"Invalid API key attempt in prod mode ({_key_fingerprint(api_key_header)})")
         raise HTTPException(status_code=HTTP_403_FORBIDDEN, detail="Could not validate credentials")
     return api_key_header
+
+
+async def get_analyst_key(
+    api_key: str = Depends(get_api_key),
+    x_analyst_key: Optional[str] = Header(None, alias="X-Analyst-Key"),
+):
+    """Ground-truth feedback rewrites detector reliability (the closed loop), so in prod it
+    needs a second, analyst-only key. The shared service key alone is not enough
+    (Month 3 pen-test PT3-D02: that key is also held by the web frontend)."""
+    if os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower() != "prod":
+        return api_key
+    expected = os.environ.get("AEGIS_ANALYST_API_KEY", "")
+    if _prod_key_is_weak(expected):
+        raise HTTPException(status_code=HTTP_403_FORBIDDEN, detail="Ground-truth feedback is disabled (no analyst key configured).")
+    if not _keys_match(x_analyst_key, expected):
+        logger.warning(f"Rejected ground-truth feedback without a valid analyst key ({_key_fingerprint(x_analyst_key)})")
+        raise HTTPException(status_code=HTTP_403_FORBIDDEN, detail="Analyst credentials required for ground-truth feedback.")
+    return api_key
+
+
+def _enforce_upload_policy(filename: Optional[str], fileobj, size: int, modality: Optional[str] = None) -> None:
+    """SCHEMA.md section 1: extension allowlist + magic bytes (PT3-F05/F07/F15).
+
+    Enforced in prod; in dev the violation is logged so local experiments keep working.
+    """
+    head = fileobj.read(SNIFF_BYTES)
+    fileobj.seek(0)
+    try:
+        check_upload(filename, head, size, max_bytes=MAX_FILE_SIZE, modality=modality)
+    except UploadPolicyError as exc:
+        if os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower() == "prod" or exc.status_code == 413:
+            logger.warning(f"Upload rejected by policy: {exc.detail}")
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+        logger.warning(f"DEV AUDIT: upload would be rejected in prod: {exc.detail}")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -104,13 +188,21 @@ app = FastAPI(title="AEGIS Multi-Modal Orchestrator", lifespan=lifespan)
 # Mount Prometheus metrics endpoint
 app.mount("/metrics", metrics_app)
 
-# Enable CORS for browser frontend access
+# Enable CORS for browser frontend access.
+# Month 3 pen-test PT3-F12: "*" + allow_credentials let any web page drive the API from a
+# victim's browser. Origins now come from AEGIS_CORS_ORIGINS; auth is a header, not a
+# cookie, so credentials are not needed.
+_CORS_ORIGINS = [
+    o.strip()
+    for o in os.environ.get("AEGIS_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+    if o.strip() and o.strip() != "*"
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-API-Key", "X-Analyst-Key", "X-Planner-Mode"],
 )
 
 @app.get("/health")
@@ -148,6 +240,10 @@ def _get_evidence_vault():
 @app.get("/vault/export/{record_id}")
 def export_evidence_bundle(record_id: str, api_key: str = Depends(get_api_key)):
     """Exports a signed, offline-verifiable forensic evidence bundle ZIP for a verification or incident."""
+    try:
+        record_id = safe_identifier(record_id, "record_id")  # PT3-E02: confine to the vault
+    except UploadPolicyError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
     vault = _get_evidence_vault()
     if vault is None:
         raise HTTPException(status_code=503, detail="Forensic evidence vault is not configured.")
@@ -158,11 +254,12 @@ def export_evidence_bundle(record_id: str, api_key: str = Depends(get_api_key)):
             filename=zip_path.name,
             media_type="application/zip",
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError:
+        raise HTTPException(status_code=404, detail=f"Record '{record_id}' not found in forensic vault.")
     except Exception as exc:
-        logger.error(f"Failed to export evidence bundle for '{record_id}': {exc}")
-        raise HTTPException(status_code=500, detail=f"Export failed: {exc}")
+        error_id = uuid.uuid4().hex[:12]
+        logger.error(f"[error_id={error_id}] Failed to export evidence bundle for '{record_id}': {exc}")
+        raise HTTPException(status_code=500, detail=f"Export failed (error_id={error_id}).")
 
 
 _reliability_engine_instance: Optional[ReliabilityFeedbackEngine] = None
@@ -179,8 +276,9 @@ def _get_reliability_engine() -> ReliabilityFeedbackEngine:
 
 
 class GroundTruthFeedbackRequest(BaseModel):
-    ground_truth_label: str = Field(..., description="Confirmed label: AUTHENTIC/REAL or SYNTHETIC/FAKE")
-    confirmed_by: str = Field(default="analyst")
+    ground_truth_label: str = Field(..., max_length=32, description="Confirmed label: AUTHENTIC/REAL or SYNTHETIC/FAKE")
+    # PT3-D05: attribution is written into the audit trail; keep it one short printable line.
+    confirmed_by: str = Field(default="analyst", min_length=1, max_length=128, pattern=r"^[A-Za-z0-9 _.@:-]+$")
     apply_to_manifests: bool = Field(default=True)
 
 
@@ -188,7 +286,7 @@ class GroundTruthFeedbackRequest(BaseModel):
 def submit_ground_truth_feedback(
     job_id: str,
     payload: GroundTruthFeedbackRequest,
-    api_key: str = Depends(get_api_key),
+    api_key: str = Depends(get_analyst_key),
 ):
     """
     Records post-hoc ground-truth confirmation for an orchestration job, marks
@@ -256,6 +354,8 @@ async def orchestrate(
     if profile == "prod" and suffix in DISALLOWED_DANGEROUS_EXTS:
         logger.error(f"Rejected executable file upload in prod mode: '{safe_filename}'")
         raise HTTPException(status_code=415, detail=f"Unsupported media type: executable files are prohibited ({suffix})")
+    # Allowlist + magic bytes (the blocklist above alone let ELF-as-.mp4 and .html through).
+    _enforce_upload_policy(safe_filename, file.file, file_size)
 
     metadata = None
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
@@ -459,9 +559,11 @@ async def orchestrate(
         err_name = metadata.filename if metadata is not None else safe_filename
         m_type = metadata.modality if metadata is not None else "unknown"
         ORCHESTRATOR_REQUESTS_TOTAL.labels(modality=m_type, status="error", verdict="error").inc()
-        logger.error(f"EXCEPTIONAL FAILURE during orchestration processing for file '{err_name}': {exc}")
+        # PT3-F11: the exception text stays in the server log, the client gets a correlation id.
+        error_id = uuid.uuid4().hex[:12]
+        logger.error(f"[error_id={error_id}] EXCEPTIONAL FAILURE during orchestration processing for file '{err_name}': {exc}")
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Orchestration Error: {str(exc)}. Check terminal logs.")
+        raise HTTPException(status_code=500, detail=f"Orchestration Error (error_id={error_id}). Check server logs.")
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
@@ -476,8 +578,13 @@ async def orchestrate_bundle(
     
     upload_dir = tempfile.mkdtemp(prefix="aegis_bundle_")
     try:
-        # 1. Parse the incoming bundle
-        bundle = await parse_bundle(request, upload_dir)
+        # 1. Parse the incoming bundle (policy: PT3-B01..B04)
+        bundle = await parse_bundle(
+            request,
+            upload_dir,
+            max_file_bytes=MAX_FILE_SIZE,
+            enforce_types=os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower() == "prod",
+        )
         job_id = str(uuid.uuid4())
         logger.info(f"Bundle job {job_id}: modalities={list(bundle.items.keys())}")
         # 2. Route each modality to its detector(s)
@@ -514,11 +621,14 @@ async def orchestrate_bundle(
             },
             "status": "ok",
         }
+    except UploadPolicyError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        logger.error(f"Bundle orchestration error: {exc}")
-        raise HTTPException(status_code=500, detail=str(exc))
+        error_id = uuid.uuid4().hex[:12]
+        logger.error(f"[error_id={error_id}] Bundle orchestration error: {exc}")
+        raise HTTPException(status_code=500, detail=f"Bundle orchestration error (error_id={error_id}).")
     finally:
         # Clean up temp files
         import shutil as _shutil

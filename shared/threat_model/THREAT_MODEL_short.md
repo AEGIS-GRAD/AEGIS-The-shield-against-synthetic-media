@@ -71,8 +71,8 @@
 | **SR-12** | Evidence Tampering | Tampering | ISO/IEC 27037 Content-Addressed Storage (CAS) and append-only hash-chained forensic incident vault. | **Solved** |
 | **SR-13** | Alert Loss & SIEM Outage | Repudiation | Dual-mode incident routing with deduplication, HMAC webhook signatures, and dead-letter NDJSON logging. | **Solved** |
 | **SR-14** | SIEM / Wazuh Alert Injection | Tampering | Pydantic JSON contract validation preventing NDJSON line-injection or malformed field escaping. | **Solved** |
-| **SR-15** | Internal Service Impersonation | Spoofing | `INTERNAL_API_KEY` header verification across all microservice boundaries + strict mTLS service mesh. | **Solved** |
-| **SR-16** | Untrusted Media Parsing RCE | Tampering | Deep magic-byte verification in `gateway_validator` restricting parsing to validated formats. | **Solved** |
+| **SR-15** | Internal Service Impersonation | Spoofing | `INTERNAL_API_KEY` header verification + strict mTLS service mesh. Month 3 pen-test: detectors still accept a *missing* token (R-02). | **Partial** |
+| **SR-16** | Untrusted Media Parsing RCE | Tampering | Magic-byte + allowlist verification in `gateway_validator`, and since Month 3 also on `/orchestrate` and `/orchestrate/bundle` (`upload_policy.py`). | **Solved** |
 | **SR-17** | Text & Image Evasion | Spoofing | Unicode NFKC normalization + zero-width strip; FFT/DCT frequency grid anomaly detection in MIRROR. | **Solved / Partial** |
 | **SR-18** | Poisoned / Malicious Weights | Tampering | SHA-256 weight hash pinning in manifests + `weights_only=True` PyTorch deserialization (safetensors). | **Solved** |
 | **SR-19** | MCP Tool Exploitation | Elevation | Strict Pydantic parameter schemas, unprivileged container isolation, read-only mounts (`:ro`). | **Partial** |
@@ -80,6 +80,8 @@
 ---
 
 ## 5. Residual Risks & Ongoing Tracking
+
+The final residual-risk register (R-01 to R-14) is in [`THREAT_MODEL_full.md` section 7.7](THREAT_MODEL_full.md); the Month 3 pen-test (77 vectors, 28 working attacks fixed) is in [`security/docs/month3_pentest_log.md`](../../security/docs/month3_pentest_log.md). The highest open risks are R-01 (service key in the browser), R-02 (detector auth gaps), R-04 (Ed25519 sealing not provisioned) and R-06 (adaptive adversarial ML).
 
 1. **Open-Domain Adversarial Perturbations (AML.T0015):** While multi-modal corroboration (audio + video + rPPG + text) prevents single-model evasion, white-box adaptive perturbations remain an active research challenge tracked as Partial/Residual.
 2. **C2PA Root Private Key Compromise:** Addressed via standard PKI key management practices; production deployment requires Hardware Security Modules (HSM) and automated certificate revocation (CRL/OCSP).

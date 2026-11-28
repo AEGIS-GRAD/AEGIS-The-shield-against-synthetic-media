@@ -405,6 +405,15 @@ async def _extract_contract_payload(
             file_bytes = fh.read()
         return req.job_id, True, file_bytes, path_ext, raw_payload
 
+    # Month 3 pen-test PT3-I05: a path the gateway cannot open cannot be inspected, and
+    # forwarding it would let the detector read content no magic-byte/polyglot/bomb check
+    # ever saw. Fail closed unless explicitly allowed for a lab setup.
+    if os.environ.get("AEGIS_GATEWAY_ALLOW_UNINSPECTED_PATHS", "0").strip().lower() not in {"1", "true", "yes"}:
+        logger.warning("Rejected uninspectable path payload: %s", raw_payload)
+        raise HTTPException(
+            status_code=404,
+            detail="Payload path is not visible to the gateway, so its content cannot be inspected",
+        )
     return req.job_id, True, None, path_ext, raw_payload
 
 

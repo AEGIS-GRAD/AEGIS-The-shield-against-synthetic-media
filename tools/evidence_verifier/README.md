@@ -101,6 +101,28 @@ python tools/evidence_verifier/aegis_verify.py bundle.zip --trusted-keys trusted
 
 ---
 
+### Integrity vs. authenticity (Month 3 pen-test PT3-E04)
+
+Passing every check above proves the bundle was **not modified** since it was signed. It does
+not prove **who** signed it. The default HMAC key is committed to the repository, so anyone with
+the source code can mint a bundle that passes checks 1-6. The verifier therefore reports an
+`authenticity` field (also in `--json`):
+
+| `authenticity` | Meaning |
+|---|---|
+| `ESTABLISHED` | Ed25519 seal verified against `--trusted-keys` |
+| `SHARED_SECRET` | HMAC verified with a private deployment key (`--key`, `--key-file`, `--key-env`) |
+| `NOT_ESTABLISHED` | HMAC verified with the public development key - printed as a `WARNING` line |
+
+For court use, run with `--require-authenticity`: bundles whose authenticity is `NOT_ESTABLISHED`
+then fail with exit code `1`.
+
+```bash
+python tools/evidence_verifier/aegis_verify.py bundle.zip --trusted-keys trusted_keys.json --require-authenticity
+```
+
+---
+
 ## 5. Independent Teammate Verification Protocol (Demo Sign-Off)
 
 To validate zero-reliance portability, a second team member should perform this test on a clean shell (without starting Docker, Orchestrator, or reading `aegis_verify.py` source code):

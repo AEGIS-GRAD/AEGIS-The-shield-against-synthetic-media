@@ -492,6 +492,9 @@ def test_valid_png_multipart_and_jpeg_json_forward_cleanly():
 @respx.mock
 def test_valid_text_multipart_and_confined_path_forward_cleanly(monkeypatch):
     monkeypatch.setattr(config, "SHARED_VOLUME_ROOT", "/shared_volume")
+    # Since the Month 3 pen-test (PT3-I05) a path the gateway cannot open is rejected
+    # unless this lab opt-in is set; /shared_volume/essay.txt does not exist on the test host.
+    monkeypatch.setenv("AEGIS_GATEWAY_ALLOW_UNINSPECTED_PATHS", "1")
     monkeypatch.setattr(
         "app.path_safety.is_confined_path",
         lambda cand, root: cand.startswith("/shared_volume/") and ".." not in cand,

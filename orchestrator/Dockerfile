@@ -28,7 +28,9 @@ RUN pip install --no-cache-dir --upgrade pip==26.3 setuptools==84.2.1 wheel==0.4
 
 # Copy entire orchestrator source into /app
 COPY --chown=appuser:appuser . /app
-RUN chown -R appuser:appuser /app
+# /vault is the evidence-vault mount point; creating it here makes Docker
+# initialise the named volume with appuser ownership (Month 3 pen-test PT3-C04).
+RUN chown -R appuser:appuser /app && mkdir -p /vault && chown appuser:appuser /vault
 
 # Set working directory to the inner app folder where main.py and logic modules reside
 WORKDIR /app/app
