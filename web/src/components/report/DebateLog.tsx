@@ -17,8 +17,11 @@ export interface DebateLogProps {
   judgeScore: number | string;
   siemTier: string;
   justification: string;
-  crossExam?: string | string[] | null;
+  crossExam?: any;
   guards?: string[];
+  llmModel?: string | null;
+  llmFallbackUsed?: boolean | null;
+  judgeMode?: string | null;
 }
 
 export function DebateLog({
@@ -30,8 +33,18 @@ export function DebateLog({
   justification,
   crossExam,
   guards = [],
+  llmModel,
+  llmFallbackUsed,
+  judgeMode,
 }: DebateLogProps) {
-  const crossExamList = normaliseCrossExam(crossExam);
+  const crossExamList = Array.isArray(crossExam)
+    ? crossExam.map((item: any) =>
+        typeof item === "string"
+          ? item
+          : item?.finding || item?.summary || item?.description || (item?.detector_id ? `${item.detector_id}: ${JSON.stringify(item)}` : JSON.stringify(item))
+      )
+    : normaliseCrossExam(crossExam);
+  const usedQwen = Boolean(llmModel && llmModel.toLowerCase().includes("qwen") && !llmFallbackUsed);
 
   return (
     <Panel
@@ -41,20 +54,33 @@ export function DebateLog({
             <Gavel className="size-4 text-accent" />
             <span>Multi-Agent Debate &amp; Judge Reasoning</span>
           </span>
-          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-accent-soft text-accent border border-accent/30">
-            MONTH 2 ADJUDICATION
-          </span>
+          <div className="flex items-center gap-2">
+            {usedQwen ? (
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                LLM: {llmModel}
+              </span>
+            ) : (
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                {llmFallbackUsed ? "DETERMINISTIC FALLBACK" : (judgeMode === "expert_deterministic_judge" ? "DETERMINISTIC JUDGE" : "DETERMINISTIC")}
+              </span>
+            )}
+          </div>
         </div>
       }
       subtitle="3-Round Cross-Modal Examination & Determinist Adjudication"
     >
       {transcript && transcript.length > 0 ? (
         <div className="space-y-3">
-          {transcript.map((entry, idx) => {
-            const isJudge = entry.speaker === "judge_agent";
-            const isSynthetic = entry.polarity === "SYNTHETIC";
-            const isAuthentic = entry.polarity === "AUTHENTIC";
-            const isNA = entry.polarity === "NOT_APPLICABLE";
+          {transcript.map((rawEntry: any, idx) => {
+            const speaker = String(rawEntry.speaker || rawEntry.round_name || (rawEntry.round_number === 3 ? "judge_agent" : "orchestrator"));
+            const round = rawEntry.round ?? rawEntry.round_number ?? idx + 1;
+            const polarity = String(rawEntry.polarity || rawEntry.details?.final_verdict || "INFO");
+            const confidence = Number(rawEntry.confidence ?? rawEntry.details?.calibrated_score ?? 0);
+            const claim = String(rawEntry.claim || rawEntry.summary || "");
+            const isJudge = speaker === "judge_agent" || rawEntry.round_number === 3;
+            const isSynthetic = polarity === "SYNTHETIC";
+            const isAuthentic = polarity === "AUTHENTIC";
+            const isNA = polarity === "NOT_APPLICABLE";
 
             return (
               <div
@@ -73,16 +99,16 @@ export function DebateLog({
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-mono uppercase font-bold px-1.5 py-0.2 rounded bg-muted text-muted-foreground border">
-                      R{entry.round}
+                      R{round}
                     </span>
                     <span className="text-xs font-semibold capitalize text-foreground">
-                      {entry.speaker.replace(/_/g, " ")}
+                      {speaker.replace(/_/g, " ")}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    {entry.confidence > 0 && (
+                    {confidence > 0 && (
                       <span className="text-[10px] font-mono text-muted-foreground">
-                        conf: {(entry.confidence * 100).toFixed(0)}%
+                        conf: {(confidence * 100).toFixed(0)}%
                       </span>
                     )}
                     <span
@@ -95,11 +121,11 @@ export function DebateLog({
                           : "bg-muted text-muted-foreground border"
                       )}
                     >
-                      {entry.polarity}
+                      {polarity}
                     </span>
                   </div>
                 </div>
-                <p className="text-xs sm:text-sm text-foreground/90 leading-relaxed">{entry.claim}</p>
+                <p className="text-xs sm:text-sm text-foreground/90 leading-relaxed">{claim}</p>
               </div>
             );
           })}

@@ -53,6 +53,8 @@ class OrchestrationResponse(BaseModel):
     judge_verdict: Optional[str] = None            # JudgeVerdictClass string value
     judge_score: Optional[float] = None            # calibrated score from CourtAdmissibleVerdict
     judge_mode: Optional[str] = None               # "expert_deterministic_judge" | "llm_agentic_judge"
+    llm_model: Optional[str] = None
+    llm_fallback_used: Optional[bool] = None
     siem_alert_tier: Optional[str] = None          # "P1_CRITICAL" | "P2_ELEVATED" | "P4_INFORMATIONAL"
     debate_transcript: Optional[List[Dict[str, Any]]] = None  # list of DebateRound.model_dump()
     forensic_justification: Optional[str] = None

@@ -24,7 +24,7 @@ export function FrameHeatmap({ scores, isDemo = false }: FrameHeatmapProps) {
       ) : (
         <div className="flex h-6 gap-px overflow-hidden rounded">
           {scores.map((h, i) => {
-            const clamped = Math.max(0.08, Math.min(1, Number.isFinite(h) ? h : 0));
+            const clamped = Number(Math.max(0.08, Math.min(1, Number.isFinite(h) ? h : 0)).toFixed(3));
             return (
               <span
                 key={i}

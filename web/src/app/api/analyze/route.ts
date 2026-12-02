@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
       method: "POST",
       headers: forwardHeaders,
       body,
-      signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined,
+      signal: AbortSignal.timeout ? AbortSignal.timeout(120000) : undefined,
     });
 
     const data = await res.json().catch(() => ({}));

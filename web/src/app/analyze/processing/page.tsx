@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Check, Loader2, Clock, MinusCircle, XCircle, AlertTriangle, ArrowRight } from "lucide-react";
@@ -30,12 +30,55 @@ function ProcessingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const file = searchParams.get("file") || "uploaded_media.mp4";
+  const modalityParam = searchParams.get("modality") || (
+    /\.(jpg|jpeg|png|webp|bmp)$/i.test(file) ? "image" :
+    /\.(txt|md)$/i.test(file) ? "text" :
+    /\.(wav|mp3|flac|ogg)$/i.test(file) ? "audio" : "video"
+  );
+  const activePlan: Record<string, { start: number; end: number; skip?: string; fail?: boolean }> =
+    modalityParam === "image"
+      ? {
+          video: { start: 0, end: 0, skip: "Not applicable for image" },
+          rppg: { start: 0, end: 0, skip: "Not applicable for image" },
+          syncnet: { start: 0, end: 0, skip: "Not applicable for image" },
+          aasist: { start: 0, end: 0, skip: "Not applicable for image" },
+          text: { start: 0, end: 0, skip: "Not applicable for image" },
+          image: { start: 2, end: 8 },
+        }
+      : modalityParam === "text"
+      ? {
+          video: { start: 0, end: 0, skip: "Not applicable for text" },
+          rppg: { start: 0, end: 0, skip: "Not applicable for text" },
+          syncnet: { start: 0, end: 0, skip: "Not applicable for text" },
+          aasist: { start: 0, end: 0, skip: "Not applicable for text" },
+          text: { start: 2, end: 8 },
+          image: { start: 0, end: 0, skip: "Not applicable for text" },
+        }
+      : modalityParam === "audio"
+      ? {
+          video: { start: 0, end: 0, skip: "Not applicable for audio" },
+          rppg: { start: 0, end: 0, skip: "Not applicable for audio" },
+          syncnet: { start: 0, end: 0, skip: "Not applicable for audio" },
+          aasist: { start: 2, end: 7 },
+          text: { start: 0, end: 0, skip: "Not applicable for audio" },
+          image: { start: 0, end: 0, skip: "Not applicable for audio" },
+        }
+      : {
+          video: { start: 3, end: 9 },
+          rppg: { start: 3, end: 12 },
+          syncnet: { start: 4, end: 8 },
+          aasist: { start: 4, end: 6 },
+          text: { start: 0, end: 0, skip: "Not applicable for video" },
+          image: { start: 0, end: 0, skip: "Not applicable for video" },
+        };
   const preset = searchParams.get("preset");
   const initialJobId = searchParams.get("jobId");
   const [t, setT] = useState(0);
   const [targetJobId, setTargetJobId] = useState(initialJobId || preset || "AEG-1042");
   const [pollJobId, setPollJobId] = useState<string | null>(initialJobId);
   const [backendFailed, setBackendFailed] = useState<boolean>(false);
+  const [dispatching, setDispatching] = useState<boolean>(false);
+  const hasDispatchedRef = useRef<boolean>(false);
   const [backendErrorDetail, setBackendErrorDetail] = useState<string>("");
   const [statusMessage, setStatusMessage] = useState<string | null>(
     preset ? `Month 2 Milestone Demo Preset: ${preset.replace(/_/g, " ").toUpperCase()}` : null
@@ -47,32 +90,76 @@ function ProcessingContent() {
   });
 
   useEffect(() => {
+    if (hasDispatchedRef.current) return;
     const uploadedFile = typeof window !== "undefined" ? (window as any).__currentAnalyzeFile : null;
+    const submittedText = typeof window !== "undefined" ? (window as any).__currentAnalyzeText : null;
     if (uploadedFile) {
-      setStatusMessage("Dispatching to real models (EfficientNet-B0 + MobileNetV3)...");
+      hasDispatchedRef.current = true;
+      (window as any).__currentAnalyzeFile = null;
+      (window as any).__currentAnalyzeText = null;
+      setDispatching(true);
+      setStatusMessage("Dispatching to AEGIS Orchestrator...");
       const fd = new FormData();
       fd.append("file", uploadedFile);
 
-      fetch("http://localhost:8765/analyze_video", {
+      fetch("/api/analyze", {
         method: "POST",
         body: fd,
       })
-        .then((res) => {
-          if (!res.ok) throw new Error("Inference service returned HTTP " + res.status);
-          return res.json();
-        })
-        .then((data) => {
-          if (data.id) {
-            setTargetJobId(data.id);
-            setStatusMessage(`Inference complete — Verdict: ${(data.verdict || "unknown").toUpperCase()}`);
-            setPollJobId(data.id);
-            setT(14);
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.detail || data.error || "Orchestrator returned HTTP " + res.status);
           }
+          return data;
+        })
+        .then(async (data) => {
+          const verdict = (data.judge_verdict || data.aggregated_verdict || "unknown").toLowerCase();
+          const jobId = data.job_id || `AEG-${Date.now().toString().slice(-4)}`;
+          const rawResultsMap: Record<string, any> = {};
+          if (Array.isArray(data.raw_results)) {
+            for (const r of data.raw_results) {
+              if (r?.detector) rawResultsMap[r.detector] = r;
+            }
+          }
+          await fetch("/api/jobs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: jobId,
+              file: data.input_file || uploadedFile.name,
+              modality: data.metadata?.modality || "video",
+              verdict,
+              confidence: data.judge_score ?? data.aggregated_score ?? 0.5,
+              siem_alert_tier: data.siem_alert_tier,
+              judge_verdict: data.judge_verdict,
+              judge_score: data.judge_score,
+              judge_mode: data.judge_mode,
+              llm_model: data.llm_model,
+              llm_fallback_used: data.llm_fallback_used,
+              planner_mode: data.planner_mode,
+              fallback: data.fallback,
+              guards_applied: data.guards_applied,
+              forensic_justification: data.forensic_justification,
+              cross_examination_findings: data.cross_examination_findings,
+              debate_transcript: data.debate_transcript,
+              debate_transcript_hash: data.debate_transcript_hash,
+              results: Object.keys(rawResultsMap).length ? rawResultsMap : undefined,
+              raw_results: data.raw_results,
+              submitted_text: submittedText || undefined,
+            }),
+          });
+          setTargetJobId(jobId);
+          setStatusMessage(`Inference complete — Verdict: ${verdict.toUpperCase()}`);
+          setPollJobId(jobId);
+          setDispatching(false);
+          setT(14);
         })
         .catch((err) => {
           console.error("Real inference backend unreachable:", err);
+          setDispatching(false);
           setBackendFailed(true);
-          setBackendErrorDetail(err.message || "Failed to reach inference server at http://localhost:8765");
+          setBackendErrorDetail(err.message || "Failed to reach AEGIS Orchestrator at /api/analyze");
           setStatusMessage("Inference failed: Backend unreachable");
         });
       return;
@@ -100,14 +187,14 @@ function ProcessingContent() {
   }, [pollJobId, pollStatus, polledJob, pollError]);
 
   useEffect(() => {
-    const pollingConfirmed = pollJobId ? pollStatus === "complete" : true;
-    if (t >= 16 && !backendFailed && pollingConfirmed) {
+    const pollingConfirmed = pollJobId ? pollStatus === "complete" : !dispatching;
+    if (t >= 16 && !backendFailed && !dispatching && pollingConfirmed) {
       const redirectTimer = setTimeout(() => {
         router.push(`/reports/${targetJobId}`);
       }, 1500);
       return () => clearTimeout(redirectTimer);
     }
-  }, [t, targetJobId, backendFailed, pollJobId, pollStatus, router]);
+  }, [t, targetJobId, backendFailed, dispatching, pollJobId, pollStatus, router]);
 
   const step = t < 1 ? 0 : t < 2 ? 1 : t < 3 ? 2 : t < 12 ? 3 : t < 15 ? 4 : 5;
   const done = step === 5;
@@ -207,7 +294,7 @@ function ProcessingContent() {
           )}
           <div className="grid gap-4 md:grid-cols-2">
             {detectors.map((d) => {
-              const p = plan[d.id]!;
+              const p = activePlan[d.id] || plan[d.id]!;
               const state = p.skip ? "skipped" : t < p.start ? "queued" : t < p.end ? "running" : "done";
               const pct = state === "done" ? 100 : state === "running" ? ((t - p.start) / (p.end - p.start)) * 100 : 0;
               const elapsed = state === "queued" || state === "skipped" ? null : ((Math.min(t, p.end) - p.start) * 0.7).toFixed(1);

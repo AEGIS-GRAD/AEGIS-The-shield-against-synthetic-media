@@ -1,8 +1,7 @@
-FROM pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime
+FROM python:3.11.18-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    PYTHONUNBUFFERED=1 \
-    PIP_BREAK_SYSTEM_PACKAGES=1
+    PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
@@ -12,11 +11,15 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
     groupadd --gid 10001 appuser && \
     useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin appuser
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir --ignore-installed pip==26.3 setuptools==84.2.1 wheel==0.48.0 \
-    && rm -rf /usr/local/lib/python3.*/ensurepip /usr/lib/python3.*/ensurepip \
+RUN pip install --no-cache-dir --upgrade pip==26.3 setuptools==84.2.1 wheel==0.48.0 \
+    && rm -rf /usr/local/lib/python3.*/ensurepip \
     && find /usr -path "*/pip/_vendor/bom.cdx.json" -delete \
-    && grep -vE "^(torch|#)" requirements.txt > /tmp/reqs.txt \
+    && pip install --no-cache-dir \
+    torch==2.14.1 torchvision==0.29.1 \
+    --extra-index-url https://download.pytorch.org/whl/cpu
+
+COPY requirements.txt .
+RUN grep -vE "^(torch|#)" requirements.txt > /tmp/reqs.txt \
     && pip install --no-cache-dir -r /tmp/reqs.txt \
     && rm /tmp/reqs.txt
 

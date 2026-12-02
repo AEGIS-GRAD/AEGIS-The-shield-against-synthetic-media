@@ -132,7 +132,12 @@ services:
       - DETECTOR_DETECTOR_IMAGE_URL=http://detector_image:8000
       - DETECTOR_DETECTOR_TEXT_URL=http://detector_text:8000
       - PYTHONPATH=/app/app:/repo # /repo/debate/__init__.py -> `import debate` resolves correctly
-      - AEGIS_JUDGE_MODE=${AEGIS_JUDGE_MODE:-deterministic}
+      - AEGIS_JUDGE_MODE=${AEGIS_JUDGE_MODE:-llm}
+      - AEGIS_LOCAL_LLM_ENABLED=${AEGIS_LOCAL_LLM_ENABLED:-1}
+      - AEGIS_LOCAL_LLM_URL=${AEGIS_LOCAL_LLM_URL:-http://host.docker.internal:11434/api/chat}
+      - AEGIS_LOCAL_LLM_MODEL=${AEGIS_LOCAL_LLM_MODEL:-qwen2.5:7b}
+      - AEGIS_LOCAL_LLM_TIMEOUT_S=${AEGIS_LOCAL_LLM_TIMEOUT_S:-15.0}
+      - AEGIS_JUDGE_TIMEOUT_S=${AEGIS_JUDGE_TIMEOUT_S:-15.0}
     healthcheck:
       test: [ "CMD", "curl", "-fs", "http://localhost:8000/health" ]
       interval: 10s
@@ -144,6 +149,7 @@ services:
 
   web:
     <<: *hardened_defaults
+    read_only: false # next dev writes /app/next-env.d.ts on startup
     build:
       context: ./web
       dockerfile: Dockerfile
@@ -243,7 +249,7 @@ services:
       - aegis_net
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - MODEL_WEIGHTS_PATH=/model_weights/AASIST.pth
+      - MODEL_WEIGHTS_PATH=/app/AASIST.pth
     healthcheck:
       test: [ "CMD", "curl", "-fs", "http://localhost:8000/health" ]
       interval: 10s
@@ -348,7 +354,7 @@ services:
       - ./detectors/text-detector/models:/app/models:ro
       - ./shared:/shared:ro
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=512m,mode=1777
+      - /tmp:rw,noexec,nosuid,size=1536m,mode=1777
     networks:
       - aegis_net
     environment:
@@ -359,7 +365,7 @@ services:
       - AEGIS_TEXT_USE_FINETUNED=${AEGIS_TEXT_USE_FINETUNED:-1}
       - AEGIS_TEXT_PRELOAD=1
       - AEGIS_TEXT_FP16=1
-      - AEGIS_TEXT_ENABLE_PPL=1
+      - AEGIS_TEXT_ENABLE_PPL=${AEGIS_TEXT_ENABLE_PPL:-0}
       - AEGIS_TEXT_ENABLE_BINOCULARS=${AEGIS_TEXT_ENABLE_BINOCULARS:-0}
       - AEGIS_TEXT_LORA_DIR=${AEGIS_TEXT_LORA_DIR:-}
       - AEGIS_SHARED_VOLUME=/shared_volume
@@ -393,6 +399,9 @@ services:
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - MODEL_CHECKPOINT_PATH=/app/models/efficientnet_b0_df40_finetuned.pth
+      - HOME=/tmp
+      - TORCH_HOME=/tmp/.cache/torch
+      - XDG_CACHE_HOME=/tmp/.cache
     healthcheck:
       test: [ "CMD", "curl", "-fs", "http://localhost:8000/health" ]
       interval: 10s
@@ -425,6 +434,7 @@ services:
 
   grafana:
     <<: *hardened_defaults
+    read_only: false # prevents bundled prometheus plugin update from failing on read-only fs
     image: grafana/grafana:13.2.6
     container_name: aegis_grafana
     restart: unless-stopped
@@ -436,13 +446,14 @@ services:
       - GF_AUTH_ANONYMOUS_ENABLED=${GF_AUTH_ANONYMOUS_ENABLED:-false}
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/aegis_observability.json
+      - GF_PLUGINS_PREINSTALL_DISABLED=true
     volumes:
       - ./security/telemetry/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ./security/telemetry/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - ./security/telemetry/grafana/dashboards:/var/lib/grafana/dashboards:ro
     tmpfs:
       - /var/lib/grafana:rw,noexec,nosuid,size=128m,mode=1777
-      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+      - /tmp:rw,noexec,nosuid,size=128m,mode=1777
     networks:
       - aegis_net
     depends_on:

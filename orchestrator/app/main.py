@@ -556,6 +556,8 @@ async def orchestrate(
             judge_verdict=judge_report.verdict.final_verdict.value,
             judge_score=judge_report.verdict.calibrated_score,
             judge_mode=judge_report.judge_mode,
+            llm_model=judge_report.llm_model,
+            llm_fallback_used=judge_report.llm_fallback_used,
             siem_alert_tier=judge_report.verdict.siem_alert_tier,
             debate_transcript=[r.model_dump() for r in judge_report.rounds],
             forensic_justification=judge_report.verdict.forensic_justification,

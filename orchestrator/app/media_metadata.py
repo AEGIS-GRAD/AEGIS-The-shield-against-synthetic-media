@@ -178,7 +178,12 @@ def get_input_metadata(
         if isinstance(fmt.get("tags"), dict):
             ffprobe_tags.update(fmt["tags"])
 
-        if video_stream:
+        if ext_hint in _TEXT_EXTS:
+            modality = "text"
+            duration = 0.0
+            resolution = None
+            has_audio = False
+        elif video_stream:
             w = video_stream.get("width")
             h = video_stream.get("height")
             if w and h:

@@ -9,6 +9,7 @@ import { analyses, detectors, type Verdict } from "@/lib/mock";
 import { Btn, Chip, ConfidenceMeter, ModalityIcon, Panel, VerdictBadge, SiemTierBadge, DemoBadge, DemoBanner } from "@/components/aegis/ui";
 import { useDemoMode } from "@/lib/demoMode";
 import { ComingSoon } from "@/components/aegis/ComingSoon";
+import { PerSentenceHighlightView } from "@/components/aegis/PerSentenceHighlightView";
 import { FrameHeatmap } from "@/components/report/FrameHeatmap";
 import { VideoTimeline } from "@/components/report/VideoTimeline";
 import { PulseWave } from "@/components/report/PulseWave";
@@ -43,6 +44,9 @@ export default function ReportDetailPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [notFound, setNotFound] = useState<boolean>(false);
   const [open, setOpen] = useState<string | null>("video");
+  const [flagged, setFlagged] = useState<boolean>(false);
+  const [showNotes, setShowNotes] = useState<boolean>(false);
+  const [notesText, setNotesText] = useState<string>("");
 
   useEffect(() => {
     setLoading(true);
@@ -126,9 +130,9 @@ export default function ReportDetailPage() {
         frame_scores: null,
       };
 
-  const verdict = a.verdict;
+  const verdict = (typeof a.verdict === "string" ? a.verdict : "synthetic") as Verdict;
   const siemTier = customJob?.siem_alert_tier || (verdict === "synthetic" ? "TIER_3_CRITICAL" : verdict === "authentic" ? "TIER_1_LOW" : "TIER_2_ELEVATED");
-  const judgeVerdict = customJob?.judge_verdict || (verdict ? verdict.toUpperCase() : "SYNTHETIC");
+  const judgeVerdict = customJob?.judge_verdict || (verdict ? String(verdict).toUpperCase() : "SYNTHETIC");
   const judgeScore = customJob?.judge_score ?? a.confidence;
   const guardsApplied: string[] = customJob?.guards_applied || (
     verdict === "synthetic"
@@ -161,16 +165,29 @@ export default function ReportDetailPage() {
     ? `sha256-${customJob.id.toLowerCase()}-7e60c3a1b2d9e8f7a6c5b4d3e2f1a0b9`
     : "9f2c4e81b7a0d3f6e5c2a19b8d4f7e60c3a1b2d9e8f7a6c5b4d3e2f1a0b9c8d7";
 
-  const chainEvents: HashChainEvent[] = [
-    ["09:42:03", "File received & cryptographic hash computed", "bg-emerald-500"],
-    ["09:42:04", "Capability manifest validated & plan dispatched", "bg-cyan-500"],
-    ["09:42:09", `Video Frame Classifier: evaluated (${verdict})`, "bg-cyan-500"],
-    ["09:42:13", "AASIST Spectro-temporal: evaluated", "bg-cyan-500"],
-    ["09:42:15", "SyncNet Audio-Visual offset: evaluated", "bg-cyan-500"],
-    ["09:42:16", "rPPG Pulse extraction: evaluated", "bg-cyan-500"],
-    ["09:42:17", "Cross-Modal Debate & Cross-Examination executed", "bg-accent"],
-    ["09:42:18", `Judge Adjudication certified: ${judgeVerdict} [${siemTier}]`, "bg-accent"],
-  ];
+  const rawResultList: any[] = customJob?.raw_result?.raw_results || customJob?.raw_results || [];
+  const chainEvents: HashChainEvent[] = !isDemo && rawResultList.length > 0
+    ? [
+        [a.time, "File received & cryptographic hash computed", "bg-emerald-500"],
+        [a.time, "Capability manifest validated & plan dispatched", "bg-cyan-500"],
+        ...rawResultList.map((r: any) => [
+          a.time,
+          `${r.detector}: ${r.status === "ok" ? `evaluated (${r.model_version || "live"}, score=${Number(r.raw_score ?? r.confidence ?? 0).toFixed(2)})` : r.status}`,
+          r.status === "ok" ? "bg-cyan-500" : "bg-amber-500",
+        ] as HashChainEvent),
+        [a.time, "Cross-Modal Debate & Cross-Examination executed", "bg-accent"],
+        [a.time, `Judge Adjudication certified: ${judgeVerdict} [${siemTier}]`, "bg-accent"],
+      ]
+    : [
+        ["09:42:03", "File received & cryptographic hash computed", "bg-emerald-500"],
+        ["09:42:04", "Capability manifest validated & plan dispatched", "bg-cyan-500"],
+        ["09:42:09", `Video Frame Classifier: evaluated (${verdict})`, "bg-cyan-500"],
+        ["09:42:13", "AASIST Spectro-temporal: evaluated", "bg-cyan-500"],
+        ["09:42:15", "SyncNet Audio-Visual offset: evaluated", "bg-cyan-500"],
+        ["09:42:16", "rPPG Pulse extraction: evaluated", "bg-cyan-500"],
+        ["09:42:17", "Cross-Modal Debate & Cross-Examination executed", "bg-accent"],
+        ["09:42:18", `Judge Adjudication certified: ${judgeVerdict} [${siemTier}]`, "bg-accent"],
+      ];
 
   return (
     <div className="space-y-6">
@@ -198,14 +215,87 @@ export default function ReportDetailPage() {
           <p className="mono mt-1 text-muted-foreground">{a.id} · analyzed today {a.time}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Btn variant="primary" onClick={() => toast.success("PDF report is downloading")}><Download className="size-4" />PDF report</Btn>
-          <Btn variant="outline" onClick={() => toast.success("JSON exported")}><FileJson className="size-4" />Export JSON</Btn>
-          <Btn variant="outline" onClick={() => toast.success("Shareable link copied")}><Link2 className="size-4" />Copy link</Btn>
+          <Btn
+            variant="primary"
+            onClick={() => {
+              toast.success("Opening print / Save as PDF dialog");
+              if (typeof window !== "undefined") window.print();
+            }}
+          >
+            <Download className="size-4" />PDF report
+          </Btn>
+          <Btn
+            variant="outline"
+            onClick={() => {
+              const payload = customJob || a;
+              const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = `${a.id || "aegis-report"}.json`;
+              link.click();
+              URL.revokeObjectURL(url);
+              toast.success("Report JSON downloaded");
+            }}
+          >
+            <FileJson className="size-4" />Export JSON
+          </Btn>
+          <Btn
+            variant="outline"
+            onClick={() => {
+              if (typeof navigator !== "undefined" && navigator.clipboard && typeof window !== "undefined") {
+                navigator.clipboard.writeText(window.location.href);
+              }
+              toast.success("Shareable link copied to clipboard");
+            }}
+          >
+            <Link2 className="size-4" />Copy link
+          </Btn>
           <Link href="/analyze"><Btn variant="outline"><RotateCw className="size-4" />Re-run</Btn></Link>
-          <Btn variant="outline" onClick={() => toast("Flagged for review")}><Flag className="size-4" />Flag</Btn>
-          <Btn variant="ghost" onClick={() => toast("Case notes opened")}><NotebookPen className="size-4" />Notes</Btn>
+          <Btn
+            variant={flagged ? "primary" : "outline"}
+            onClick={() => {
+              const next = !flagged;
+              setFlagged(next);
+              toast(next ? "Report flagged for manual forensic review" : "Review flag removed");
+            }}
+          >
+            <Flag className="size-4" />{flagged ? "Flagged" : "Flag"}
+          </Btn>
+          <Btn
+            variant={showNotes ? "primary" : "ghost"}
+            onClick={() => setShowNotes((v) => !v)}
+          >
+            <NotebookPen className="size-4" />Notes
+          </Btn>
         </div>
       </div>
+
+      {showNotes && (
+        <Panel title="Analyst Case Notes" subtitle={`Attached to ${a.id}`}>
+          <textarea
+            value={notesText}
+            onChange={(e) => setNotesText(e.target.value)}
+            placeholder="Enter forensic review notes for this evidence bundle..."
+            className="w-full min-h-[90px] rounded-lg border border-border bg-background p-3 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+          />
+          <div className="mt-2 flex justify-end gap-2">
+            <Btn variant="outline" onClick={() => setShowNotes(false)}>Close</Btn>
+            <Btn
+              variant="primary"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  localStorage.setItem(`aegis_note_${a.id}`, notesText);
+                }
+                toast.success("Case notes saved locally");
+                setShowNotes(false);
+              }}
+            >
+              Save Notes
+            </Btn>
+          </div>
+        </Panel>
+      )}
 
       <section className={cn("surface flex flex-wrap items-center gap-6 p-6 rounded-2xl border transition-all", verdict === "synthetic" ? "bg-synthetic-soft/50 border-synthetic/30" : verdict === "authentic" ? "bg-authentic-soft/50 border-authentic/30" : "bg-inconclusive-soft/50 border-inconclusive/30")}>
         <div className="flex flex-col gap-2">
@@ -266,12 +356,37 @@ export default function ReportDetailPage() {
             className="mb-4"
           />
           <div className="relative overflow-hidden rounded-lg bg-black">
-            <img src={a.thumbnail || "/subject.jpg"} alt={a.file} width={1280} height={720} className="aspect-video w-full object-cover" />
-            <div className="absolute rounded-md border-2 border-synthetic" style={{ left: "38%", top: "10%", width: "24%", height: "52%" }}>
-              <span className="mono absolute -top-6 left-0 rounded bg-synthetic px-1.5 py-0.5 text-[10px] text-primary-foreground">
-                face_0 · p={a.results?.video?.p_synthetic ?? (a.verdict === "synthetic" ? a.confidence : (1 - a.confidence).toFixed(2))}
-              </span>
-            </div>
+            {!isDemo && (customJob?.submitted_text || customJob?.raw_result?.submitted_text) ? (
+              <div className="bg-background p-2">
+                <PerSentenceHighlightView
+                  text={customJob?.submitted_text || customJob?.raw_result?.submitted_text}
+                  modelScore={Number(judgeScore)}
+                />
+              </div>
+            ) : !isDemo && /\.(mp4|mov|webm)$/i.test(a.file) && ["authentic_feed.mp4", "deepfake_feed.mp4", "manipulated_feed.mp4"].includes(a.file) ? (
+              <video
+                src={`/sample_videos/${a.file}`}
+                controls
+                muted
+                className="aspect-video w-full object-cover"
+              />
+            ) : !isDemo && !customJob?.thumbnail_url ? (
+              <div className="aspect-video w-full flex flex-col items-center justify-center bg-slate-950 text-slate-300 p-6 text-center">
+                <p className="text-sm font-mono font-semibold">{a.file}</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Analyzed by live AEGIS detectors · Verdict: {judgeVerdict} ({Number(judgeScore).toFixed(2)})
+                </p>
+              </div>
+            ) : (
+              <>
+                <img src={a.thumbnail || "/subject.jpg"} alt={a.file} width={1280} height={720} className="aspect-video w-full object-cover" />
+                <div className="absolute rounded-md border-2 border-synthetic" style={{ left: "38%", top: "10%", width: "24%", height: "52%" }}>
+                  <span className="mono absolute -top-6 left-0 rounded bg-synthetic px-1.5 py-0.5 text-[10px] text-primary-foreground">
+                    face_0 · p={a.results?.video?.p_synthetic ?? (a.verdict === "synthetic" ? a.confidence : (1 - a.confidence).toFixed(2))}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
           <FrameHeatmap
             scores={a.frame_scores && a.frame_scores.length > 0 ? a.frame_scores : DEFAULT_FRAME_HEAT}
@@ -307,54 +422,93 @@ export default function ReportDetailPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {(customJob ? [
-          {
-            id: "video",
-            p: customJob.results?.video?.p_synthetic ?? 0.93,
-            verdict: ((customJob.results?.video?.p_synthetic > 0.5 ? "synthetic" : "authentic") as Verdict),
-            conf: customJob.results?.video?.confidence ?? 0.92,
-            lat: "1.4s",
-            claim: customJob.results?.video
-              ? `${customJob.results.video.frames_scored || 24} sampled frames scored by ${customJob.results.video.model || "EfficientNet-B0"} (max P = ${customJob.results.video.max_p ?? customJob.results.video.p_synthetic}).`
-              : "1,450 frames scored; blending artifacts detected.",
-            flags: [customJob.verdict === "synthetic" ? "Artifacts detected" : "Natural facial textures", `mean p=${customJob.results?.video?.p_synthetic}`],
-            detail: `Model: ${customJob.results?.video?.model || "EfficientNet-B0"}. Fine-tuned on FaceForensics++. Evaluated across extracted video frames.`,
-          },
-          {
-            id: "rppg",
-            p: customJob.results?.rppg?.p_synthetic ?? 0.15,
-            verdict: ((customJob.results?.rppg?.p_synthetic > 0.5 ? "synthetic" : "authentic") as Verdict),
-            conf: customJob.results?.rppg?.quality ?? 0.72,
-            lat: "1.8s",
-            claim: customJob.verdict === "synthetic"
-              ? "rPPG pulse extraction shows disrupted periodic blood volume pulse in face region."
-              : `Extracted physiological pulse: ~${customJob.results?.rppg?.hr_bpm || 74} BPM with periodic blood volume pulse.`,
-            flags: [customJob.verdict === "synthetic" ? "Pulse disruption" : "Physiological pulse 74 BPM", "Forehead CHROM"],
-            detail: "pulse",
-          },
-          {
-            id: "syncnet",
-            p: customJob.results?.syncnet?.p_synthetic ?? 0.88,
-            verdict: ((customJob.results?.syncnet?.p_synthetic > 0.5 ? "synthetic" : "authentic") as Verdict),
-            conf: 0.81,
-            lat: "1.8s",
-            claim: customJob.verdict === "synthetic" ? "Lip motion offset detected relative to acoustic stream." : "Audio-visual speech sync verified within normal boundary.",
-            flags: ["AV alignment evaluated"],
-            detail: "Audio-visual offset estimated over sliding 5-frame windows. Natural speech typically shows offset ≤ 1.",
-          },
-          {
-            id: "aasist",
-            p: customJob.results?.aasist?.p_synthetic ?? 0.81,
-            verdict: ((customJob.results?.aasist?.p_synthetic > 0.5 ? "synthetic" : "authentic") as Verdict),
-            conf: 0.79,
-            lat: "0.9s",
-            claim: customJob.verdict === "synthetic" ? "Voice shows synthetic spectral-temporal artifacts." : "Acoustic envelope consistent with genuine human speech.",
-            flags: ["Acoustic analysis"],
-            detail: "AASIST-L spectro-temporal graph attention.",
-          },
-          { id: "text", skip: "Model not built yet (under calibration)" },
-          { id: "image", skip: "Model not built yet (Phase 3 training)" },
-        ] : results).map((r) => {
+        {(() => {
+          if (!customJob) return results;
+          const rawList: any[] = customJob.raw_result?.raw_results || customJob.raw_results || [];
+          const findReal = (keys: string[]) => rawList.find((item: any) => keys.includes(item?.detector));
+          const mapRealCard = (id: string, keys: string[], skipReason: string): R => {
+            const real = findReal(keys);
+            if (real && real.status === "ok") {
+              const pSyn = Number(real.raw_score ?? real.confidence ?? 0.5);
+              const conf = Number(real.confidence ?? 0.5);
+              const v: Verdict = pSyn >= 0.65 ? "synthetic" : pSyn <= 0.35 ? "authentic" : "inconclusive";
+              return {
+                id,
+                p: Number(pSyn.toFixed(2)),
+                verdict: v,
+                conf: Number(conf.toFixed(2)),
+                lat: real.latency_ms != null ? `${(real.latency_ms / 1000).toFixed(2)}s` : "—",
+                claim: real.evidence?.claim || "Evaluated by live microservice.",
+                flags: real.evidence?.flags?.length ? real.evidence.flags : [real.model_version || "live"],
+                detail: `Model: ${real.model_version || "AEGIS live detector"} · Latency: ${real.latency_ms ?? "—"} ms`,
+              };
+            }
+            if (real && real.status !== "ok") {
+              return { id, skip: real.error || `Detector returned status: ${real.status}` };
+            }
+            return { id, skip: skipReason };
+          };
+
+          if (rawList.length > 0) {
+            return [
+              mapRealCard("video", ["video-classifier", "video"], "Not applicable for this input modality"),
+              mapRealCard("rppg", ["rppg"], "Not applicable for this input modality"),
+              mapRealCard("syncnet", ["syncnet"], "Skipped (no audio track or not applicable)"),
+              mapRealCard("aasist", ["aasist"], "Skipped (no audio track or not applicable)"),
+              mapRealCard("text", ["detector_text", "text"], "Not applicable for this input modality"),
+              mapRealCard("image", ["detector_image", "image"], "Not applicable for this input modality"),
+            ];
+          }
+
+          return [
+            {
+              id: "video",
+              p: customJob.results?.video?.p_synthetic ?? 0.93,
+              verdict: ((customJob.results?.video?.p_synthetic > 0.5 ? "synthetic" : "authentic") as Verdict),
+              conf: customJob.results?.video?.confidence ?? 0.92,
+              lat: "1.4s",
+              claim: customJob.results?.video
+                ? `${customJob.results.video.frames_scored || 24} sampled frames scored by ${customJob.results.video.model || "EfficientNet-B0 (DF40)"} (max P = ${customJob.results.video.max_p ?? customJob.results.video.p_synthetic}).`
+                : "1,450 frames scored; blending artifacts detected.",
+              flags: [customJob.verdict === "synthetic" ? "Artifacts detected" : "Natural facial textures", `mean p=${customJob.results?.video?.p_synthetic}`],
+              detail: `Model: ${customJob.results?.video?.model || "EfficientNet-B0 (DF40)"}. Evaluated across extracted video frames.`,
+            },
+            {
+              id: "rppg",
+              p: customJob.results?.rppg?.p_synthetic ?? 0.15,
+              verdict: ((customJob.results?.rppg?.p_synthetic > 0.5 ? "synthetic" : "authentic") as Verdict),
+              conf: customJob.results?.rppg?.quality ?? 0.72,
+              lat: "1.8s",
+              claim: customJob.verdict === "synthetic"
+                ? "rPPG pulse extraction shows disrupted periodic blood volume pulse in face region."
+                : `Extracted physiological pulse: ~${customJob.results?.rppg?.hr_bpm || 74} BPM with periodic blood volume pulse.`,
+              flags: [customJob.verdict === "synthetic" ? "Pulse disruption" : "Physiological pulse 74 BPM", "Forehead CHROM"],
+              detail: "pulse",
+            },
+            {
+              id: "syncnet",
+              p: customJob.results?.syncnet?.p_synthetic ?? 0.88,
+              verdict: ((customJob.results?.syncnet?.p_synthetic > 0.5 ? "synthetic" : "authentic") as Verdict),
+              conf: 0.81,
+              lat: "1.8s",
+              claim: customJob.verdict === "synthetic" ? "Lip motion offset detected relative to acoustic stream." : "Audio-visual speech sync verified within normal boundary.",
+              flags: ["AV alignment evaluated"],
+              detail: "Audio-visual offset estimated over sliding 5-frame windows. Natural speech typically shows offset ≤ 1.",
+            },
+            {
+              id: "aasist",
+              p: customJob.results?.aasist?.p_synthetic ?? 0.81,
+              verdict: ((customJob.results?.aasist?.p_synthetic > 0.5 ? "synthetic" : "authentic") as Verdict),
+              conf: 0.79,
+              lat: "0.9s",
+              claim: customJob.verdict === "synthetic" ? "Voice shows synthetic spectral-temporal artifacts." : "Acoustic envelope consistent with genuine human speech.",
+              flags: ["Acoustic analysis"],
+              detail: "AASIST-L spectro-temporal graph attention.",
+            },
+            { id: "text", skip: "Not applicable for this input modality" },
+            { id: "image", skip: "Not applicable for this input modality" },
+          ];
+        })().map((r) => {
           const d = detectors.find((x) => x.id === r.id)!;
           const isOpen = open === r.id;
           return (
@@ -410,6 +564,9 @@ export default function ReportDetailPage() {
           justification={forensicJustification}
           crossExam={crossExamFindings}
           guards={guardsApplied}
+          llmModel={customJob?.llm_model ?? customJob?.raw_result?.llm_model}
+          llmFallbackUsed={customJob?.llm_fallback_used ?? customJob?.raw_result?.llm_fallback_used}
+          judgeMode={customJob?.judge_mode ?? customJob?.raw_result?.judge_mode}
         />
 
         <HashChain

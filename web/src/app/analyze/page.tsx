@@ -121,10 +121,17 @@ export default function UploadPage() {
 
   function runAnalysis() {
     if (!ready) return;
-    if (meta?.file && typeof window !== "undefined") {
-      (window as any).__currentAnalyzeFile = meta.file;
+    if (typeof window !== "undefined") {
+      if (tab === "text") {
+        (window as any).__currentAnalyzeFile = new File([text], "pasted_text.txt", { type: "text/plain" });
+        (window as any).__currentAnalyzeText = text;
+      } else if (meta?.file) {
+        (window as any).__currentAnalyzeFile = meta.file;
+        (window as any).__currentAnalyzeText = null;
+      }
     }
-    const query = fname ? `?file=${encodeURIComponent(fname)}` : "";
+    const mod = tab === "media" ? (meta?.kind || "video") : tab;
+    const query = fname ? `?file=${encodeURIComponent(fname)}&modality=${encodeURIComponent(mod)}` : "";
     router.push(`/analyze/processing${query}`);
   }
 

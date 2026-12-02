@@ -66,7 +66,7 @@ DETECTOR_CIRCUIT_BREAKER_CONFIGS: dict[str, dict] = {
     "detector_text": {
         "failure_threshold": 3,
         "recovery_timeout_sec": 5.0,
-        "latency_threshold_sec": 2.0,
+        "latency_threshold_sec": 60.0,
     },
 }
 
@@ -102,14 +102,20 @@ async def _call_one(client: httpx.AsyncClient, detector: str, job_id: str, modal
             detector=detector, status="failed", job_id=job_id,
             error=f"mTLS required for '{detector}' but URL is not https: {url}",
         )
-    body = {"job_id": job_id, "modality": modality, "payload": file_path}
+    payload_value = file_path
+    if file_path and os.path.isfile(file_path):
+        import base64
+        with open(file_path, "rb") as _f:
+            payload_value = base64.b64encode(_f.read()).decode("ascii")
+
+    body = {"job_id": job_id, "modality": modality, "payload": payload_value}
     # In mTLS mesh mode, authentication is cryptographic client cert; shared X-Internal-Token is removed.
     token = "" if (mesh_enabled() or mesh_strict()) else _resolve_internal_token()
     headers = {"X-Internal-Token": token} if token else {}
     breaker = _get_breaker(detector)
 
     try:
-        resp = await breaker.call_async(client.post, url, json=body, headers=headers, timeout=30.0)
+        resp = await breaker.call_async(client.post, url, json=body, headers=headers, timeout=90.0)
         resp.raise_for_status()
         data = resp.json()
 

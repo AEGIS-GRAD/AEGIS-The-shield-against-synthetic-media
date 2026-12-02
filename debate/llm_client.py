@@ -31,6 +31,9 @@ except ImportError:
 _JUDGE_SYSTEM_PROMPT = (
     "You are the impartial AEGIS Forensic Judge Agent under ISO/IEC 27037. "
     "Return strictly valid JSON with only `forensic_justification` and `adjudication_summary`. "
+    "Write `forensic_justification` so both non-technical readers and technical reviewers understand it easily: "
+    "start with 'Plain-Language Summary: ' (1-2 simple sentences explaining what was found and why in everyday English), "
+    "followed by ' | Technical Details: ' (concise breakdown of detector scores, flags, weights, and guard status). "
     "NEVER contradict the locked verdict or calibrated score."
 )
 
@@ -101,16 +104,67 @@ def call_judge_llm(
 
     # Check for offline mock mode or test environment
     is_mock = mock or (os.environ.get("AEGIS_MOCK_LLM", "").lower() in ("1", "true", "yes"))
-    api_key = os.environ.get("OPENROUTER_API_KEY")
-
-    if is_mock or not api_key:
+    if is_mock:
         t0 = time.time()
         simulated = mock_response or _generate_deterministic_justification(
             locked_verdict_str, calibrated_score, active_detector_ids, applied_rules, guards_applied
         )
         latency = round(time.time() - t0, 3)
-        source = "deterministic-reference-judge (mock)" if is_mock else "deterministic-fallback (no-api-key)"
-        return simulated, source, latency, None if is_mock else "NO_OPENROUTER_API_KEY_SET"
+        return simulated, "deterministic-reference-judge (mock)", latency, None
+
+    canary = generate_canary_token()
+    messages = build_isolated_chat_messages(_JUDGE_SYSTEM_PROMPT, prompt, canary=canary)
+
+    # Try local Ollama LLM first if enabled (e.g. qwen2.5:7b)
+    local_enabled = os.environ.get("AEGIS_LOCAL_LLM_ENABLED", "0").strip().lower() in ("1", "true", "yes")
+    local_url = os.environ.get("AEGIS_LOCAL_LLM_URL", "").strip()
+    local_model = os.environ.get("AEGIS_LOCAL_LLM_MODEL", "qwen2.5:7b").strip()
+    if local_enabled and local_url:
+        try:
+            import httpx
+            t0 = time.time()
+            local_payload = {
+                "model": local_model,
+                "messages": messages,
+                "stream": False,
+                "format": "json",
+                "options": {"temperature": 0.1},
+            }
+            with httpx.Client(timeout=DEFAULT_JUDGE_TIMEOUT_S) as client:
+                resp = client.post(local_url, json=local_payload)
+            latency = round(time.time() - t0, 3)
+            if resp.status_code == 200:
+                data = resp.json()
+                raw_text = (data.get("message", {}).get("content") or "").strip()
+                if len(raw_text.encode("utf-8")) <= MAX_RAW_LLM_RESPONSE_BYTES and raw_text:
+                    if raw_text.startswith("```"):
+                        raw_text = raw_text.split("```", 2)[1]
+                        if raw_text.startswith("json"):
+                            raw_text = raw_text[4:]
+                        raw_text = raw_text.strip()
+                    parsed = json.loads(raw_text)
+                    ok, policy_err = validate_judge_output(
+                        parsed,
+                        locked_verdict_str=locked_verdict_str,
+                        active_detector_ids=active_detector_ids,
+                        canary=canary,
+                    )
+                    if ok:
+                        return parsed, f"local/{local_model}", latency, None
+                    logger.warning(f"Local Ollama judge ({local_model}) failed policy check: {policy_err}")
+            else:
+                logger.warning(f"Local Ollama judge returned HTTP {resp.status_code}")
+        except Exception as exc:
+            logger.warning(f"Local Ollama judge ({local_model}) unavailable/timed out: {exc}")
+
+    api_key = os.environ.get("OPENROUTER_API_KEY")
+    if not api_key:
+        t0 = time.time()
+        simulated = _generate_deterministic_justification(
+            locked_verdict_str, calibrated_score, active_detector_ids, applied_rules, guards_applied
+        )
+        latency = round(time.time() - t0, 3)
+        return simulated, "deterministic-fallback (no-api-key)", latency, "LOCAL_AND_OPENROUTER_UNAVAILABLE"
 
     # Live OpenRouter / internal LLM-bridge invocation over verified TLS/mTLS
     try:

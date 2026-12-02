@@ -118,7 +118,7 @@ async def detect(
     # Decode image
     raw = req.payload.strip()
     try:
-        if os.path.isabs(raw):
+        if os.path.isabs(raw) and len(raw) < 512 and not raw.startswith("/9j/"):
             if not is_confined_path(raw) or not os.path.exists(raw):
                 raise HTTPException(status_code=400, detail="Filepath must be confined to /shared_volume and must exist")
             pil_image = Image.open(raw).convert("RGB")
