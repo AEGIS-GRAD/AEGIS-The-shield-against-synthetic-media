@@ -149,7 +149,6 @@ services:
 
   web:
     <<: *hardened_defaults
-    read_only: false # next dev writes /app/next-env.d.ts on startup
     build:
       context: ./web
       dockerfile: Dockerfile
@@ -434,7 +433,6 @@ services:
 
   grafana:
     <<: *hardened_defaults
-    read_only: false # prevents bundled prometheus plugin update from failing on read-only fs
     image: grafana/grafana:13.2.6
     container_name: aegis_grafana
     restart: unless-stopped

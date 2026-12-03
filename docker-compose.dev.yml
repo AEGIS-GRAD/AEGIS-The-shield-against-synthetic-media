@@ -9,6 +9,12 @@
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 # ==============================================================================
 services:
+  web:
+    read_only: false # next dev writes /app/next-env.d.ts on startup
+
+  grafana:
+    read_only: false # prevents bundled prometheus plugin update from failing on read-only fs
+
   orchestrator:
     ports:
       - "8000:8000"
