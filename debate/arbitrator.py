@@ -293,7 +293,15 @@ class JudgeArbitrator:
             eff_conf = assess.adjusted_confidence
             discount_note = None
 
-            if "rppg_invalid_bpm_synthetic_discount" in assess.applied_conditions:
+            if c.detector_id in ("rppg", "streaming-rppg") and (
+                "rppg_degraded_optics" in c.flags
+                or (c.operating_conditions is not None and c.operating_conditions.optical_flags)
+            ):
+                eff_conf = 0.50
+                w *= 0.10
+                discount_note = "rPPG Optical Gate Applied (degraded optics; rPPG not counted toward verdict)"
+                notes.append(discount_note)
+            elif "rppg_invalid_bpm_synthetic_discount" in assess.applied_conditions:
                 eff_conf = 0.50
                 w *= 0.15
                 discount_note = "Rule 7 Applied (Secondary Zero/Invalid BPM Proxy Discounted)"
@@ -534,6 +542,17 @@ class JudgeArbitrator:
                     f"Rule 2 Applied (Short Duration): rPPG signal discounted (duration {duration_s:.1f}s < 2.0s "
                     "filter convergence minimum)."
                 )
+
+        # ── rPPG Optical Gate (Month 3 Task 2) ─────────────────────────────────
+        # Flags come from orchestrator-measured input optics (not detector self-report),
+        # so they are not subject to the poisoning override above.
+        optical_flags = list(getattr(conditions, "optical_flags", None) or []) if conditions else []
+        if rppg_claim and not is_coverage_gap(rppg_claim) and not rppg_discounted and optical_flags:
+            rppg_discounted = True
+            discount_reasons.append(
+                f"rPPG Optical Gate Applied: rPPG claim (conf={rppg_claim.confidence:.2f}) discounted because input "
+                f"optics are below rPPG requirements ({', '.join(optical_flags)}); it is not counted toward any verdict."
+            )
 
         # ── Precedence Rule 3: Face-Swap Pulse Preservation ───────────────────
         face_swap_case = False
@@ -781,7 +800,7 @@ class JudgeArbitrator:
                 else:
                     base_w *= 0.10  # 90% discount for Rules 1 & 2
                     accepted_conf = 0.50
-                    discount_note = "Discounted under Precedence Rule (Low Light or Short Clip)"
+                    discount_note = "Discounted under Precedence Rule (Low Light, Short Clip or rPPG Optical Gate)"
             elif c.detector_id == "rppg" and face_swap_case:
                 base_w *= 0.20  # 80% discount
                 discount_note = "Discounted under Face-Swap Inpainting Rule"

@@ -342,6 +342,22 @@ class JudgeAgent:
                 )
 
             # 2. Known Failure Modes Checks (from LIMITATIONS.md & manifests)
+            if det == "rppg" and cond.optical_flags:
+                findings.append(
+                    CrossExaminationFinding(
+                        detector_id="rppg",
+                        check_category="known_failure_mode",
+                        severity="HIGH",
+                        finding=(
+                            "rPPG optical gate: input optics are below rPPG requirements "
+                            f"({', '.join(cond.optical_flags)}). Any rPPG output is discounted; a skipped "
+                            "rPPG is a coverage gap, not evidence of authenticity."
+                        ),
+                        rule_reference="rPPG Optical Gate (lum<40, face_ratio<0.5, duration<3.0s)",
+                        source="operating_conditions",
+                    )
+                )
+
             if det == "rppg":
                 if cond.mean_luminance is not None and cond.mean_luminance < 40.0:
                     findings.append(

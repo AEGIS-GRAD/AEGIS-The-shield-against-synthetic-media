@@ -14,6 +14,8 @@ class InputMetadata(BaseModel):
     sanitization_flags: List[str] = Field(default_factory=list)
     mean_luminance: Optional[float] = None
     face_detected: Optional[bool] = None
+    # Fraction of sampled frames with a detected face (0-1). Used by the rPPG optical gate.
+    face_ratio: Optional[float] = None
 
 
 class DetectorEvidence(BaseModel):
