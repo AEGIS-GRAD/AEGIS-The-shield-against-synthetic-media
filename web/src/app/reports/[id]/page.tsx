@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Download, FileJson, Link2, RotateCw, Flag, NotebookPen, ChevronDown, Gavel, ShieldCheck, AlertCircle } from "lucide-react";
+import { FileJson, Link2, RotateCw, Flag, NotebookPen, ChevronDown, Gavel, ShieldCheck, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { analyses, detectors, type Verdict } from "@/lib/mock";
 import { Btn, Chip, ConfidenceMeter, ModalityIcon, Panel, VerdictBadge, SiemTierBadge, DemoBadge, DemoBanner } from "@/components/aegis/ui";
@@ -16,6 +16,7 @@ import { PulseWave } from "@/components/report/PulseWave";
 import { DebateLog } from "@/components/report/DebateLog";
 import { AgreementMatrix } from "@/components/report/AgreementMatrix";
 import { HashChain } from "@/components/report/HashChain";
+import { ForensicReportExport, useSealedEvidence } from "@/components/report/ForensicReportExport";
 import {
   DEFAULT_AGREEMENT_IDS,
   DEFAULT_AGREEMENT_MATRIX,
@@ -47,6 +48,7 @@ export default function ReportDetailPage() {
   const [flagged, setFlagged] = useState<boolean>(false);
   const [showNotes, setShowNotes] = useState<boolean>(false);
   const [notesText, setNotesText] = useState<string>("");
+  const sealedEvidence = useSealedEvidence(customJob);
 
   useEffect(() => {
     setLoading(true);
@@ -151,7 +153,11 @@ export default function ReportDetailPage() {
       ? "Cross-examination resolved polarity inversion between rPPG pulse ambiguity and high-confidence spatial/temporal synthesis."
       : "Cross-examination verified multi-layer alignment across visual geometry and acoustic features."
   );
-  const transcriptHash = customJob?.debate_transcript_hash || "0x9f2c4e81b7a0d3f6e5c2a19b8d4f7e60c3a1b2d9e8f7a6c5b4d3e2f1a0b9c8d7";
+  const transcriptHash =
+    sealedEvidence.sealed?.judge_transcript?.debate_transcript_hash ||
+    customJob?.debate_transcript_hash ||
+    customJob?.raw_result?.debate_transcript_hash ||
+    (isDemo ? "0x9f2c4e81b7a0d3f6e5c2a19b8d4f7e60c3a1b2d9e8f7a6c5b4d3e2f1a0b9c8d7" : "not recorded");
   const debateTranscript: any[] = customJob?.debate_transcript || null;
 
   const handleCopyHash = (text: string) => {
@@ -161,9 +167,16 @@ export default function ReportDetailPage() {
     }
   };
 
-  const fileHash = customJob?.id
-    ? `sha256-${customJob.id.toLowerCase()}-7e60c3a1b2d9e8f7a6c5b4d3e2f1a0b9`
-    : "9f2c4e81b7a0d3f6e5c2a19b8d4f7e60c3a1b2d9e8f7a6c5b4d3e2f1a0b9c8d7";
+  // Only the input hash read from the signed vault bundle is shown as real. Demo jobs keep
+  // an illustrative hash (flagged DEMO); unsealed real jobs show no hash at all.
+  const fileHashVerified = !isDemo && Boolean(sealedEvidence.sealed?.input_hash);
+  const fileHash = fileHashVerified
+    ? sealedEvidence.sealed!.input_hash
+    : isDemo
+    ? "9f2c4e81b7a0d3f6e5c2a19b8d4f7e60c3a1b2d9e8f7a6c5b4d3e2f1a0b9c8d7"
+    : sealedEvidence.loading
+    ? "loading sealed evidence…"
+    : "No sealed hash on record for this analysis.";
 
   const rawResultList: any[] = customJob?.raw_result?.raw_results || customJob?.raw_results || [];
   const chainEvents: HashChainEvent[] = !isDemo && rawResultList.length > 0
@@ -216,15 +229,6 @@ export default function ReportDetailPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Btn
-            variant="primary"
-            onClick={() => {
-              toast.success("Opening print / Save as PDF dialog");
-              if (typeof window !== "undefined") window.print();
-            }}
-          >
-            <Download className="size-4" />PDF report
-          </Btn>
-          <Btn
             variant="outline"
             onClick={() => {
               const payload = customJob || a;
@@ -238,7 +242,7 @@ export default function ReportDetailPage() {
               toast.success("Report JSON downloaded");
             }}
           >
-            <FileJson className="size-4" />Export JSON
+            <FileJson className="size-4" />Raw JSON (unsigned)
           </Btn>
           <Btn
             variant="outline"
@@ -336,6 +340,8 @@ export default function ReportDetailPage() {
           )}
         </div>
       </section>
+
+      {customJob && <ForensicReportExport job={customJob} evidence={sealedEvidence} />}
 
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <Panel
@@ -574,6 +580,8 @@ export default function ReportDetailPage() {
           transcriptHash={transcriptHash}
           events={chainEvents}
           onCopy={handleCopyHash}
+          verified={fileHashVerified}
+          unverifiedLabel={isDemo ? "DEMO" : sealedEvidence.loading ? "LOADING" : "NOT SEALED"}
         />
       </div>
     </div>

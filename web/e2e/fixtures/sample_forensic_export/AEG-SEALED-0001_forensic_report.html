@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AEGIS Forensic Report AEG-SEALED-0001</title>
+<style>
+body{font:13px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a;max-width:960px;margin:24px auto;padding:0 24px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:24px 0 8px;border-bottom:1px solid #cbd5e1;padding-bottom:4px}h3{font-size:13px}
+code,pre{font-family:ui-monospace,Consolas,monospace;font-size:11px;word-break:break-all}
+pre{background:#f1f5f9;padding:10px;border-radius:6px;white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;margin:6px 0}td,th{border:1px solid #cbd5e1;padding:4px 6px;text-align:left;vertical-align:top}
+.kv th{width:190px;background:#f8fafc}
+.banner{color:#fff;background:#065f46;padding:10px 14px;border-radius:6px;margin:12px 0}
+.banner b{display:block;font-size:14px;letter-spacing:.04em}
+.verdict{font-size:20px;font-weight:700}
+.tl{display:flex;align-items:flex-end;gap:1px;height:50px;border-bottom:1px solid #94a3b8}.tl span{flex:1;min-width:1px}
+.gc{display:flex;flex-wrap:wrap;gap:8px}.gc figure{margin:0;width:150px}.gc img{width:150px;height:150px;image-rendering:pixelated}
+.gc figcaption{font-size:11px;color:#475569}
+.verify{border:2px solid #065f46;border-radius:6px;padding:4px 14px;margin-top:20px}
+.wm{position:fixed;top:40%;left:0;right:0;text-align:center;font-size:64px;font-weight:800;color:rgba(220,38,38,.12);transform:rotate(-20deg);pointer-events:none}
+footer{margin-top:24px;font-size:11px;color:#64748b}
+@media print{body{margin:0}h2{break-after:avoid}table,figure,.verify{break-inside:avoid}}
+</style></head><body>
+
+<h1>AEGIS Forensic Verification Report</h1>
+<div>Job <code>AEG-SEALED-0001</code> · File <code>sample-video.mp4</code> · Rendered 2026-12-05T23:29:13.805Z</div>
+<div class="banner" role="status"><b>SEALED IN EVIDENCE VAULT</b>Record VER-20261205-video-AEG-SEAL-72ad27e6 is hash-chained and HMAC-signed. The bundle checksums below were re-computed by this server; signature and authenticity must be verified offline with aegis_verify.py.</div>
+<h2>1. Verdict</h2>
+<p class="verdict">SYNTHETIC · score 0.8312 · P1_CRITICAL</p>
+<p>Guards applied: Guard 1: Unresolved Polarity Inversion Anti-Default</p>
+<h2>2. Per-modality claims</h2>
+<table><tr><th>Detector</th><th>Status</th><th>P(syn)</th><th>Conf.</th><th>Claim</th><th>Model</th></tr><tr><td>video-classifier</td><td>ok</td><td>0.820</td><td>0.820</td><td>Blending artifacts detected around the face region in frames 20-70.<br><small>high_fake_probability</small></td><td><code>efficientnet-b0-ff++-v1.3</code></td></tr><tr><td>rppg</td><td>ok</td><td>0.410</td><td>0.410</td><td>Weak pulse (~63 BPM); quality too low to trust.<br><small>low_quality</small></td><td><code>chrom-v2</code></td></tr><tr><td>aasist</td><td>not_applicable</td><td>0.000</td><td>0.000</td><td>No audio track.</td><td><code>aasist-l</code></td></tr></table>
+<h2>3. Flagged-frame timeline</h2><div class="tl"><span title="frame 0: 0.120" style="height:6px;background:#94a3b8"></span><span title="frame 1: 0.310" style="height:15px;background:#94a3b8"></span><span title="frame 2: 0.720" style="height:35px;background:#dc2626"></span><span title="frame 3: 0.910" style="height:44px;background:#dc2626"></span><span title="frame 4: 0.880" style="height:42px;background:#dc2626"></span><span title="frame 5: 0.400" style="height:19px;background:#94a3b8"></span><span title="frame 6: 0.180" style="height:9px;background:#94a3b8"></span><span title="frame 7: 0.690" style="height:33px;background:#dc2626"></span></div><p>Flagged sampled frames (p ≥ 0.65): 2, 3, 4, 7 · original-video range: frames 20-70</p>
+<h2>4. Grad-CAM overlays</h2><div class="gc"><figure><img alt="Grad-CAM frame 2" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAJUlEQVR4nGNgYPivwHDfgWF/AsP8Bob6BQzxBxjsHzDIMwwtCQDhcD/B6J0zwAAAAABJRU5ErkJggg=="><figcaption>frame 2 · p=0.720</figcaption></figure><figure><img alt="Grad-CAM frame 3" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAJUlEQVR4nGNgYPivwHDfgWF/AsP8Bob6BQzxBxjsHzDIMwwtCQDhcD/B6J0zwAAAAABJRU5ErkJggg=="><figcaption>frame 3 · p=0.910</figcaption></figure><figure><img alt="Grad-CAM frame 4" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAJUlEQVR4nGNgYPivwHDfgWF/AsP8Bob6BQzxBxjsHzDIMwwtCQDhcD/B6J0zwAAAAABJRU5ErkJggg=="><figcaption>frame 4 · p=0.880</figcaption></figure><figure><img alt="Grad-CAM frame 5" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAJUlEQVR4nGNgYPivwHDfgWF/AsP8Bob6BQzxBxjsHzDIMwwtCQDhcD/B6J0zwAAAAABJRU5ErkJggg=="><figcaption>frame 5 · p=0.400</figcaption></figure><figure><img alt="Grad-CAM frame 7" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAJUlEQVR4nGNgYPivwHDfgWF/AsP8Bob6BQzxBxjsHzDIMwwtCQDhcD/B6J0zwAAAAABJRU5ErkJggg=="><figcaption>frame 7 · p=0.690</figcaption></figure></div>
+<h2>5. Narrative</h2>
+<p>Spatial blending artifacts in 4/8 sampled frames outweigh a low-quality rPPG signal.</p>
+<h3>Cross-examination findings</h3><ul><li>[MEDIUM] rppg: rPPG quality 0.41 below reliability floor (LIMITATIONS.md: low light).</li></ul>
+<p><small>Judge mode: expert_deterministic_judge · LLM: —</small></p>
+<h2>6. Debate transcript</h2><ol><li><b>claims</b> (round 1)<br>video-classifier: SYNTHETIC 0.82; rppg: INCONCLUSIVE 0.41</li><li><b>cross_examination</b> (round 2)<br>rPPG down-weighted for low signal quality.</li><li><b>adjudication</b> (round 3)<br>SYNTHETIC, calibrated 0.83.</li></ol>
+<h2>7. Chain of custody (SHA-256)</h2><table class="kv">
+<tr><th>Vault record</th><td><code>VER-20261205-video-AEG-SEAL-72ad27e6</code> (ledger index 1)</td></tr>
+<tr><th>Input SHA-256</th><td><code>b1c35f1e6d75af66f96c70ff2572346caa6812dee411ad1134cffb50e33fba5c</code></td></tr>
+<tr><th>Previous record hash</th><td><code>e6849907c894ec831f09d9c796d9403c75ccd68ae8baca983da0e40a49de3aa0</code></td></tr>
+<tr><th>Record hash</th><td><code>9fd7738e67709d5675af952633569062c3fde7f2adc4c84dff76d872ed4a3f1c</code></td></tr>
+<tr><th>Record HMAC-SHA256</th><td><code>59ec4ffc16c496d34205a1284450e3dda6464bad8d9078886e263913281222c1</code></td></tr>
+<tr><th>Bundle HMAC-SHA256</th><td><code>bcb4dd05c7494fc3b4f37dd2b95570804310b34c23d2621c84fbc875692cdb44</code></td></tr>
+<tr><th>Debate transcript hash</th><td><code>3b1f3b1f3b1f3b1f3b1f3b1f3b1f3b1f3b1f3b1f3b1f3b1f3b1f3b1f3b1f3b1f</code></td></tr>
+<tr><th>Calibration</th><td><code>aegis-calibrator-v1.0</code></td></tr>
+<tr><th>Model versions</th><td><code>aasist=aasist-l</code> <code>rppg=chrom-v2</code> <code>video-classifier=efficientnet-b0-ff++-v1.3</code></td></tr>
+</table>
+<h3>hashes.sha256</h3><table><tr><th>File</th><th>SHA-256</th><th>Re-computed</th></tr><tr><td><code>evidence.json</code></td><td><code>0690b3e33d9cb0484d218e264a897e1d60b7cbea3d47b663bc7935205449e56f</code></td><td>match</td></tr><tr><td><code>report.md</code></td><td><code>ada09b6edaea25d91260522a9acd362ad9c60d81c538bf206a270b098cf32d83</code></td><td>match</td></tr><tr><td><code>payload/b1c35f1e6d75af66f96c70ff2572346caa6812dee411ad1134cffb50e33fba5c.mp4</code></td><td><code>b1c35f1e6d75af66f96c70ff2572346caa6812dee411ad1134cffb50e33fba5c</code></td><td>match</td></tr></table>
+<h2>8. Timestamp</h2>
+<p><b>SELF_ASSERTED</b> · 2026-12-05T23:22:58.162378+00:00<br>No Ed25519 seal or RFC 3161 token: created_at_utc is asserted by the vault and protected only by the hash chain and HMAC.</p>
+<section class="verify"><h2>Verify offline</h2><p>This page is a rendering, not the evidence. The evidence is the signed bundle <code>VER-20261205-video-AEG-SEAL-72ad27e6_signed_bundle.zip</code>. Verify it on an air-gapped machine with the Python standard library only:</p><pre>python tools/evidence_verifier/aegis_verify.py VER-20261205-video-AEG-SEAL-72ad27e6_signed_bundle.zip --verbose --inspect</pre><p>A pass with the public development key proves integrity only. For authenticity add <code>--trusted-keys trusted_keys.json</code> (Ed25519) or the deployment's private <code>--key-env</code>, plus <code>--require-authenticity</code>.</p></section>
+<footer>Generated by the AEGIS web console. Scores are calibrated probabilities, not certainty; read with docs/LIMITATIONS.md.</footer>
+</body></html>

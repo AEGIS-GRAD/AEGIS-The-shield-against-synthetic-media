@@ -42,6 +42,21 @@ describe("ReportDetailPage Integration (W13)", () => {
     expect(screen.getByText("Chain of evidence")).toBeInTheDocument();
   });
 
+  it("never shows a fabricated file hash as VERIFIED for a real job that was not sealed", async () => {
+    setMockParams({ id: REAL_SYNTHETIC_JOB.id });
+
+    render(<ReportDetailPage />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("integrity-banner")).toHaveAttribute("data-integrity", "UNSEALED")
+    );
+    expect(screen.getByText("Court-admissible forensic report")).toBeInTheDocument();
+    expect(screen.getByText("No sealed hash on record for this analysis.")).toBeInTheDocument();
+    expect(screen.getByText("NOT SEALED")).toBeInTheDocument();
+    expect(screen.queryByText("VERIFIED")).toBeNull();
+    expect(screen.queryByText(/sha256-aeg-live-9001/)).toBeNull();
+  });
+
   it("shows the Demo data banner and badge when loading a simulated demo or preset report", async () => {
     server.use(
       http.get("/api/jobs", () =>
