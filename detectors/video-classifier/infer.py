@@ -256,6 +256,36 @@ def gradcam_heatmap(
     return (cam_resized * 255).astype(np.uint8)
 
 
+def gradcam_from_frame(
+    model: Any,
+    frame: "np.ndarray",
+    *,
+    input_format: str = "RGB",
+    detector: Any = None,
+    face_box: Optional[Tuple[float, float, float, float]] = None,
+    device: Optional[str] = None,
+) -> "np.ndarray":
+    """Preprocesses a raw frame with the shared 1.3x pipeline and computes its Grad-CAM heatmap."""
+    import sys
+
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    for candidate in (str(repo_root), "/"):
+        if (Path(candidate) / "shared" / "video_preprocessing.py").is_file() and candidate not in sys.path:
+            sys.path.insert(0, candidate)
+            break
+
+    from shared.video_preprocessing import preprocess_face_frame
+
+    tensor = preprocess_face_frame(
+        frame,
+        input_format=input_format,
+        detector=detector,
+        face_box=face_box,
+        return_tensor=True,
+    )
+    return gradcam_heatmap(model, tensor, device=device)
+
+
 def gradcam_to_base64(heatmap_uint8: np.ndarray) -> str:
     """
     Converts a uint8 Grad-CAM heatmap to a base64-encoded PNG string

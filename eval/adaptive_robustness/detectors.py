@@ -251,7 +251,12 @@ class LocalVideoEfficientNetTarget(AdaptiveTarget):
             frames = [payload]
         else:
             frames = list(payload)
-        tensor = _frames_to_imagenet_tensor(frames, size=(224, 224))
+        from shared.video_preprocessing import preprocess_face_frame
+
+        tensor = torch.stack([
+            preprocess_face_frame(f, input_format="RGB", return_tensor=True)
+            for f in frames
+        ])
         with torch.inference_mode():
             logits = self._model(tensor)
             probs = torch.softmax(logits, dim=1)[:, 1].tolist()
