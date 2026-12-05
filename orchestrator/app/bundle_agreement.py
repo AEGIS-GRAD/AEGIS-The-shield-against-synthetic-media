@@ -7,15 +7,20 @@ Agreement states:
   agree_synthetic  — all modalities say SYNTHETIC
   agree_authentic  — all modalities say AUTHENTIC
   partial          — ≥ 75% agree, minority disagrees
-  disagree         — roughly half say SYNTHETIC, half say AUTHENTIC
+  disagree         — roughly half say SYNTHETIC, half say AUTHENTIC (or UNCERTAIN)
   single           — only one modality in bundle
   insufficient     — all detectors failed (NO_RESULTS)
 """
 
 from dataclasses import dataclass, field
 from typing import List
-from bundle_fusion import BundleFusionResult, ModalityScore
-from aggregate import AggregateOutcome
+
+try:
+    from bundle_fusion import BundleFusionResult, ModalityScore
+    from aggregate import AggregateOutcome
+except ImportError:
+    from orchestrator.app.bundle_fusion import BundleFusionResult, ModalityScore
+    from orchestrator.app.aggregate import AggregateOutcome
 
 
 @dataclass
@@ -58,6 +63,7 @@ def compute_agreement(fusion: BundleFusionResult) -> BundleAgreement:
 
     synth_mods = [s for s in valid if s.verdict == AggregateOutcome.SYNTHETIC.value]
     auth_mods  = [s for s in valid if s.verdict == AggregateOutcome.AUTHENTIC.value]
+    uncertain_mods = [s for s in valid if s.verdict == AggregateOutcome.UNCERTAIN.value]
     total = len(valid)
     agreement_score = round(max(len(synth_mods), len(auth_mods)) / total, 4)
 
@@ -75,9 +81,20 @@ def compute_agreement(fusion: BundleFusionResult) -> BundleAgreement:
             fake_votes=0, real_votes=total, total_valid=total,
         )
 
+    if len(uncertain_mods) == total:
+        return BundleAgreement(
+            state="disagree", agreement_score=0.0,
+            summary=(
+                f"All {total} modalities ({[s.modality for s in uncertain_mods]}) "
+                "returned UNCERTAIN. Human review recommended."
+            ),
+            fake_votes=0, real_votes=0, total_valid=total,
+            conflicting_modalities=[s.modality for s in uncertain_mods],
+        )
+
     if agreement_score >= 0.75:
         if len(synth_mods) > len(auth_mods):
-            conflict = [s.modality for s in auth_mods]
+            conflict = [s.modality for s in valid if s.verdict != AggregateOutcome.SYNTHETIC.value]
             return BundleAgreement(
                 state="partial", agreement_score=agreement_score,
                 summary=(f"Majority ({len(synth_mods)}/{total}) say SYNTHETIC. "
@@ -87,7 +104,7 @@ def compute_agreement(fusion: BundleFusionResult) -> BundleAgreement:
                 total_valid=total, conflicting_modalities=conflict,
             )
         else:
-            conflict = [s.modality for s in synth_mods]
+            conflict = [s.modality for s in valid if s.verdict != AggregateOutcome.AUTHENTIC.value]
             return BundleAgreement(
                 state="partial", agreement_score=agreement_score,
                 summary=(f"Majority ({len(auth_mods)}/{total}) say AUTHENTIC. "
@@ -96,14 +113,24 @@ def compute_agreement(fusion: BundleFusionResult) -> BundleAgreement:
                 total_valid=total, conflicting_modalities=conflict,
             )
 
-    # True disagreement — roughly 50/50
-    conflict = [s.modality for s in (synth_mods if len(synth_mods) <= len(auth_mods) else auth_mods)]
+    # True disagreement — roughly 50/50 or mixed with UNCERTAIN
+    if synth_mods and auth_mods:
+        minority = synth_mods if len(synth_mods) <= len(auth_mods) else auth_mods
+        conflict = [s.modality for s in minority] + [s.modality for s in uncertain_mods]
+    else:
+        conflict = [s.modality for s in uncertain_mods]
+
+    uncertain_note = (
+        f", {len(uncertain_mods)} UNCERTAIN ({[s.modality for s in uncertain_mods]})"
+        if uncertain_mods else ""
+    )
     return BundleAgreement(
         state="disagree", agreement_score=agreement_score,
         summary=(
             f"Cross-modal DISAGREEMENT: {len(synth_mods)} modality/ies say SYNTHETIC "
             f"({[s.modality for s in synth_mods]}), "
-            f"{len(auth_mods)} say AUTHENTIC ({[s.modality for s in auth_mods]}). "
+            f"{len(auth_mods)} say AUTHENTIC ({[s.modality for s in auth_mods]})"
+            f"{uncertain_note}. "
             "Human review recommended."
         ),
         fake_votes=len(synth_mods), real_votes=len(auth_mods),
