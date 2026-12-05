@@ -17,21 +17,9 @@ import numpy as np
 
 from engine.edge_model.sliding_window import SlidingWindowDetector
 from engine.edge_model.streaming_rppg import StreamingRppgDetector
+from shared.video_preprocessing import preprocess_face_frame
 
 logger = logging.getLogger(__name__)
-
-_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-_IMAGENET_STD  = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-
-
-def _preprocess_frame_for_classifier(
-    bgr_crop: np.ndarray,
-) -> np.ndarray:
-    """Resize + ImageNet normalise a BGR crop → (3, 224, 224) float32."""
-    rgb = cv2.cvtColor(cv2.resize(bgr_crop, (224, 224)), cv2.COLOR_BGR2RGB)
-    chw = rgb.astype(np.float32) / 255.0
-    chw = (chw - _IMAGENET_MEAN) / _IMAGENET_STD
-    return chw.transpose(2, 0, 1)   # (3, 224, 224)
 
 
 class LiveSurveillancePipeline:
@@ -92,25 +80,14 @@ class LiveSurveillancePipeline:
         )
 
         # ----------------------------------------------------------------
-        # 2. Extract face crop (or fall back to full frame for classifier)
+        # 2 & 3. Shared 1.3x face crop + resize/normalize -> Spatial classifier
         # ----------------------------------------------------------------
-        if face_detected:
-            x1, y1, x2, y2 = (
-                max(0, face_box[0]), max(0, face_box[1]),
-                min(w, face_box[2]),  min(h, face_box[3]),
-            )
-            crop = frame_bgr[y1:y2, x1:x2]
-        else:
-            crop = frame_bgr
-
-        if crop.size == 0:
-            crop = frame_bgr
-            face_detected = False
-
-        # ----------------------------------------------------------------
-        # 3. Spatial frame classifier
-        # ----------------------------------------------------------------
-        normed = _preprocess_frame_for_classifier(crop)
+        normed = preprocess_face_frame(
+            frame_bgr,
+            input_format="BGR",
+            face_box=face_box if face_detected else None,
+            return_tensor=False,
+        )
         spatial_score_raw = self.spatial.push_frame(normed)
         spatial_score: float = spatial_score_raw if spatial_score_raw is not None else 0.5
 

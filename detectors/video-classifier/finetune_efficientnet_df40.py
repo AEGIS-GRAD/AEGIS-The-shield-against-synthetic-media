@@ -50,8 +50,18 @@ DEFAULT_VAL_CSV = Path(r"E:\df40_check\manifests\val.csv")
 DEFAULT_HELDOUT_CSV = Path(r"E:\df40_check\manifests\heldout_methods.csv")
 DEFAULT_OUTPUT_DIR = Path(r"D:\DeepFake_Grad\detectors\video-classifier\models")
 
-IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 1, 3)
-IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 1, 3)
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from shared.video_preprocessing import (
+    IMAGENET_MEAN as _SHARED_MEAN,
+    IMAGENET_STD as _SHARED_STD,
+    preprocess_face_frame,
+)
+
+IMAGENET_MEAN = np.array(_SHARED_MEAN, dtype=np.float32).reshape(1, 1, 3)
+IMAGENET_STD = np.array(_SHARED_STD, dtype=np.float32).reshape(1, 1, 3)
 
 
 def sha256_file(path: Path | str) -> str:
@@ -162,25 +172,29 @@ class DF40Dataset(Dataset):
             # Fallback black image if read fails
             img_bgr = np.zeros((256, 256, 3), dtype=np.uint8)
 
+        # Validation / Eval: exact shared preprocessing path
+        if not self.is_training:
+            tensor = preprocess_face_frame(
+                img_bgr,
+                input_format="BGR",
+                already_cropped=True,
+                return_tensor=True,
+            )
+            return tensor, label, method, video_id
+
         # Ensure 256x256 with cv2.INTER_AREA (crucial for 1024, 512, 259 px)
         if img_bgr.shape[0] != 256 or img_bgr.shape[1] != 256:
             img_bgr = cv2.resize(img_bgr, (256, 256), interpolation=cv2.INTER_AREA)
 
         # Augmentation (training only)
-        if self.is_training:
-            rng = random.Random(self.seed + idx * 7)
-            img_bgr = augment_image_cv2(img_bgr, rng)
-            # Random Crop 224
-            max_y = 256 - self.crop_size
-            max_x = 256 - self.crop_size
-            top = rng.randint(0, max_y)
-            left = rng.randint(0, max_x)
-            img_crop = img_bgr[top : top + self.crop_size, left : left + self.crop_size]
-        else:
-            # Centre Crop 224
-            top = (256 - self.crop_size) // 2
-            left = (256 - self.crop_size) // 2
-            img_crop = img_bgr[top : top + self.crop_size, left : left + self.crop_size]
+        rng = random.Random(self.seed + idx * 7)
+        img_bgr = augment_image_cv2(img_bgr, rng)
+        # Random Crop 224
+        max_y = 256 - self.crop_size
+        max_x = 256 - self.crop_size
+        top = rng.randint(0, max_y)
+        left = rng.randint(0, max_x)
+        img_crop = img_bgr[top : top + self.crop_size, left : left + self.crop_size]
 
         # Convert BGR to RGB
         img_rgb = cv2.cvtColor(img_crop, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0

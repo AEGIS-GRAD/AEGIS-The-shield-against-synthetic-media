@@ -76,6 +76,20 @@ class TestGradcamHeatmap:
         h2 = gradcam_heatmap(dummy_model, t2)
         assert not np.array_equal(h1, h2), "Heatmaps are identical — suspect hook failure"
 
+    def test_gradcam_from_frame_uses_shared_preprocessing(self, dummy_model):
+        """gradcam_from_frame must preprocess a raw RGB frame with 1.3x crop and return a (224, 224) uint8 map."""
+        from infer import gradcam_from_frame
+
+        raw_rgb = np.random.default_rng(7).integers(0, 256, size=(320, 480, 3), dtype=np.uint8)
+        hmap = gradcam_from_frame(
+            dummy_model,
+            raw_rgb,
+            input_format="RGB",
+            face_box=(120.0, 60.0, 260.0, 200.0),
+        )
+        assert hmap.shape == (224, 224)
+        assert hmap.dtype == np.uint8
+
 
 class TestGradcamToBase64:
     def test_returns_non_empty_string(self, dummy_model, random_frame_tensor):

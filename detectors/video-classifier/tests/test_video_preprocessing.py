@@ -63,3 +63,20 @@ def test_end_to_end_preprocess_video(preprocessor, clean_video):
     assert isinstance(tensors, list)
     assert len(tensors) > 0
     assert tensors[0].shape == EXPECTED_TENSOR_SHAPE
+
+
+def test_crop_face_applies_1_3x_margin(preprocessor):
+    """Verify crop_face expands MTCNN bounding box by 1.3x around its center."""
+    class _StubMTCNN:
+        def detect(self, frame):
+            return np.array([[100.0, 100.0, 200.0, 200.0]], dtype=np.float32), np.array([0.99])
+
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    original_mtcnn = preprocessor.mtcnn
+    preprocessor.mtcnn = _StubMTCNN()
+    try:
+        crop = preprocessor.crop_face(frame)
+    finally:
+        preprocessor.mtcnn = original_mtcnn
+
+    assert crop.shape == (130, 130, 3)
