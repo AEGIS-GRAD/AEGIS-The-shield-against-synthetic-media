@@ -471,6 +471,9 @@ def run_rq1_experiment(
                             budget_s=s.budget_s,
                             manifests_dir=manifests_dir,
                             mock_llm=not live_llm,
+                            # RQ1/RQ2 isolate the planner + feedback loop; the rPPG optical
+                            # gate (M3 Task 2) is held off so it does not confound the ablation.
+                            rppg_gate=False,
                         )
                         dispatched = list(plan_res.detectors_to_call)
                         plan_lat_s = float(plan_res.planning_latency_s)
@@ -503,6 +506,7 @@ def run_rq1_experiment(
                     ]
                     raw_responses = build_raw_responses(selected_results)
                     op_conds = build_operating_conditions(s.metadata, results=selected_results)
+                    op_conds.optical_flags = []  # rPPG optical gate held off (ablation control)
                     report = judge.judge_file(raw_responses=raw_responses, conditions=op_conds, job_id=s.sample_id)
                     verdict = report.verdict.final_verdict.value
                     decisive = verdict in {"AUTHENTIC", "SYNTHETIC"}

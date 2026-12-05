@@ -103,6 +103,11 @@ class OperatingConditions(BaseModel):
     face_detected: bool = True
     audio_present: bool = True
     video_bitrate_kbps: Optional[float] = None
+    # Fraction of sampled frames with a detected face (0-1).
+    face_ratio: Optional[float] = None
+    # Optical-quality flags from the orchestrator's rPPG gate (e.g. rppg_gate_low_luminance).
+    # When non-empty, any rPPG claim is discounted and can never count toward AUTHENTIC.
+    optical_flags: List[str] = Field(default_factory=list)
 
 
 class ForensicClaim(BaseModel):

@@ -437,6 +437,9 @@ def _run_arm(
                         budget_s=budget_s,
                         mock_llm=True,
                         manifests_dir=manifests_dir,
+                        # RQ2 isolates the reliability feedback loop; the rPPG optical
+                        # gate (M3 Task 2) is held off so it does not confound the ablation.
+                        rppg_gate=False,
                     )
 
                     called = [
@@ -470,6 +473,8 @@ def _run_arm(
                     op_conds: OperatingConditions = build_operating_conditions(
                         sample.metadata, results=exec_results
                     )
+                    # Hold the rPPG optical gate off on the Judge side too (RQ2 ablation control).
+                    op_conds.optical_flags = []
                     claims = wrap_video_detector_outputs(raw_responses, conditions=op_conds)
                     disagreement = evaluate_disagreement(claims)
                     if disagreement.requires_arbitration:

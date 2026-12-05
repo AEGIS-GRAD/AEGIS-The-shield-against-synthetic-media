@@ -315,13 +315,16 @@ def test_readonly_manifests_fall_back_to_overlay_and_merge(isolated_manifests: P
 
 def test_planner_deprioritizes_failing_detector_and_invalidates_cache(isolated_manifests: Path):
     clear_plan_cache()
+    # low_light is tagged via metadata (lighting=low) at a luminance ABOVE the rPPG optical
+    # gate (40), so this test exercises reliability-feedback deprioritization, not the gate.
     dark_meta = InputMetadata(
         filename="night_cam.mp4",
         modality="video",
         has_audio=True,
         duration_seconds=8.0,
-        mean_luminance=20.0,
+        mean_luminance=50.0,
         face_detected=True,
+        metadata_tags={"lighting": "low"},
     )
     nominal_meta = InputMetadata(
         filename="day_cam.mp4",

@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_REPO_ROOT) not in sys.path:
@@ -59,11 +59,23 @@ def _compute_visual_conditions(
     Computes mean luminance (0-255 scale) and face presence from visual media.
     For audio or non-visual content, returns (None, False).
     """
+    lum, face, _ratio = _compute_visual_conditions_ext(file_path, modality)
+    return lum, face
+
+
+def _compute_visual_conditions_ext(
+    file_path: str,
+    modality: str,
+) -> tuple[Optional[float], Optional[bool], Optional[float]]:
+    """
+    Like _compute_visual_conditions, plus face_ratio: the fraction of sampled
+    frames in which a face was detected (None when it could not be measured).
+    """
     if modality == "audio":
-        return None, False
+        return None, False, None
 
     if not os.path.exists(file_path):
-        return None, None
+        return None, None, None
 
     try:
         import cv2
@@ -80,7 +92,7 @@ def _compute_visual_conditions(
                 if cascade:
                     faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=3, minSize=(20, 20))
                     face_detected = len(faces) > 0
-                return round(lum, 2), face_detected
+                return round(lum, 2), face_detected, ((1.0 if face_detected else 0.0) if cascade else None)
 
         elif modality == "video":
             cap = cv2.VideoCapture(os.path.abspath(file_path))
@@ -94,7 +106,7 @@ def _compute_visual_conditions(
                     sample_indices = list(range(sample_count))
 
                 luminances: list[float] = []
-                face_detected = False
+                face_frames = 0
 
                 for idx in sample_indices:
                     cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
@@ -103,19 +115,20 @@ def _compute_visual_conditions(
                         continue
                     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                     luminances.append(float(gray.mean()))
-                    if cascade and not face_detected:
+                    if cascade:
                         faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=3, minSize=(20, 20))
                         if len(faces) > 0:
-                            face_detected = True
+                            face_frames += 1
                 cap.release()
                 if luminances:
-                    return round(sum(luminances) / len(luminances), 2), face_detected
+                    face_ratio = round(face_frames / len(luminances), 3) if cascade else None
+                    return round(sum(luminances) / len(luminances), 2), face_frames > 0, face_ratio
             cap.release()
 
     except Exception:
         pass
 
-    return None, None
+    return None, None, None
 
 
 _VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
@@ -210,7 +223,7 @@ def get_input_metadata(
     fn_res = sanitize_filename(original_filename or os.path.basename(file_path))
     safe_tags, tag_flags = extract_sanitized_media_tags(file_path, merged_raw_tags)
     all_flags = list(fn_res.flags) + tag_flags
-    mean_lum, face_det = _compute_visual_conditions(file_path, modality)
+    mean_lum, face_det, face_ratio = _compute_visual_conditions_ext(file_path, modality)
 
     return InputMetadata(
         filename=fn_res.sanitized,
@@ -222,4 +235,5 @@ def get_input_metadata(
         sanitization_flags=all_flags,
         mean_luminance=mean_lum,
         face_detected=face_det,
+        face_ratio=face_ratio,
     )
