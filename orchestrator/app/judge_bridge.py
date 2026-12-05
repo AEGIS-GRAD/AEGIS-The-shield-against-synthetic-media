@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from models import DetectorResult, InputMetadata
+from rppg_gate import compute_optical_flags
 try:
     from mesh_tls import MeshTLSConfigError, client_tls_kwargs, url_allowed
 except ImportError:
@@ -150,11 +151,23 @@ def build_operating_conditions(
                 elif "authentic_frames" in flags or "high_fake_probability" in flags:
                     face = True
 
+    # rPPG optical gate flags, computed from the same thresholds the planner used.
+    gate_input = {
+        "modality": metadata.modality,
+        "mean_luminance": lum,
+        "face_detected": face,
+        "face_ratio": getattr(metadata, "face_ratio", None),
+        "duration_seconds": metadata.duration_seconds,
+    }
+    optical_flags = compute_optical_flags(gate_input)
+
     return OperatingConditions(
         duration_seconds=metadata.duration_seconds,
         audio_present=metadata.has_audio,
         mean_luminance=lum,
         face_detected=True if face is None else face,
+        face_ratio=getattr(metadata, "face_ratio", None),
+        optical_flags=optical_flags,
     )
 
 

@@ -719,6 +719,71 @@ _ADAPTERS: Dict[str, Callable[[Dict[str, Any], List[str]], _Adapted]] = {
 }
 
 
+# ── rPPG optical-quality discounting (Month 3, Task 2) ───────────────────────
+# Flags produced by orchestrator/app/rppg_gate.py and carried in OperatingConditions.
+_RPPG_OPTICAL_FLAG_FACTOR = {
+    "rppg_gate_low_luminance": "luminance_factor",
+    "rppg_gate_low_face_ratio": "occlusion_factor",
+    "rppg_gate_short_duration": "duration_factor",
+}
+# Residual weight kept for a SYNTHETIC rPPG claim produced under degraded optics.
+RPPG_DEGRADED_OPTICS_FACTOR = 0.3
+
+
+def _apply_rppg_optical_discount(
+    adapted: _Adapted,
+    flags: List[str],
+    response: Dict[str, Any],
+    conditions: Optional[OperatingConditions],
+) -> tuple[_Adapted, List[str]]:
+    """A skipped rPPG is a coverage gap, never a vote; an rPPG claim that arrives
+    under degraded optics is discounted and can never count toward AUTHENTIC."""
+    optical = [f for f in (conditions.optical_flags if conditions else []) if f in _RPPG_OPTICAL_FLAG_FACTOR]
+
+    if response.get("status") == "not_applicable":
+        reason = (response.get("evidence") or {}).get("claim") or "rPPG was not applicable to this input."
+        new_flags = list(dict.fromkeys([*flags, "not_applicable", *optical]))
+        return _Adapted(
+            p_synthetic=0.5,
+            polarity=ClaimPolarity.NOT_APPLICABLE,
+            claim=f"Heartbeat analysis was skipped and is not evidence either way: {reason}",
+            coverage_gap=True,
+            attenuation=adapted.attenuation,
+        ), new_flags
+
+    if not optical:
+        return adapted, flags
+
+    new_flags = list(dict.fromkeys([*flags, "rppg_degraded_optics", *optical]))
+    if adapted.polarity != ClaimPolarity.SYNTHETIC:
+        # A "pulse present" (authentic) or borderline reading under bad optics is unreliable.
+        return _Adapted(
+            p_synthetic=0.5,
+            polarity=ClaimPolarity.INCONCLUSIVE,
+            claim=(
+                "Heartbeat analysis ran under degraded optics ("
+                + ", ".join(optical)
+                + "); its reading is discounted and is not counted as evidence of authenticity."
+            ),
+            coverage_gap=True,
+            metrics=adapted.metrics,
+            attenuation=adapted.attenuation,
+        ), new_flags
+
+    att = adapted.attenuation.model_copy()
+    for f in optical:
+        name = _RPPG_OPTICAL_FLAG_FACTOR[f]
+        setattr(att, name, min(getattr(att, name), RPPG_DEGRADED_OPTICS_FACTOR))
+    return _Adapted(
+        p_synthetic=adapted.p_synthetic,
+        polarity=adapted.polarity,
+        claim=adapted.claim + f" Discounted: captured under degraded optics ({', '.join(optical)}).",
+        coverage_gap=adapted.coverage_gap,
+        metrics=adapted.metrics,
+        attenuation=att,
+    ), new_flags
+
+
 # ── Public API ───────────────────────────────────────────────────────────────
 def wrap_detector_response(
     detector_id: str,
@@ -736,6 +801,8 @@ def wrap_detector_response(
     raw_flags = list(evidence.get("flags") or response.get("flags") or [])
     flags, _ = sanitize_flags(raw_flags)
     adapted = adapter(response, flags)
+    if detector_id == "rppg":
+        adapted, flags = _apply_rppg_optical_discount(adapted, flags, response, conditions)
     safe_claim = sanitize_claim_text(
         adapted.claim, max_len=MAX_FORENSIC_CLAIM_LEN, source=f"wrapped_claim:{detector_id}"
     ).sanitized

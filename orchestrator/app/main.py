@@ -42,6 +42,7 @@ from media_metadata import get_input_metadata
 from rules import decide_detectors_to_call
 from planner import plan_detectors, resolve_planner_mode, get_configured_planner_mode
 from dispatch import call_all_detectors, get_all_breakers
+from rppg_gate import make_not_applicable_result
 from aggregate import aggregate_results
 from db import init_db, log_decision, log_judge_report
 from models import OrchestrationResponse
@@ -412,12 +413,22 @@ async def orchestrate(
         job_id = str(uuid.uuid4())
         logger.info(f"Dispatching async requests for job {job_id} to detectors...")
         results = await call_all_detectors(detectors_to_call, job_id, metadata.modality, tmp_path)
+        # rPPG optical gate: report skipped rPPG as not_applicable (with reason), never as a score.
+        already_reported = {r.detector for r in results}
+        for gated in getattr(planning_result, "gated_detectors", None) or []:
+            if gated["detector_name"] in already_reported:
+                continue
+            results.append(
+                make_not_applicable_result(gated["detector_name"], gated["reason"], gated["flags"], job_id=job_id)
+            )
 
         for res in results:
             DETECTOR_CALLS_TOTAL.labels(detector=res.detector, status=res.status).inc()
             if res.latency_ms is not None:
                 DETECTOR_CALL_LATENCY.labels(detector=res.detector).observe(res.latency_ms / 1000.0)
-            if res.status != "ok":
+            if res.status == "not_applicable":
+                logger.info(f"Detector [{res.detector}] NOT_APPLICABLE: {res.evidence.claim if res.evidence else ''}")
+            elif res.status != "ok":
                 logger.error(f"Detector [{res.detector}] FAILED: {res.error}")
             else:
                 logger.info(f"Detector [{res.detector}] SUCCESS: score={res.raw_score}, latency={res.latency_ms}ms")
@@ -613,18 +624,28 @@ async def orchestrate_bundle(
             "job_id":       job_id,
             "bundle_verdict": fusion.bundle_verdict,
             "bundle_score": fusion.bundle_score,
+            "fusion_rule":  fusion.fusion_rule,
+            "weighted_average_score": fusion.weighted_average_score,
             "num_modalities": fusion.num_modalities,
+            "verdict_drivers": fusion.verdict_drivers,
+            "attribution_summary": fusion.attribution_summary,
             "per_modality": [
                 {
-                    "modality":  s.modality,
-                    "detector":  s.detector,
-                    "score":     s.score,
-                    "verdict":   s.verdict,
-                    "claim":     s.claim,
-                    "flags":     s.flags,
+                    "modality":             s.modality,
+                    "detector":             s.detector,
+                    "score":                s.score,
+                    "verdict":              s.verdict,
+                    "claim":                s.claim,
+                    "flags":                s.flags,
+                    "threshold_breached":   s.threshold_breached,
+                    "breach_type":          s.breach_type,
+                    "hard_integrity_flags": s.hard_integrity_flags,
+                    "drove_verdict":        s.drove_verdict,
+                    "attribution_reasons":  s.attribution_reasons,
                 }
                 for s in fusion.modality_scores
             ],
+            "item_attributions": [a.to_dict() for a in fusion.item_attributions],
             "cross_modal_agreement": {
                 "state":                  agreement.state,
                 "agreement_score":        agreement.agreement_score,
