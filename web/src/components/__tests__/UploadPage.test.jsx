@@ -67,7 +67,7 @@ describe("UploadPage Workstation (W8)", () => {
   it("surfaces a loud error without silent demo fallback when orchestrator health or dispatch fails", async () => {
     const user = userEvent.setup();
     server.use(
-      http.get("http://localhost:8000/health", () => HttpResponse.error())
+      http.get("/api/analyze", () => HttpResponse.error())
     );
 
     const { container } = render(<UploadPage />);
@@ -84,10 +84,10 @@ describe("UploadPage Workstation (W8)", () => {
     expect(screen.queryByText(/Judge-Agent:/i)).toBeNull();
 
     server.use(
-      http.get("http://localhost:8000/health", () =>
+      http.get("/api/analyze", () =>
         HttpResponse.json({ status: "healthy" })
       ),
-      http.post("http://localhost:8000/orchestrate", () =>
+      http.post("/api/analyze", () =>
         HttpResponse.json({ detail: "GPU worker OOM" }, { status: 500 })
       )
     );

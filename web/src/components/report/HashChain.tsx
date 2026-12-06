@@ -11,6 +11,10 @@ export interface HashChainProps {
   transcriptHash: string;
   events: HashChainEvent[];
   onCopy?: (hash: string) => void;
+  /** False when the file hash is not backed by a sealed vault record (demo / unsealed). */
+  verified?: boolean;
+  /** Badge text shown instead of VERIFIED when `verified` is false. */
+  unverifiedLabel?: string;
 }
 
 export function HashChain({
@@ -18,6 +22,8 @@ export function HashChain({
   transcriptHash,
   events,
   onCopy,
+  verified = true,
+  unverifiedLabel = "NOT SEALED",
 }: HashChainProps) {
   const [copiedHash, setCopiedHash] = useState(false);
 
@@ -40,10 +46,14 @@ export function HashChain({
             <Hash className="size-3 text-muted-foreground" />
             Original File SHA-256
           </span>
-          <span className="text-[10px] font-mono font-bold text-emerald-500 flex items-center gap-0.5">
-            <Check className="size-3" />
-            VERIFIED
-          </span>
+          {verified ? (
+            <span className="text-[10px] font-mono font-bold text-emerald-500 flex items-center gap-0.5">
+              <Check className="size-3" />
+              VERIFIED
+            </span>
+          ) : (
+            <span className="text-[10px] font-mono font-bold text-destructive">{unverifiedLabel}</span>
+          )}
         </div>
         <p className="mono break-all text-xs text-primary">{fileHash}</p>
       </div>

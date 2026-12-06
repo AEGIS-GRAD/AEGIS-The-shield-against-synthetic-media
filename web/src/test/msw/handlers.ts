@@ -33,6 +33,15 @@ export const handlers = [
     HttpResponse.json({ status: "healthy", gateway: "nginx-tls" })
   ),
 
+  // Browser → Next.js server proxy (R-01: the browser never calls the orchestrator directly).
+  http.get("/api/analyze", () =>
+    HttpResponse.json({ status: "ok", service: "aegis-orchestrator" })
+  ),
+
+  http.post("/api/analyze", async () =>
+    HttpResponse.json(ORCHESTRATION_SUCCESS_RESPONSE)
+  ),
+
   http.get("/api/health", () =>
     HttpResponse.json({
       status: "healthy",

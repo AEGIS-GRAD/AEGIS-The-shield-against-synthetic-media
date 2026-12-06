@@ -24,9 +24,12 @@ describe("ProcessingPage Job Polling & Dispatch (W10)", () => {
     delete (window as any).__currentAnalyzeFile;
   });
 
-  it("dispatches upload to :8765, polls /api/jobs until Complete, and navigates to report", async () => {
+  it("dispatches upload to /api/analyze, polls /api/jobs until Complete, and navigates to report", async () => {
     let pollCalls = 0;
     server.use(
+      http.post("/api/analyze", () =>
+        HttpResponse.json({ job_id: "AEG-LIVE-9001", judge_verdict: "SYNTHETIC", judge_score: 0.91 })
+      ),
       http.get("/api/jobs", () => {
         pollCalls += 1;
         if (pollCalls === 1) {
@@ -60,11 +63,11 @@ describe("ProcessingPage Job Polling & Dispatch (W10)", () => {
     );
   });
 
-  it("shows Backend Inference Unreachable and never redirects when :8765 returns 500", async () => {
+  it("shows Backend Inference Unreachable and never redirects when /api/analyze returns 500", async () => {
     let jobsPolled = 0;
     server.use(
-      http.post("http://localhost:8765/analyze_video", () =>
-        HttpResponse.json({ error: "GPU pipeline failed" }, { status: 500 })
+      http.post("/api/analyze", () =>
+        HttpResponse.json({ detail: "Inference service returned HTTP 500: GPU pipeline failed" }, { status: 500 })
       ),
       http.get("/api/jobs", () => {
         jobsPolled += 1;
@@ -89,8 +92,8 @@ describe("ProcessingPage Job Polling & Dispatch (W10)", () => {
 
   it("fails loudly without redirecting if /api/jobs returns 404 for the submitted job", async () => {
     server.use(
-      http.post("http://localhost:8765/analyze_video", () =>
-        HttpResponse.json({ id: "AEG-GHOST-404", verdict: "authentic" })
+      http.post("/api/analyze", () =>
+        HttpResponse.json({ job_id: "AEG-GHOST-404", judge_verdict: "AUTHENTIC" })
       ),
       http.get("/api/jobs", () =>
         HttpResponse.json({ error: "Job not found", is_demo: false }, { status: 404 })
