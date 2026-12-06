@@ -20,6 +20,7 @@ import logging
 import os
 import sys
 import time
+import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -49,6 +50,7 @@ except ImportError:
 
 from models import InputMetadata
 from rules import decide_detectors_to_call
+from rppg_gate import RPPG_DETECTORS, evaluate_rppg_gate
 from manifest_loader import load_all_manifests, ManifestError
 from eligibility import (
     filter_detectors,
@@ -173,6 +175,9 @@ class PlanningResult:
     eligible_detectors: List[str] = field(default_factory=list)
     excluded_detectors: List[Dict[str, Any]] = field(default_factory=list)
     cost_weight: float = 0.0
+    # rPPG optical gate: detectors skipped as not_applicable + the reason/flags.
+    gated_detectors: List[Dict[str, Any]] = field(default_factory=list)
+    optical_flags: List[str] = field(default_factory=list)
 
 
 def resolve_planner_mode(mode_override: Optional[str] = None) -> str:
@@ -643,6 +648,52 @@ def validate_plan(
 # Core Planning Pipeline
 # ---------------------------------------------------------------------------
 
+def _apply_rppg_gate(result: PlanningResult, metadata: InputMetadata) -> PlanningResult:
+    """Removes rPPG from every plan path (LLM, rule-based, fallback, cache-hit) when
+    the input's optics violate the gate, and records it as not_applicable."""
+    applicable, reason, flags = evaluate_rppg_gate(metadata)
+    # Copy so a cached PlanningResult is never mutated in place.
+    result = dataclasses.replace(
+        result,
+        detectors_to_call=list(result.detectors_to_call),
+        eligible_detectors=list(result.eligible_detectors),
+        excluded_detectors=list(result.excluded_detectors),
+        optical_flags=list(flags),
+    )
+    if applicable:
+        return result
+
+    # Gate only fires for video input, where rPPG is always a candidate.
+    gated_names = sorted({"rppg"} | {d for d in RPPG_DETECTORS if d in result.detectors_to_call})
+
+    result.detectors_to_call = [d for d in result.detectors_to_call if d not in RPPG_DETECTORS]
+    result.eligible_detectors = [d for d in result.eligible_detectors if d not in RPPG_DETECTORS]
+    result.gated_detectors = [
+        {"detector_name": d, "status": "not_applicable", "reason": reason, "flags": list(flags)}
+        for d in gated_names
+    ]
+    excluded = [e for e in result.excluded_detectors if e.get("detector_name") not in gated_names]
+    excluded.extend({"detector_name": d, "reason": reason} for d in gated_names)
+    result.excluded_detectors = excluded
+
+    if result.plan:
+        plan = dict(result.plan)
+        plan["stages"] = [
+            {**s, "run": [d for d in s.get("run", []) if d not in RPPG_DETECTORS]}
+            for s in plan.get("stages", [])
+        ]
+        plan["stages"] = [s for s in plan["stages"] if s.get("run")]
+        skipped = [
+            s for s in (plan.get("skipped") or [])
+            if not (isinstance(s, dict) and s.get("detector_name") in gated_names)
+        ]
+        skipped.extend({"detector_name": d, "reason": reason} for d in gated_names)
+        plan["skipped"] = skipped
+        result.plan = plan
+    logger.info(f"rPPG optical gate skipped {gated_names}: {reason}")
+    return result
+
+
 def plan_detectors(
     metadata: InputMetadata,
     mode: Optional[str] = None,
@@ -652,14 +703,43 @@ def plan_detectors(
     manifests_dir: Optional[Path] = None,
     cost_weight: float = 0.0,
     mitigate_poisoning: bool = False,
+    rppg_gate: bool = True,
 ) -> PlanningResult:
     """
     Executes the planning phase for an incoming media request.
 
     Depending on the resolved mode ("rule_based" or "llm"), this calls either
     the Month 1 rule-based baseline or the LLM-driven planner with automatic
-    fallback to the baseline on error.
+    fallback to the baseline on error. The rPPG optical gate is applied to
+    every returned plan unless `rppg_gate=False` (ablation studies only).
     """
+    result = _plan_detectors_impl(
+        metadata=metadata,
+        mode=mode,
+        risk_profile=risk_profile,
+        budget_s=budget_s,
+        mock_llm=mock_llm,
+        manifests_dir=manifests_dir,
+        cost_weight=cost_weight,
+        mitigate_poisoning=mitigate_poisoning,
+        rppg_gate=rppg_gate,
+    )
+    if not rppg_gate:
+        return result
+    return _apply_rppg_gate(result, metadata)
+
+
+def _plan_detectors_impl(
+    metadata: InputMetadata,
+    mode: Optional[str] = None,
+    risk_profile: str = "standard",
+    budget_s: Optional[float] = None,
+    mock_llm: bool = False,
+    manifests_dir: Optional[Path] = None,
+    cost_weight: float = 0.0,
+    mitigate_poisoning: bool = False,
+    rppg_gate: bool = True,
+) -> PlanningResult:
     effective_mode = resolve_planner_mode(mode)
     compute_budget = budget_s if budget_s is not None else DEFAULT_COMPUTE_BUDGET_S
 
@@ -723,6 +803,15 @@ def plan_detectors(
 
     eligible, excluded = filter_detectors(manifests, input_summary)
 
+    # rPPG optical gate: never offer rPPG to the LLM when the optics cannot carry a pulse.
+    rppg_ok, rppg_gate_reason, rppg_flags = (
+        evaluate_rppg_gate(metadata) if rppg_gate else (True, None, [])
+    )
+    if not rppg_ok:
+        for m in [m for m in eligible if m.get("detector_name") in RPPG_DETECTORS]:
+            eligible.remove(m)
+            excluded.append({"detector_name": m["detector_name"], "reason": rppg_gate_reason})
+
     # Step C: Live telemetry grounding & down-detector constraints
     telemetry: Optional[Dict[str, DetectorTelemetry]] = None
     try:
@@ -760,6 +849,7 @@ def plan_detectors(
             cost_weight=cost_weight,
         )
         + f"|mock={int(bool(mock_llm))}|mitp={int(bool(mitigate_poisoning))}"
+        + f"|rppg_gate={','.join(sorted(rppg_flags)) or 'ok'}"
         + (f"|mdir={manifests_dir}" if manifests_dir is not None else "")
     )
 
