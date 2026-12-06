@@ -30,12 +30,12 @@ test.describe("Failure Cases & Honest Error Handling (No Silent Demo Fallbacks)"
   });
 
   test("19. Stopped inference detector on /analyze/processing displays honest failure banner instead of fake progress", async ({ page }) => {
-    // Simulate inference detector failure
-    await page.route("**/analyze_video", async (route) => {
+    // Simulate inference failure behind the /api/analyze server proxy (R-01)
+    await page.route("**/api/analyze", async (route) => {
       await route.fulfill({
         status: 503,
         contentType: "application/json",
-        body: JSON.stringify({ error: "Detector service unavailable: detector_video_classifier connection refused" }),
+        body: JSON.stringify({ detail: "Inference service returned HTTP 503: detector_video_classifier connection refused" }),
       });
     });
 

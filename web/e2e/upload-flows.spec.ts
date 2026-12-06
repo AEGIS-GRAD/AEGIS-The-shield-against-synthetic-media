@@ -5,19 +5,28 @@ test.describe("Offline Analysis & Upload Flows", () => {
   const FIXTURES_DIR = path.join(__dirname, "fixtures");
 
   test("1. Video upload progresses through analysis pipeline to completed report", async ({ page }) => {
-    // Intercept inference endpoint with deterministic response
-    await page.route("**/analyze_video", async (route) => {
+    // Intercept the /api/analyze server proxy (R-01) with a deterministic orchestrator response
+    await page.route("**/api/analyze", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          id: "JOB-VID-001",
-          file: "sample-video.mp4",
-          verdict: "synthetic",
-          confidence: 0.92,
-          status: "complete",
+          job_id: "JOB-VID-001",
+          input_file: "sample-video.mp4",
+          judge_verdict: "SYNTHETIC",
+          judge_score: 0.92,
+          raw_results: [],
         }),
       });
+    });
+
+    // Persisting the job (POST /api/jobs) is stubbed so CI never writes the real job store
+    await page.route("**/api/jobs", async (route) => {
+      if (route.request().method() === "POST") {
+        await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: "JOB-VID-001" }) });
+      } else {
+        await route.fallback();
+      }
     });
 
     // Intercept polling endpoint for this job
