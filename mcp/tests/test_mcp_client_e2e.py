@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict
@@ -90,10 +91,26 @@ def test_stdio_subprocess_client_e2e(
         repo_root = Path(__file__).resolve().parent.parent.parent
         server_script = repo_root / "mcp" / "server.py"
 
+        # Month 4 Task 4 (M3-L19): the server requires auth by default, so the client
+        # authenticates with an operator token issued through the environment, the way a
+        # real deployment does (no demo tokens, no anonymous mode).
+        operator_token = "e2e-operator-token-" + "x" * 24
+        server_env = {
+            k: v for k, v in os.environ.items()
+            if k in {"PATH", "SYSTEMROOT", "PYTHONPATH", "TEMP", "TMP", "HOME", "USERPROFILE"}
+        }
+        server_env.update({
+            "AEGIS_MCP_TOKENS_JSON": json.dumps({operator_token: {
+                "principal_id": "e2e-operator",
+                "scopes": ["mcp:capabilities:read", "mcp:arbitrate:execute"],
+            }}),
+            "AEGIS_MCP_REQUIRE_AUTH": "1",
+            "AEGIS_MCP_DEMO_TOKENS": "0",
+        })
         server_params = StdioServerParameters(
             command=sys.executable,
             args=[str(server_script)],
-            env=None,
+            env=server_env,
         )
 
         async with stdio_client(server_params) as (read, write):
@@ -109,7 +126,7 @@ def test_stdio_subprocess_client_e2e(
                 assert "capabilities" in names
 
                 # 3. Call capabilities
-                cap_res = await session.call_tool("capabilities", {})
+                cap_res = await session.call_tool("capabilities", {"auth_token": operator_token})
                 cap_data = _extract_tool_payload(cap_res)
                 assert cap_data["status"] == "ok"
                 assert cap_data["total_detectors"] >= 5
@@ -120,6 +137,7 @@ def test_stdio_subprocess_client_e2e(
                     {
                         "claims": [sample_video_classifier_synthetic, sample_rppg_authentic],
                         "operating_conditions": sample_nominal_conditions,
+                        "auth_token": operator_token,
                     },
                 )
                 arb_data = _extract_tool_payload(arb_res)

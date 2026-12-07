@@ -11,6 +11,7 @@ import pytest
 import cv2
 import numpy as np
 
+from security.tests.gateway_env import gateway_env  # noqa: E402
 from security.forensics.prnu import (
     PRNUExtractor,
     LivePRNUValidator,
@@ -175,7 +176,7 @@ def test_continuous_prnu_stream_monitoring_e2e():
     and severs the TCP connection immediately.
     """
     server_script = os.path.join(os.path.dirname(__file__), '..', 'gateway', 'ingestion', 'server.py')
-    server_proc = subprocess.Popen([sys.executable, server_script])
+    server_proc = subprocess.Popen([sys.executable, server_script], env=gateway_env())
     _wait_for_port(HOST, PORT, timeout=10.0)
     
     cert_dir = os.path.join(os.path.dirname(__file__), '..', 'transport', 'certs')

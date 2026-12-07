@@ -29,12 +29,21 @@ from forensics.prnu import (
 )
 try:
     from forensics.evidence_vault import SurveillanceEvidenceVault
+    from forensics.secret_policy import InsecureSecretError, resolve_vault_hmac_keys
 except ImportError:
     from security.forensics.evidence_vault import SurveillanceEvidenceVault
+    from security.forensics.secret_policy import InsecureSecretError, resolve_vault_hmac_keys
 
 # Week 12 drill DR-5 / pen-test: the default vault dir lives inside the read-only
 # ./security mount in compose; deployments point AEGIS_VAULT_DIR at a writable volume.
-evidence_vault = SurveillanceEvidenceVault(vault_dir=os.environ.get("AEGIS_VAULT_DIR") or None)
+# Month 4 Task 4 (M3-L18): in prod the vault refuses a missing/default/weak signing key.
+try:
+    evidence_vault = SurveillanceEvidenceVault(vault_dir=os.environ.get("AEGIS_VAULT_DIR") or None)
+except InsecureSecretError as _secret_err:
+    if __name__ == "__main__":
+        print(f"[FATAL] AEGIS ingestion gateway startup refused: {_secret_err}", file=sys.stderr)
+        sys.exit(78)  # EX_CONFIG
+    raise
 
 try:
     from incident_response.alert_router import (
@@ -864,6 +873,20 @@ if __name__ == "__main__":
     args, _ = parser.parse_known_args()
     if args.profile:
         set_security_profile(args.profile)
+
+    # Month 4 Task 4: re-check the signing key under the *effective* profile (this
+    # server defaults to prod when AEGIS_SECURITY_PROFILE is unset, and --profile may
+    # override it after import). Never serve cameras with forgeable evidence signing.
+    try:
+        _keys = resolve_vault_hmac_keys(
+            explicit=evidence_vault.signing_key if AEGIS_SECURITY_PROFILE != "prod" else None,
+            vault_dir=evidence_vault.vault_dir,
+            profile=AEGIS_SECURITY_PROFILE,
+        )
+        print(f"[AEGIS GATEWAY] Evidence vault signing key kid={_keys.active_kid}")
+    except InsecureSecretError as exc:
+        print(f"[FATAL] AEGIS ingestion gateway startup refused: {exc}", file=sys.stderr)
+        sys.exit(78)
 
     try:
         asyncio.run(start_server())

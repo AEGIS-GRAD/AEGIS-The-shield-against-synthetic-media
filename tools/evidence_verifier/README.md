@@ -88,6 +88,18 @@ Each unified AEGIS bundle (`*_signed_bundle.zip`) contains:
 
 For deployments using non-default HMAC keys or Ed25519 node keyrings:
 
+**No default key (Month 4 Task 4, M3-L18).** Every bundle signature carries a `key_id`
+(`hk-` + 16 hex, derived from the key without revealing it). The verifier picks the key the
+bundle names and never assumes one:
+
+- Bundle signed with a deployment key, no key supplied → `[FAIL]` naming the key ID to supply.
+- Key supplied but its ID differs from the bundle's → `[FAIL] HMAC key ID mismatch` (wrong or rotated key).
+- Bundle naming the old public development key, or a legacy bundle with no key ID (e.g. the
+  `sample_bundles/`) → verified for integrity only and reported `authenticity NOT ESTABLISHED`.
+
+A dev install without a configured key generates its own key at `<vault>/.keys/vault_hmac.key`;
+pass that file with `--key-file` to verify bundles it exported.
+
 ```bash
 # Custom HMAC secret via environment variable
 AEGIS_VAULT_SIGNING_KEY="prod-hmac-secret" python tools/evidence_verifier/aegis_verify.py bundle.zip

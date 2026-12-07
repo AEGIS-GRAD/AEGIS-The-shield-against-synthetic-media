@@ -16,6 +16,7 @@ import subprocess
 
 # Add root paths
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
+from security.tests.gateway_env import gateway_env  # noqa: E402
 from security.gateway.ingestion.server import (
     StreamRateLimiter,
     StreamConnectionManager,
@@ -111,7 +112,7 @@ def test_live_server_flood_load_shedding():
     Spawns live ingestion server with a low cap and simulates a connection flood.
     Verifies that excess streams are shed cleanly and server remains healthy.
     """
-    env = os.environ.copy()
+    env = gateway_env()
     env["AEGIS_MAX_CONCURRENT_STREAMS"] = "2"
     env["AEGIS_MAX_STREAMS_PER_IP"] = "5"
     

@@ -122,7 +122,10 @@ services:
       - AEGIS_ANALYST_API_KEY=${AEGIS_ANALYST_API_KEY:-}
       - AEGIS_CORS_ORIGINS=${AEGIS_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       - AEGIS_VAULT_DIR=/vault
+      # M3-L18: prod refuses to start without a real key (no public default any more).
+      # Set it here or mount a secret file and point AEGIS_VAULT_SIGNING_KEY_FILE at it.
       - AEGIS_VAULT_SIGNING_KEY=${AEGIS_VAULT_SIGNING_KEY:-}
+      - AEGIS_VAULT_SIGNING_KEY_FILE=${AEGIS_VAULT_SIGNING_KEY_FILE:-}
       - AEGIS_DB_PATH=/tmp/flight_recorder.db
       - DETECTOR_VIDEO_CLASSIFIER_URL=http://detector_video_classifier:8000
       - DETECTOR_RPPG_URL=http://detector_rppg:8000
@@ -482,6 +485,10 @@ services:
       - /tmp:rw,noexec,nosuid,size=128m,mode=1777
     environment:
       - AEGIS_VAULT_DIR=/data/vault
+      # M3-L18: live incidents were always signed with the public dev key because this
+      # service never received the deployment key. Prod now refuses to start without one.
+      - AEGIS_VAULT_SIGNING_KEY=${AEGIS_VAULT_SIGNING_KEY:-}
+      - AEGIS_VAULT_SIGNING_KEY_FILE=${AEGIS_VAULT_SIGNING_KEY_FILE:-}
       - AEGIS_ALERT_LOG_DIR=/data/alerts
       - AEGIS_ALERT_SPOOL_DIR=/tmp/aegis_alert_spool
       - AEGIS_INGESTION_HOST=0.0.0.0

@@ -12,12 +12,15 @@ import subprocess
 # Add paths for imports
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
+from security.tests.gateway_env import gateway_env  # noqa: E402
+
 HOST = '127.0.0.1'
 PORT = 8443
 
 def run_server():
     server_script = os.path.join(os.path.dirname(__file__), '..', 'gateway', 'ingestion', 'server.py')
-    return subprocess.Popen([sys.executable, server_script], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return subprocess.Popen([sys.executable, server_script], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=gateway_env())
 
 def test_live_ingestion():
     print("=========================================================")

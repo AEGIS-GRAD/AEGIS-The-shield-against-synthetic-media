@@ -562,13 +562,13 @@ Tests re-run for this table (Windows, Python 3.13): streaming rPPG limitation te
 |---|---|---|
 | M3-L16 | **A media bundle can be certified AUTHENTIC while one item is flagged fake.** Video 0.02 + text 0.90 gives 0.326, `AUTHENTIC`, agreement `disagree`; video 0.02 + audio 0.80 gives 0.332, `AUTHENTIC`. The design note says disagreement falls back to `UNCERTAIN`; `bundle_fusion.py` does not do this. | Verified by running `fuse_bundle` and `compute_agreement` |
 | M3-L17 | The bundle endpoint uses weighted averaging, not the judge, does not run SyncNet, and does not log the decision. | Verified: `main.py` `orchestrate_bundle`, `bundle_router.py` |
-| M3-L18 | Evidence bundles: all 11 samples behave as expected (6 accepted, 5 tampered rejected), but signatures are HMAC with a default key committed in the repository. Anyone with the key can produce a bundle that verifies; this is not non-repudiation. | Verified: verifier run; `aegis_verify.py:39` |
+| M3-L18 | Evidence bundles: all 11 samples behave as expected (6 accepted, 5 tampered rejected), but signatures are HMAC with a default key committed in the repository. Anyone with the key can produce a bundle that verifies; this is not non-repudiation. **Month 4 Task 4 — partial:** the committed key is no longer used implicitly. Prod services (orchestrator, ingestion, MCP) refuse to start without a key of at least 32 bytes that is not the public key; dev generates a per-install key; records and bundles carry a key ID, and retired keys still verify. HMAC remains a shared secret, so non-repudiation still depends on provisioning the Ed25519 keyring (`AEGIS_VAULT_KEYRING_DIR`, R-04), which Compose does not yet do. | Verified: verifier run; `aegis_verify.py:39`. Month 4: `security/tests/test_default_secrets_refusal.py` |
 
 ### 10.5 MCP
 
 | ID | Finding | Evidence |
 |---|---|---|
-| M3-L19 | Authentication is off unless `AEGIS_MCP_REQUIRE_AUTH=1` or a token is supplied; path-root confinement is optional. | Verified: `mcp/mcp_security.py` |
+| M3-L19 | Authentication is off unless `AEGIS_MCP_REQUIRE_AUTH=1` or a token is supplied; path-root confinement is optional. **Month 4 Task 4 — partial:** authentication is on by default; anonymous mode needs an explicit `AEGIS_MCP_REQUIRE_AUTH=0` (dev only, flagged in the sealed audit record); demo tokens load only with `AEGIS_MCP_DEMO_TOKENS=1` outside prod; `mcp/server.py` exits 78 in prod with no tokens, a demo token, a token under 32 characters, or a default vault key. Path-root confinement is still optional. | Verified: `mcp/mcp_security.py`. Month 4: `security/tests/test_default_secrets_refusal.py` |
 | M3-L20 | The Compose `mcp` service is a placeholder (`tail -f /dev/null`); the server is not deployed by the stack. | Verified: `docker-compose.yml` |
 | M3-L21 | 44 server tests pass. The client end-to-end test was not run (MCP SDK not installed on the check machine). The 12-case penetration test was written by the team and not independently repeated. | Test run verified; pen test reported |
 

@@ -40,6 +40,7 @@ if str(_REPO) not in sys.path:
 from cryptography import x509  # noqa: E402
 from cryptography.hazmat.primitives import serialization  # noqa: E402
 
+from security.tests.gateway_env import gateway_env  # noqa: E402
 from security.transport.device_lifecycle import DeviceCA  # noqa: E402
 from security.transport.generate_certs import generate_all_service_certs, generate_cert, save_cert  # noqa: E402
 from security.transport.session_binding import LEGACY_GENESIS, client_genesis, read_session_hello  # noqa: E402
@@ -61,7 +62,7 @@ class Gateway:
         self.metrics = workdir / f"metrics_{binding}.jsonl"
         self.crl = workdir / f"crl_{binding}.pem"
         self.log = open(workdir / f"gateway_{binding}.log", "w")
-        env = os.environ.copy()
+        env = gateway_env()
         env.update({
             "AEGIS_SECURITY_PROFILE": "prod", "AEGIS_INGESTION_PORT": str(self.port),
             "AEGIS_DISABLE_TELEMETRY": "1", "AEGIS_SESSION_BINDING": binding,

@@ -51,7 +51,8 @@ jobs:
       - name: Install pinned security & gateway dependencies
         run: |
           python -m pip install --upgrade "pip==26.3"
-          pip install -r security/requirements.txt -r orchestrator/requirements.txt
+          # mcp/requirements.txt: the Task 4 negative-boot tests start mcp/server.py.
+          pip install -r security/requirements.txt -r orchestrator/requirements.txt -r mcp/requirements.txt
           pip install \
             "numpy==2.4.6" \
             "pytest==9.2.0" \
@@ -107,6 +108,7 @@ jobs:
             security/tests/test_live_ingestion.py \
             security/tests/test_failure_drills.py \
             security/tests/test_month3_pentest_live.py \
+            security/tests/test_default_secrets_refusal.py \
             -v -rs
 
   injection-suite:

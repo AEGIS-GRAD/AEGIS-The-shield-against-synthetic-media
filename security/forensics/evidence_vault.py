@@ -29,23 +29,20 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 import uuid
 import zipfile
 
+from .secret_policy import (
+    PUBLIC_DEV_HMAC_KEY,
+    resolve_vault_hmac_keys,
+)
+
 logger = logging.getLogger("aegis.forensics.vault")
 
 GENESIS_HASH = hashlib.sha256(b"AEGIS_SURVEILLANCE_VAULT_GENESIS_V1").hexdigest()
 DEFAULT_VAULT_DIR = Path(__file__).resolve().parent.parent / "vault"
-# Legacy HMAC integrity key. It is public (committed to the repo), so it only
-# detects accidental corruption, never deliberate tampering. Authenticity comes
-# from Ed25519 seals (sealing.py). Override with AEGIS_VAULT_SIGNING_KEY.
-DEFAULT_SIGNING_KEY = b"aegis_surveillance_node_secret_key_v1"
-
-
-def _resolve_hmac_key(explicit: Optional[bytes]) -> bytes:
-    if explicit:
-        return explicit
-    env_key = os.environ.get("AEGIS_VAULT_SIGNING_KEY")
-    if env_key:
-        return env_key.encode("utf-8")
-    return DEFAULT_SIGNING_KEY
+# The HMAC key that shipped in the repository until Month 4. It is public, so it is
+# never selected implicitly any more (M3-L18): key resolution and the prod refusal
+# live in secret_policy.py. The name is kept so tests and verifiers can recognise
+# legacy records signed with it.
+DEFAULT_SIGNING_KEY = PUBLIC_DEV_HMAC_KEY
 
 
 def _write_new_manifest(path: Path, data: Dict[str, Any]) -> None:
@@ -316,12 +313,16 @@ class SurveillanceEvidenceVault:
         """
         Args:
             vault_dir: Vault root directory.
-            signing_key: Legacy HMAC key (integrity only; see DEFAULT_SIGNING_KEY).
+            signing_key: HMAC key. Omitted: resolved by secret_policy (secret file or
+                env var; prod refuses missing/default/weak keys; dev generates a
+                per-install key). Raises secret_policy.InsecureSecretError.
             sealer: Optional ``sealing.EvidenceSealer``. When set, every record and
                 checkpoint gets an Ed25519 seal with an RFC 3161 timestamp.
         """
         self.vault_dir = Path(vault_dir or DEFAULT_VAULT_DIR).resolve()
-        self.signing_key = _resolve_hmac_key(signing_key)
+        self.hmac_keys = resolve_vault_hmac_keys(explicit=signing_key, vault_dir=self.vault_dir)
+        self.signing_key = self.hmac_keys.active
+        self.hmac_kid = self.hmac_keys.active_kid
         if sealer is None and os.environ.get("AEGIS_VAULT_KEYRING_DIR"):
             from .sealing import sealer_from_env
 
@@ -329,7 +330,7 @@ class SurveillanceEvidenceVault:
         self.sealer = sealer
         # Month 3 pen-test PT3-E04/E07: records HMAC'd with the public default key and no
         # Ed25519 seal can be minted by anyone holding the source tree. Make that visible.
-        self.uses_public_hmac_key = self.signing_key == DEFAULT_SIGNING_KEY
+        self.uses_public_hmac_key = self.hmac_keys.uses_public_dev_key
         self.authenticity_established = self.sealer is not None or not self.uses_public_hmac_key
         if not self.authenticity_established and os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower() == "prod":
             logger.critical(
@@ -536,6 +537,7 @@ class SurveillanceEvidenceVault:
                 "prev_record_hash": last_hash,
                 "record_hash": record_hash,
                 "signature": signature,
+                "hmac_kid": self.hmac_kid,
             }
             if self.sealer is not None:
                 ledger_entry["seal"] = self.sealer.seal(incident_id, record_hash)
@@ -626,6 +628,7 @@ class SurveillanceEvidenceVault:
                 "prev_record_hash": last_hash,
                 "record_hash": record_hash,
                 "signature": signature,
+                "hmac_kid": self.hmac_kid,
             }
             if self.sealer is not None:
                 ledger_entry["seal"] = self.sealer.seal(verification_id, record_hash)
@@ -756,6 +759,7 @@ class SurveillanceEvidenceVault:
                 "prev_record_hash": last_hash,
                 "record_hash": record_hash,
                 "signature": signature,
+                "hmac_kid": self.hmac_kid,
             }
             _append_line(self.ledger_path, json.dumps(ledger_entry))
 
@@ -835,6 +839,7 @@ class SurveillanceEvidenceVault:
             return audit
 
         expected_prev_hash = GENESIS_HASH
+        seen_kid_record = False
 
         with open(self.ledger_path, "r", encoding="utf-8") as f:
             for line_idx, line in enumerate(f, start=1):
@@ -881,11 +886,33 @@ class SurveillanceEvidenceVault:
                         f"Expected {expected_hash}, stored {rec_hash}"
                     )
 
-                # 3. Verify HMAC signature
-                expected_sig = hmac.new(self.signing_key, rec_hash.encode("utf-8"), hashlib.sha256).hexdigest()
-                if sig != expected_sig:
+                # 3. Verify HMAC signature with the key the record names (rotation-ready).
+                #    Records written before key IDs existed carry no hmac_kid; they are
+                #    checked with the active key, and a legacy prefix signed with the
+                #    public development key is accepted as integrity-only (never after
+                #    the first record that carries a key ID, so it cannot be appended to).
+                rec_kid = entry.get("hmac_kid")
+                if rec_kid is not None:
+                    seen_kid_record = True
+                rec_key = self.hmac_keys.key_for(rec_kid)
+                if rec_key is None:
                     audit.is_valid = False
-                    audit.errors.append(f"Record {rec_idx} ({inc_id}): Node signature mismatch.")
+                    audit.errors.append(
+                        f"Record {rec_idx} ({inc_id}): signed by vault key {rec_kid}, which is not "
+                        "configured (add it to AEGIS_VAULT_RETIRED_SIGNING_KEYS_FILE)."
+                    )
+                else:
+                    expected_sig = hmac.new(rec_key, rec_hash.encode("utf-8"), hashlib.sha256).hexdigest()
+                    if not hmac.compare_digest(sig, expected_sig):
+                        legacy_sig = hmac.new(PUBLIC_DEV_HMAC_KEY, rec_hash.encode("utf-8"), hashlib.sha256).hexdigest()
+                        if rec_kid is None and not seen_kid_record and hmac.compare_digest(sig, legacy_sig):
+                            audit.warnings.append(
+                                f"Record {rec_idx} ({inc_id}): legacy record signed with the public "
+                                "development key (integrity only, authenticity not established)."
+                            )
+                        else:
+                            audit.is_valid = False
+                            audit.errors.append(f"Record {rec_idx} ({inc_id}): Node signature mismatch.")
 
                 # 3b. Ed25519 seal + trusted timestamp (authenticity, non-repudiation)
                 seal = entry.get("seal")
@@ -1240,6 +1267,7 @@ if __name__ == "__main__":
         sig_doc = json.dumps(
             {
                 "algorithm": "HMAC-SHA256",
+                "key_id": self.hmac_kid,
                 "record_id": canonical_id,
                 "hashes_sha256": hashes_sha,
                 "evidence_sha256": evidence_sha,

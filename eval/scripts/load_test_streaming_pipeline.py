@@ -42,6 +42,7 @@ import psutil
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from security.tests.gateway_env import gateway_env  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("aegis.load_test")
@@ -448,7 +449,7 @@ def main():
 
     # Spawn Ingestion Server with high caps for multi-feed testing
     server_script = REPO_ROOT / "security" / "gateway" / "ingestion" / "server.py"
-    env = os.environ.copy()
+    env = gateway_env()
     env["AEGIS_MAX_CONCURRENT_STREAMS"] = "50"
     env["AEGIS_MAX_STREAMS_PER_IP"] = "50"
     env["AEGIS_PRNU_CHECK_INTERVAL"] = "3"  # active surveillance PRNU sampling

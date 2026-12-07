@@ -18,6 +18,14 @@ jobs:
           docker compose config -q
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
 
+      # Month 4 Task 4 (M3-L18): the prod-profile stack refuses to start without a real
+      # evidence-vault signing key, so CI generates a throwaway one per run.
+      - name: Generate ephemeral CI secrets
+        run: |
+          KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+          echo "::add-mask::$KEY"
+          echo "AEGIS_VAULT_SIGNING_KEY=$KEY" >> "$GITHUB_ENV"
+
       - name: Test Infrastructure Spin Up
         run: |
           docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d

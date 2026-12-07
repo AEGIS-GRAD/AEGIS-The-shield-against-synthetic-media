@@ -29,7 +29,19 @@ import sys
 import zipfile
 from typing import Dict, Optional, Tuple
 
+# Public development key that shipped in the repository until Month 4. Used only
+# for bundles whose signature names it (or legacy bundles with no key ID), and
+# such results are labelled as not establishing authenticity (M3-L18).
 DEFAULT_SIGNING_KEY = b"aegis_surveillance_node_secret_key_v1"
+_KID_LABEL = b"AEGIS-VAULT-HMAC-KID-V1"
+
+
+def hmac_key_id(key: bytes) -> str:
+    """Key ID recorded by the vault next to each HMAC (see secret_policy.py)."""
+    return "hk-" + hmac.new(key, _KID_LABEL, hashlib.sha256).hexdigest()[:16]
+
+
+PUBLIC_DEV_KEY_ID = hmac_key_id(DEFAULT_SIGNING_KEY)
 
 
 def _read_bundle_files(target: Path) -> Dict[str, bytes]:
@@ -52,7 +64,7 @@ def _read_bundle_files(target: Path) -> Dict[str, bytes]:
 
 def verify_bundle(
     target: Path | str,
-    signing_key: bytes = DEFAULT_SIGNING_KEY,
+    signing_key: Optional[bytes] = None,
     trusted_keys_path: Optional[str] = None,
     tsa_cert_paths: Optional[list] = None,
 ) -> Tuple[bool, str]:
@@ -110,6 +122,17 @@ def verify_bundle(
     evidence_sha = hashlib.sha256(files["evidence.json"]).hexdigest()
     if sig_doc.get("hashes_sha256") != hashes_sha or sig_doc.get("evidence_sha256") != evidence_sha:
         return False, "[FAIL] bundle_signature.sig digest mismatch (hashes.sha256 or evidence.json altered)."
+
+    bundle_kid = sig_doc.get("key_id")
+    if signing_key is None:
+        if bundle_kid not in (None, PUBLIC_DEV_KEY_ID):
+            return False, (f"[FAIL] Bundle is signed with deployment HMAC key {bundle_kid}; "
+                           "provide it via --key-env (no default key is assumed).")
+        signing_key = DEFAULT_SIGNING_KEY
+    elif bundle_kid is not None and bundle_kid != hmac_key_id(signing_key):
+        return False, (f"[FAIL] HMAC key ID mismatch: bundle signed with {bundle_kid}, "
+                       f"supplied key is {hmac_key_id(signing_key)}.")
+    public_dev_key = hmac.compare_digest(signing_key, DEFAULT_SIGNING_KEY)
 
     expected_bundle_sig = hmac.new(
         signing_key, f"{hashes_sha}:{evidence_sha}".encode("utf-8"), hashlib.sha256
@@ -189,8 +212,12 @@ def verify_bundle(
         f"       Model Versions:      {json.dumps(model_vers)}\n"
         f"       Record Hash:         {stored_rec_hash}\n"
         f"       Files Verified:      {len(listed_files)}\n"
+        f"       HMAC Key ID:         {bundle_kid or 'none (legacy bundle)'}\n"
         f"{seal_line}"
     )
+    if public_dev_key and not trusted_keys_path:
+        summary += ("\n       Authenticity:        NOT ESTABLISHED (signed with the public development "
+                    "key; anyone with the AEGIS source can produce this bundle)")
     return True, summary
 
 
@@ -245,7 +272,7 @@ def main() -> int:
     args = parser.parse_args()
 
     env_key = os.environ.get(args.key_env)
-    key_bytes = env_key.encode("utf-8") if env_key else DEFAULT_SIGNING_KEY
+    key_bytes = env_key.encode("utf-8") if env_key else None
 
     ok, msg = verify_bundle(args.bundle, signing_key=key_bytes,
                             trusted_keys_path=args.trusted_keys, tsa_cert_paths=args.tsa_cert)

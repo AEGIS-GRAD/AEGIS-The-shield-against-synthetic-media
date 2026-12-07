@@ -35,8 +35,21 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-# Default node development key (override in production via --key-env / --key-file / --key)
-DEFAULT_SIGNING_KEY = b"aegis_surveillance_node_secret_key_v1"
+# The development HMAC key that shipped in the repository until Month 4. It is
+# PUBLIC. It is never used as a silent default any more (M3-L18): it is only
+# selected for bundles whose signature names it (or legacy bundles with no key
+# ID), and such bundles are always reported "authenticity NOT ESTABLISHED".
+PUBLIC_DEV_SIGNING_KEY = b"aegis_surveillance_node_secret_key_v1"
+DEFAULT_SIGNING_KEY = PUBLIC_DEV_SIGNING_KEY  # backwards-compatible name
+_KID_LABEL = b"AEGIS-VAULT-HMAC-KID-V1"
+
+
+def hmac_key_id(key: bytes) -> str:
+    """Key ID the vault records next to each HMAC (matches security/forensics/secret_policy.py)."""
+    return "hk-" + hmac.new(key, _KID_LABEL, hashlib.sha256).hexdigest()[:16]
+
+
+PUBLIC_DEV_KEY_ID = hmac_key_id(PUBLIC_DEV_SIGNING_KEY)
 
 EXIT_VALID = 0
 EXIT_INVALID = 1
@@ -76,6 +89,10 @@ class BundleMetadataSummary:
     # NOT_ESTABLISHED = HMAC with the public development key (anyone can mint such a bundle).
     authenticity: str = "UNKNOWN"
     authenticity_detail: str = ""
+    # Key ID of the HMAC key the bundle signature names (None = legacy bundle) and
+    # whether verification had to use the public development key.
+    hmac_key_id: Optional[str] = None
+    used_public_dev_key: bool = False
 
 
 @dataclass
@@ -241,7 +258,7 @@ AUTH_NOT_ESTABLISHED = "NOT_ESTABLISHED"
 def verify_bundle(
     target: Path | str,
     *,
-    signing_key: bytes = DEFAULT_SIGNING_KEY,
+    signing_key: Optional[bytes] = None,
     trusted_keys_path: Optional[str] = None,
     tsa_cert_paths: Optional[Sequence[str]] = None,
     require_authenticity: bool = False,
@@ -262,7 +279,7 @@ def verify_bundle(
     if seal_verified:
         s.authenticity = AUTH_ESTABLISHED
         s.authenticity_detail = "Ed25519 seal verified against the supplied trusted keyring."
-    elif hmac.compare_digest(signing_key, DEFAULT_SIGNING_KEY):
+    elif s.used_public_dev_key:
         s.authenticity = AUTH_NOT_ESTABLISHED
         s.authenticity_detail = (
             "Signed with the public development HMAC key; anyone with the AEGIS source code can "
@@ -283,7 +300,7 @@ def verify_bundle(
 def _verify_bundle_integrity(
     target: Path | str,
     *,
-    signing_key: bytes = DEFAULT_SIGNING_KEY,
+    signing_key: Optional[bytes] = None,
     trusted_keys_path: Optional[str] = None,
     tsa_cert_paths: Optional[Sequence[str]] = None,
 ) -> VerificationResult:
@@ -389,6 +406,29 @@ def _verify_bundle_integrity(
         checks.append(CheckResult("bundle_signature", False, detail))
         return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
 
+    # Pick the HMAC key by the key ID the signature names. No silent default: a
+    # bundle signed with a deployment key needs that key; only bundles that name
+    # the public development key (or legacy bundles with no key ID) fall back to it.
+    bundle_kid = sig_doc.get("key_id")
+    meta.hmac_key_id = bundle_kid
+    if signing_key is None:
+        if bundle_kid not in (None, PUBLIC_DEV_KEY_ID):
+            detail = (
+                f"Bundle is signed with deployment HMAC key {bundle_kid}; supply that key with "
+                "--key-file, --key-env or --key (no default key is assumed)."
+            )
+            checks.append(CheckResult("bundle_signature", False, detail))
+            return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
+        signing_key = PUBLIC_DEV_SIGNING_KEY
+    elif bundle_kid is not None and bundle_kid != hmac_key_id(signing_key):
+        detail = (
+            f"HMAC key ID mismatch: bundle signed with key {bundle_kid}, supplied key is "
+            f"{hmac_key_id(signing_key)} (wrong or rotated key)."
+        )
+        checks.append(CheckResult("bundle_signature", False, detail))
+        return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
+    meta.used_public_dev_key = hmac.compare_digest(signing_key, PUBLIC_DEV_SIGNING_KEY)
+
     expected_bundle_sig = hmac.new(signing_key, f"{hashes_sha}:{evidence_sha}".encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(str(sig_doc.get("signature", "")), expected_bundle_sig):
         detail = "HMAC-SHA256 bundle signature verification FAILED (invalid key or forged bundle signature)"
@@ -492,7 +532,7 @@ def _discover_targets(raw_targets: Sequence[str]) -> List[Path]:
     return out
 
 
-def _resolve_signing_key(args: argparse.Namespace) -> bytes:
+def _resolve_signing_key(args: argparse.Namespace) -> Optional[bytes]:
     if args.key is not None:
         return args.key.encode("utf-8")
     if args.key_file is not None:
@@ -500,7 +540,9 @@ def _resolve_signing_key(args: argparse.Namespace) -> bytes:
     env_val = os.environ.get(args.key_env)
     if env_val:
         return env_val.encode("utf-8")
-    return DEFAULT_SIGNING_KEY
+    # No key supplied: verification picks the key the bundle names, and refuses
+    # bundles signed with a deployment key it was not given.
+    return None
 
 
 def _format_human(res: VerificationResult, *, verbose: bool = False, inspect: bool = False) -> str:

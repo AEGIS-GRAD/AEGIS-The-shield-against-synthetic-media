@@ -4,7 +4,10 @@ mcp/security.py — Defense-in-Depth Security Layer for the AEGIS MCP Server.
 Implements:
   1. Scoped RBAC & Token Authentication (`MCPAuthManager`):
        - SHA-256 hashed bearer tokens + least-privilege per-tool scopes.
-       - Dynamic enforcement via `AEGIS_MCP_REQUIRE_AUTH=1` or per-call `auth_token`.
+       - Authentication is required by default (Month 4 Task 4, M3-L19). Anonymous
+         local mode needs an explicit, audited `AEGIS_MCP_REQUIRE_AUTH=0` and is
+         impossible in prod. Demo tokens load only with `AEGIS_MCP_DEMO_TOKENS=1`
+         outside prod. `mcp_startup_check()` refuses a prod boot without strong tokens.
        - Confused-deputy prevention via job ownership binding.
   2. Sliding-Window Rate Limiting (`MCPRateLimiter`):
        - Per-(principal, tool) sliding window limits to mitigate DoS / resource exhaustion.
@@ -86,9 +89,19 @@ _DEFAULT_TOKEN_SPECS: List[Tuple[str, str, Set[str], bool]] = [
 ]
 
 # Month 3 pen-test PT3-M01: the demo tokens above are published in the source tree, so
-# they must never authenticate a production deployment. Real tokens come from
-# AEGIS_MCP_TOKENS_JSON.
-_DEMO_TOKEN_DIGESTS: Set[str] = set()
+# they must never authenticate a production deployment. Month 4 Task 4 (M3-L19): they
+# are not loaded at all unless a dev/test run opts in with AEGIS_MCP_DEMO_TOKENS=1.
+# Real tokens come from AEGIS_MCP_TOKENS_FILE (secret mount) or AEGIS_MCP_TOKENS_JSON.
+_DEMO_TOKEN_DIGESTS: Set[str] = {_h for _h in (
+    hashlib.sha256(spec[0].encode("utf-8")).hexdigest() for spec in _DEFAULT_TOKEN_SPECS
+)}
+MIN_PROD_TOKEN_LENGTH = 32
+_TRUTHY = {"1", "true", "yes"}
+_FALSY = {"0", "false", "no"}
+
+
+class MCPStartupError(RuntimeError):
+    """The MCP server must not start with this configuration."""
 
 
 def _is_prod_profile() -> bool:
@@ -98,7 +111,88 @@ def _is_prod_profile() -> bool:
 def _demo_tokens_allowed() -> bool:
     if _is_prod_profile():
         return False
-    return os.environ.get("AEGIS_MCP_DISABLE_DEMO_TOKENS", "0").strip().lower() not in {"1", "true", "yes"}
+    if os.environ.get("AEGIS_MCP_DISABLE_DEMO_TOKENS", "0").strip().lower() in _TRUTHY:
+        return False
+    return os.environ.get("AEGIS_MCP_DEMO_TOKENS", "0").strip().lower() in _TRUTHY
+
+
+def _raw_env_tokens_json() -> str:
+    """Token map from the secret-mount file if set, else from the env var."""
+    path = os.environ.get("AEGIS_MCP_TOKENS_FILE", "").strip()
+    if path:
+        try:
+            return Path(path).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            logger.error("Cannot read AEGIS_MCP_TOKENS_FILE %s: %s", path, exc)
+            return ""
+    return os.environ.get("AEGIS_MCP_TOKENS_JSON", "").strip()
+
+
+def _weak_token_reason(token: str) -> Optional[str]:
+    tok = (token or "").strip()
+    if not tok:
+        return "empty token"
+    if hashlib.sha256(tok.encode("utf-8")).hexdigest() in _DEMO_TOKEN_DIGESTS:
+        return "published demo token"
+    if len(tok) < MIN_PROD_TOKEN_LENGTH:
+        return f"token shorter than {MIN_PROD_TOKEN_LENGTH} characters"
+    return None
+
+
+def mcp_startup_check() -> Dict[str, Any]:
+    """Startup gate for the MCP server. Raises MCPStartupError on an insecure prod config.
+
+    prod: auth cannot be disabled, at least one token must be configured, and every
+    configured token must be strong (not a demo token, >= MIN_PROD_TOKEN_LENGTH chars).
+    The evidence vault that seals MCP audit records must also have a real key.
+    dev: reports the mode; anonymous mode is allowed only via AEGIS_MCP_REQUIRE_AUTH=0
+    and is logged as an audited override.
+    """
+    prod = _is_prod_profile()
+    report: Dict[str, Any] = {"profile": "prod" if prod else "dev"}
+    raw = _raw_env_tokens_json()
+    tokens: Dict[str, Any] = {}
+    if raw:
+        try:
+            parsed = json.loads(raw)
+        except Exception as exc:
+            raise MCPStartupError(f"MCP token map is not valid JSON: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise MCPStartupError("MCP token map must be a JSON object {token: {principal_id, scopes}}.")
+        tokens = parsed
+    report["configured_tokens"] = len(tokens)
+
+    if prod:
+        if os.environ.get("AEGIS_MCP_REQUIRE_AUTH", "").strip().lower() in _FALSY:
+            raise MCPStartupError("Refusing to start in prod: AEGIS_MCP_REQUIRE_AUTH=0 disables MCP authentication.")
+        if not tokens:
+            raise MCPStartupError(
+                "Refusing to start in prod: no MCP tokens configured (AEGIS_MCP_TOKENS_FILE / "
+                "AEGIS_MCP_TOKENS_JSON). Generate them with "
+                "`python -m security.forensics.secret_policy init --env-file .env`."
+            )
+        for tok in tokens:
+            reason = _weak_token_reason(str(tok))
+            if reason:
+                raise MCPStartupError(f"Refusing to start in prod: an MCP token is unacceptable ({reason}).")
+        from security.forensics.secret_policy import InsecureSecretError, resolve_vault_hmac_keys
+
+        try:
+            resolve_vault_hmac_keys(profile="prod")
+        except InsecureSecretError as exc:
+            raise MCPStartupError(f"MCP audit vault: {exc}") from exc
+        report["auth"] = "required"
+    else:
+        anonymous = os.environ.get("AEGIS_MCP_REQUIRE_AUTH", "").strip().lower() in _FALSY
+        report["auth"] = "DISABLED (dev override)" if anonymous else "required"
+        report["demo_tokens"] = _demo_tokens_allowed()
+        if anonymous:
+            logger.warning(
+                "AUDITED OVERRIDE: MCP authentication disabled by AEGIS_MCP_REQUIRE_AUTH=0 (dev only). "
+                "Every anonymous call is sealed in the vault with principal 'local-default' and flag "
+                "'auth_disabled_override'."
+            )
+    return report
 
 
 # Contextvar allows transport middleware or test harnesses to propagate bearer tokens cleanly
@@ -168,9 +262,10 @@ class MCPAuthManager:
         self._load_default_tokens()
 
     def _load_default_tokens(self) -> None:
+        # Registered here but filtered out at authentication time unless
+        # _demo_tokens_allowed() (dev/test opt-in, never prod).
         for raw, pid, scopes, is_admin in _DEFAULT_TOKEN_SPECS:
             self.register_token(raw, pid, scopes, is_admin=is_admin)
-            _DEMO_TOKEN_DIGESTS.add(_hash_token(raw))
 
     def register_token(
         self,
@@ -195,18 +290,21 @@ class MCPAuthManager:
     def _load_env_tokens(self) -> Dict[str, MCPPrincipal]:
         """Dynamically parses AEGIS_MCP_TOKENS_JSON if provided in environment."""
         extra: Dict[str, MCPPrincipal] = {}
-        raw_json = os.environ.get("AEGIS_MCP_TOKENS_JSON", "").strip()
+        raw_json = _raw_env_tokens_json()
         if not raw_json:
             return extra
         try:
             data = json.loads(raw_json)
         except Exception:
-            logger.warning("Failed to parse AEGIS_MCP_TOKENS_JSON; ignoring.")
+            logger.warning("Failed to parse the MCP token map; ignoring.")
             return extra
+        prod = _is_prod_profile()
         if isinstance(data, dict):
             for tok, spec in data.items():
                 if not isinstance(tok, str) or not isinstance(spec, dict):
                     continue
+                if prod and _weak_token_reason(tok):
+                    continue  # defence in depth: the startup check already refuses these
                 extra[_hash_token(tok.strip())] = MCPPrincipal(
                     principal_id=str(spec.get("principal_id", "env-client")),
                     scopes=set(spec.get("scopes", [])),
@@ -221,11 +319,8 @@ class MCPAuthManager:
             return self._require_auth_override
         if _is_prod_profile():  # PT3-M02: prod never falls back to anonymous all-scope access
             return True
-        return os.environ.get("AEGIS_MCP_REQUIRE_AUTH", "0").strip().lower() in {
-            "1",
-            "true",
-            "yes",
-        }
+        # M3-L19: secure by default. Only an explicit "0"/"false"/"no" disables it (dev).
+        return os.environ.get("AEGIS_MCP_REQUIRE_AUTH", "1").strip().lower() not in _FALSY
 
     def authenticate_and_authorize(
         self,
@@ -248,7 +343,8 @@ class MCPAuthManager:
                     status="denied",
                     security_flags=["auth_required"],
                 )
-            # Backward-compatible local mode when strict auth is disabled
+            # Explicit dev override (AEGIS_MCP_REQUIRE_AUTH=0): anonymous local mode.
+            # The call is still audited; the gateway tags it auth_disabled_override.
             return MCPPrincipal(
                 principal_id="local-default",
                 scopes=set(ALL_SCOPES),
@@ -865,7 +961,9 @@ class MCPSecurityGateway:
             status=audit_status,
             args_payload=raw_args,
             result_payload=response,
-            security_flags=sec_flags,
+            # Anonymous calls exist only under the explicit dev override; mark them in
+            # the sealed audit record (not in the tool response) so the override is traceable.
+            security_flags=sec_flags + (["auth_disabled_override"] if principal.principal_id == "local-default" else []),
             error_code=error_code,
             latency_ms=latency_ms,
         )

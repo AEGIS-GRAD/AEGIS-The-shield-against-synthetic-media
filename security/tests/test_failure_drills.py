@@ -61,6 +61,7 @@ from security.incident_response.alert_router import (  # noqa: E402
     ReliableAlertDestination,
     WebhookAlertDestination,
 )
+from security.tests.gateway_env import gateway_env  # noqa: E402
 from security.tests.test_device_lifecycle import CERTS, FRAMES, Session  # noqa: E402
 from security.transport.device_lifecycle import DeviceCA  # noqa: E402
 from security.transport.generate_certs import generate_all_service_certs, generate_cert, save_cert  # noqa: E402
@@ -131,7 +132,7 @@ class LiveGateway:
         self.metrics = workdir / f"metrics_{name}.jsonl"
         self.log_path = workdir / f"gateway_{name}.log"
         self.log = open(self.log_path, "w")
-        env = os.environ.copy()
+        env = gateway_env()
         env.update({
             "AEGIS_SECURITY_PROFILE": "prod", "AEGIS_INGESTION_PORT": str(self.port),
             "AEGIS_DISABLE_TELEMETRY": "1", "AEGIS_SESSION_BINDING": "enforce",

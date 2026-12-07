@@ -18,6 +18,15 @@ for _p in [str(_REPO_ROOT), str(_MCP_DIR)]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import os
+
+# Month 4 Task 4 (M3-L19): MCP auth is now required by default and the published demo
+# tokens are not loaded unless explicitly enabled. Tool-behaviour tests below call tools
+# anonymously via the explicit dev override; hardening tests set
+# AEGIS_MCP_REQUIRE_AUTH=1 themselves and authenticate with the demo tokens.
+os.environ.setdefault("AEGIS_MCP_REQUIRE_AUTH", "0")
+os.environ.setdefault("AEGIS_MCP_DEMO_TOKENS", "1")
+
 import server  # Import the AEGIS MCP server module
 
 
