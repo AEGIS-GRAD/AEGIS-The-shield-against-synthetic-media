@@ -13,7 +13,7 @@ system recovers on its own when the dependency comes back.
   DR-5  Evidence vault disk full             -> API says "not sealed", ledger stays consistent, recovers
   DR-6  LLM provider cut                     -> rule-based planner + deterministic judge, bounded latency
 
-Runbooks: security/docs/runbooks/. Report: security/docs/failure_drills_report.md.
+Runbooks: security/docs/runbooks/. Report: security/docs/week12/task03_failure_drills_report.md.
 
 Run:  pytest security/tests/test_failure_drills.py -v
 """
