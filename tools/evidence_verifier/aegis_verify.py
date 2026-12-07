@@ -461,6 +461,44 @@ def _verify_bundle_integrity(
 
     checks.append(CheckResult("record_signature", True, f"Record HMAC-SHA256 signature valid ({expected_rec_sig[:16]}...)"))
 
+    # ── Check 6b: Grad-CAM & Timeline Artifact Integrity (if present) ────────
+    for det_out in evidence.get("detector_outputs") or []:
+        if not isinstance(det_out, dict):
+            continue
+        ev_block = det_out.get("evidence")
+        if not isinstance(ev_block, dict):
+            continue
+        art_hashes = ev_block.get("artifact_hashes") or {}
+        if art_hashes.get("timeline_sha256") and ev_block.get("timeline") is not None:
+            recomputed_tl = hashlib.sha256(
+                json.dumps(ev_block["timeline"], sort_keys=True).encode("utf-8")
+            ).hexdigest()
+            if not hmac.compare_digest(recomputed_tl, str(art_hashes["timeline_sha256"])):
+                detail = "Video timeline SHA-256 mismatch inside evidence.json"
+                checks.append(CheckResult("forensic_artifacts", False, detail))
+                return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
+        if art_hashes.get("heatmaps_sha256") and ev_block.get("heatmaps") is not None:
+            recomputed_hm = hashlib.sha256(
+                json.dumps(ev_block["heatmaps"], sort_keys=True).encode("utf-8")
+            ).hexdigest()
+            if not hmac.compare_digest(recomputed_hm, str(art_hashes["heatmaps_sha256"])):
+                detail = "Grad-CAM heatmaps SHA-256 mismatch inside evidence.json"
+                checks.append(CheckResult("forensic_artifacts", False, detail))
+                return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
+        for hm in ev_block.get("heatmaps") or []:
+            if isinstance(hm, dict) and hm.get("overlay_b64") and hm.get("sha256"):
+                import base64 as _b64
+                try:
+                    hm_sha = hashlib.sha256(_b64.b64decode(hm["overlay_b64"])).hexdigest()
+                except Exception as exc:
+                    detail = f"Invalid base64 in Grad-CAM heatmap artifact: {exc}"
+                    checks.append(CheckResult("forensic_artifacts", False, detail))
+                    return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
+                if not hmac.compare_digest(hm_sha, str(hm["sha256"])):
+                    detail = f"Grad-CAM overlay PNG SHA-256 mismatch for frame {hm.get('orig_frame_index', hm.get('frame_index'))}"
+                    checks.append(CheckResult("forensic_artifacts", False, detail))
+                    return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
+
     # ── Optional Check 7: Ed25519 Seal & RFC 3161 TSA (if keyring supplied) ──
     if trusted_keys_path:
         ok_seal, seal_msg = _verify_optional_ed25519_seal(
