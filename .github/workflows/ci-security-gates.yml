@@ -97,6 +97,7 @@ jobs:
             security/fusion/tests/test_fusion.py \
             security/fusion/tests/test_fusion_harness.py \
             security/fusion/tests/test_fusion_limitations.py \
+            security/tests/test_fixture_provenance.py \
             security/tests/test_harness_integration.py \
             security/tests/test_prnu.py \
             security/tests/test_hash_chain.py \

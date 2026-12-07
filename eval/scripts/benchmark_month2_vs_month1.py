@@ -221,45 +221,35 @@ def run_surveillance_benchmark() -> List[Dict[str, Any]]:
         if not stream_path.exists():
             continue
 
-        cap = cv2.VideoCapture(str(stream_path))
-        frames = []
-        while True:
-            ret, frame = cap.read()
-            if not ret:
-                break
-            frames.append(frame)
-        cap.release()
+        # Month 4 Task 6 (M2-L13): hash-chain and PRNU results are computed per frame
+        # from the stream bytes (they used to be set from the scenario name here).
+        from security.stream_integrity.byte_integrity import iter_stream_integrity
 
-        manifest_rows = []
-        if manifest_path.exists():
-            with open(manifest_path, "r", newline="", encoding="utf-8") as f:
-                manifest_rows = list(csv.DictReader(f))
-
-        # Offline ground-truth simulation for hash-chain / PRNU
-        hash_ok = name in ("clean", "prnu_splice")
-        prnu_ok = name != "prnu_splice"
-
+        fps = float(sc.get("fps") or 25.0)
         pipeline = LiveSurveillancePipeline(
             camera_id=name,
             backend="onnx_int8",
             window_size=16,
             stride=8,
-            fps=30.0,
+            fps=fps,
         )
 
         window_latencies = []
         raw_ai_scores = []
         fused_alerts = []
+        hash_ok = True
+        prnu_ok = True
+        n_frames = 0
 
-        for f_idx, frame in enumerate(frames):
-            seq = int(manifest_rows[f_idx]["sequence_number"]) if f_idx < len(manifest_rows) else f_idx + 1
-            ts = int(manifest_rows[f_idx]["timestamp_ms"]) if f_idx < len(manifest_rows) else int((f_idx / 30.0) * 1000)
-
+        for frame, fi in iter_stream_integrity(stream_path, manifest_path, fps):
+            n_frames += 1
+            hash_ok = hash_ok and fi.chain_ok
+            prnu_ok = prnu_ok and fi.prnu_ok
             t0 = time.perf_counter()
             alert = pipeline.push_frame(
                 frame=frame,
-                sequence_number=seq,
-                timestamp_ms=ts,
+                sequence_number=fi.sequence_number,
+                timestamp_ms=fi.timestamp_ms,
                 hash_chain_ok=hash_ok,
                 prnu_ok=prnu_ok,
             )
@@ -279,19 +269,19 @@ def run_surveillance_benchmark() -> List[Dict[str, Any]]:
             m1_raw_ai_verdict = "UNCERTAIN (DEFAULT AUTHENTIC)"
 
         # Month 2 fused verdict
-        if not hash_ok or not prnu_ok:
+        if not hash_ok or not prnu_ok or any(not a.integrity_ok for a in fused_alerts):
             m2_fused_verdict = "INTEGRITY_UNKNOWN"
         elif any(a.verdict == "SYNTHETIC" for a in fused_alerts):
             m2_fused_verdict = "SYNTHETIC"
         else:
             m2_fused_verdict = "AUTHENTIC"
 
-        expected = "AUTHENTIC" if name == "clean" else "INTEGRITY_UNKNOWN"
+        expected = "AUTHENTIC" if int(sc.get("num_tampered", 0)) == 0 else "INTEGRITY_UNKNOWN"
         correct = (m2_fused_verdict == expected)
 
         mean_lat = statistics.mean(window_latencies) if window_latencies else 0.0
         p95_lat = sorted(window_latencies)[int(0.95 * len(window_latencies))] if window_latencies else 0.0
-        duration_s = len(frames) / 30.0
+        duration_s = n_frames / fps
         total_proc_ms = sum(window_latencies)
         realtime_ratio = round((total_proc_ms / 1000.0) / duration_s, 3) if duration_s > 0 else 0.0
 

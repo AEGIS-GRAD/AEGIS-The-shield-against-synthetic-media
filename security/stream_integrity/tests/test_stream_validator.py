@@ -105,7 +105,7 @@ def test_invalid_settings_are_rejected(kwargs):
         StreamValidator(**kwargs)
 
 
-# Integration: the tampered streams from eval/scripts/generate_attack_streams.py.
+# Integration: the real-byte tampered streams from security/attacks/generate_attack_streams.py.
 
 @pytest.fixture(scope="module")
 def attack_streams(tmp_path_factory):

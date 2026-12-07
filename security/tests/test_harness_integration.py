@@ -1,3 +1,14 @@
+"""Live ingestion gateway vs the real-byte attack harness (Month 4 Cyber Task 6, M2-L13).
+
+Each scenario is streamed to a real gateway exactly as its manifest describes it: the
+delivered frame bytes, the sequence number and timestamp, and the chain link the frame
+CARRIES (``manifest.csv: chain_hash``). Before Month 4 this test sent links recomputed
+from the clean reference instead of the links the frames carried, and an offline side
+check stood in for the gateway's PRNU verdict on prnu_splice. Now the gateway has to
+catch every attack on its own (hash chain, sequence checks, or the PRNU baseline
+enrolled for camera-001), and it must not sever before the first tampered frame.
+Frame dimensions are sent explicitly so the PRNU stage never has to guess them.
+"""
 import os
 import sys
 import ssl
@@ -6,7 +17,6 @@ import json
 import time
 import socket
 import asyncio
-import hashlib
 import threading
 import subprocess
 import cv2
@@ -36,31 +46,7 @@ def run_server():
     server_script = os.path.join(os.path.dirname(__file__), '..', 'gateway', 'ingestion', 'server.py')
     return subprocess.Popen([sys.executable, server_script])
 
-def read_clean_hashes(scenario_dir):
-    """
-    Simulates the true camera hardware. The camera hardware always signs the
-    true, un-tampered frames. We generate the 'true' hashes from the clean reference stream.
-    """
-    reference_path = os.path.join(os.path.dirname(scenario_dir), 'clean', 'stream.mkv')
-    cap = cv2.VideoCapture(reference_path)
-    current_hash = hashlib.sha256(b"AEGIS_GENESIS").hexdigest()
-    hashes = []
-    
-    while cap.isOpened():
-        ret, frame = cap.read()
-        if not ret:
-            break
-        
-        hasher = hashlib.sha256()
-        hasher.update(current_hash.encode('utf-8'))
-        hasher.update(frame.tobytes())
-        current_hash = hasher.hexdigest()
-        hashes.append(current_hash)
-        
-    cap.release()
-    return hashes
-
-def stream_scenario(scenario_name, index_row, context, clean_hashes):
+def stream_scenario(scenario_name, index_row, context):
     print(f"\n[SCENARIO] {scenario_name}")
     print(f"  -> Description: {index_row['description']}")
     
@@ -97,41 +83,6 @@ def stream_scenario(scenario_name, index_row, context, clean_hashes):
             print(f"  [OK] Connection refused or rejected: {e}")
             return True
 
-    # 2. SPECIAL CASE: prnu_splice (validate hardware sensor PRNU fingerprint mismatch)
-    if scenario_name == 'prnu_splice':
-        print("  -> Forensics Layer: Validating PRNU Hardware Fingerprint on spliced frames...")
-        from security.forensics.prnu import PRNUExtractor
-        extractor = PRNUExtractor(level=2, wavelet="db4")
-        
-        # Build baseline from clean reference stream frames
-        ref_path = os.path.join(os.path.dirname(scenario_dir), 'clean', 'stream.mkv')
-        ref_cap = cv2.VideoCapture(ref_path)
-        ref_frames = []
-        for _ in range(15):
-            ret_f, f_b = ref_cap.read()
-            if ret_f:
-                ref_frames.append(f_b)
-        ref_cap.release()
-        
-        baseline_prnu = extractor.generate_baseline(ref_frames)
-        
-        # Check spliced frame PCE vs baseline
-        spliced_pos = int(index_row.get('segment_start', 20))
-        cap_check = cv2.VideoCapture(stream_path)
-        spliced_frame = None
-        for i in range(spliced_pos + 1):
-            ret_s, f_s = cap_check.read()
-            if i == spliced_pos and ret_s:
-                spliced_frame = f_s
-        cap_check.release()
-        
-        if spliced_frame is not None:
-            residual = extractor.extract_noise_residual(spliced_frame)
-            pce = extractor.compute_pce(residual, baseline_prnu)
-            print(f"  -> PRNU PCE of Spliced Frame: {pce:.2f} (Threshold: 50.0)")
-            assert pce < 50.0, f"PRNU PCE unexpectedly high on foreign sensor: {pce}"
-            print("  [OK] PRNU Forensics Extractor detected hardware sensor anomaly!")
-
     # Read manifest for sequence numbers and timestamps
     manifest = []
     with open(manifest_path, 'r') as f:
@@ -166,15 +117,16 @@ def stream_scenario(scenario_name, index_row, context, clean_hashes):
         seq = int(row['sequence_number'])
         ts = int(row['timestamp_ms'])
         
-        # The attached hash is the TRUE camera hash.
-        # If the frame was tampered, the frame data won't match this hash on the server.
-        expected_hash = clean_hashes[frame_idx]
-        
+        # The link this frame carries in the attack stream (the camera's own link, a
+        # foreign camera's link, the genuine live link kept over swapped bytes, or an
+        # attacker's re-linked chain). Whether it verifies is the gateway's job.
         payload = {
             "sequence_number": seq,
             "timestamp_ms": ts,
             "frame_data": frame.tobytes().hex(),
-            "hash": expected_hash
+            "hash": row["chain_hash"],
+            "width": frame.shape[1],
+            "height": frame.shape[0],
         }
         
         try:
@@ -219,8 +171,14 @@ def stream_scenario(scenario_name, index_row, context, clean_hashes):
             print("  [OK] Server successfully accepted the entire clean stream.")
             return True
     else:
+        first_tampered = int(index_row['first_tampered_position'])
+        if connection_severed and frame_idx < first_tampered:
+            print(f"  [FAIL] Server severed at frame {frame_idx}, BEFORE the first tampered frame "
+                  f"{first_tampered}: a false rejection of genuine frames, not a detection.")
+            return False
         if connection_severed:
-            print(f"  [OK] Server successfully CAUGHT the attack and severed connection at frame {frame_idx}.")
+            print(f"  [OK] Server CAUGHT the attack (first tampered frame {first_tampered}) and severed "
+                  f"the connection; client noticed at frame {frame_idx}.")
             return True
         else:
             print("  [FAIL] Server FAILED to catch the attack. Connection stayed open.")
@@ -250,14 +208,16 @@ def test_harness_integration():
             print("[FATAL] Attack fixtures not found. Run security/attacks/generate_attack_streams.py first.")
             sys.exit(1)
 
-        print("[SYSTEM] Generating true hardware hashes from clean reference stream...")
-        clean_hashes = read_clean_hashes(os.path.join(FIXTURES_DIR, 'clean'))
+        if not os.path.exists(os.path.join(FIXTURES_DIR, 'provenance.json')):
+            print("[FATAL] Fixtures predate Month 4 (no provenance.json). Regenerate with "
+                  "security/attacks/generate_attack_streams.py.")
+            sys.exit(1)
 
         all_passed = True
         with open(index_path, 'r') as f:
             reader = csv.DictReader(f)
             for row in reader:
-                passed = stream_scenario(row['scenario'], row, context, clean_hashes)
+                passed = stream_scenario(row['scenario'], row, context)
                 if not passed:
                     all_passed = False
 

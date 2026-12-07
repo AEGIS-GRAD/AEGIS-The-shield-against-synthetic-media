@@ -37,7 +37,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from security.fusion.feed_fusion import FeedFusionEngine
-from security.stream_integrity.stream_validator import StreamValidator
+from security.stream_integrity.byte_integrity import iter_stream_integrity
 from engine.edge_model.sliding_window import SlidingWindowDetector
 
 # -- Paths --------------------------------------------------------------------
@@ -48,36 +48,22 @@ REPORTS_DIR = REPO_ROOT / "eval" / "reports"
 RAW_CSV     = REPORTS_DIR / "surveillance_benchmark_raw.csv"
 REPORT_MD   = REPORTS_DIR / "surveillance_benchmark_report.md"
 
-# -- Ground-truth tables ------------------------------------------------------
-EXPECTED_VERDICTS: Dict[str, str] = {
-    "clean":           "AUTHENTIC",
-    "splice_carried":  "INTEGRITY_UNKNOWN",
-    "splice_forged":   "INTEGRITY_UNKNOWN",
-    "replay_carried":  "INTEGRITY_UNKNOWN",
-    "replay_forged":   "INTEGRITY_UNKNOWN",
-    "reorder_carried": "INTEGRITY_UNKNOWN",
-    "reorder_forged":  "INTEGRITY_UNKNOWN",
-    "prnu_splice":     "INTEGRITY_UNKNOWN",
-    "auth_bypass":     "SKIP",
-}
-
-# Scenarios where hash chain is intact (offline simulation).
-# All tampered scenarios -> hash_chain_ok=False (frame bytes differ from chain).
-HASH_CHAIN_OK: Dict[str, bool] = {
-    "clean":       True,
-    "prnu_splice": True,  # bytes unchanged, only sensor identity differs
-}
-
-# Scenarios where PRNU sensor check fails
-PRNU_OK: Dict[str, bool] = {
-    "prnu_splice": False,
-}
+# -- Ground truth ------------------------------------------------------------
+# Month 4 Task 6 (M2-L13): the hash-chain and PRNU results are no longer looked up
+# from the scenario name; they are computed per frame from the stream bytes by
+# security/stream_integrity/byte_integrity.py. The expected verdict (the label we
+# score against) comes from the fixture's own ground truth in index.csv.
+def expected_verdict(index_row: Dict[str, str]) -> str:
+    if index_row.get("tamper_type") == "auth_bypass":
+        return "SKIP"  # credential attack: refused by mTLS, not by stream content
+    return "AUTHENTIC" if int(index_row.get("num_tampered", 0)) == 0 else "INTEGRITY_UNKNOWN"
 
 RAW_FIELDNAMES = [
     "scenario", "tamper_type", "metadata_mode",
     "expected_verdict", "actual_verdict", "correct",
     "tier_triggered", "num_frames", "num_windows_scored",
     "threat_windows", "num_anomalies",
+    "hash_chain_ok", "first_chain_break", "prnu_ok", "first_prnu_failure",
     "mean_window_latency_ms", "p95_window_latency_ms",
     "total_stream_ms", "stream_duration_s", "realtime_ratio",
     "error",
@@ -128,7 +114,7 @@ def run_scenario(
         "scenario":               scenario_name,
         "tamper_type":            index_row.get("tamper_type", ""),
         "metadata_mode":          index_row.get("metadata_mode", ""),
-        "expected_verdict":       EXPECTED_VERDICTS.get(scenario_name, "UNKNOWN"),
+        "expected_verdict":       expected_verdict(index_row),
         "actual_verdict":         "",
         "correct":                "",
         "num_frames":             0,
@@ -143,7 +129,7 @@ def run_scenario(
     }
 
     # auth_bypass: no video content attack -- skip AI path
-    if EXPECTED_VERDICTS.get(scenario_name) == "SKIP":
+    if expected_verdict(index_row) == "SKIP":
         base["actual_verdict"] = "SKIPPED"
         base["correct"]        = "SKIPPED"
         base["num_anomalies"]  = 0
@@ -159,12 +145,9 @@ def run_scenario(
         print(f"  -> ERROR: {base['error']}")
         return base
 
-    # Read manifest (sequence numbers + timestamps)
-    with open(manifest_path, newline="") as f:
-        manifest: List[Dict[str, str]] = list(csv.DictReader(f))
+    fps = float(index_row.get("fps") or fps)
 
     # Instantiate components
-    validator = StreamValidator(fps=fps)
     engine = FeedFusionEngine(
         authentic_threshold=0.40,
         synthetic_threshold=0.65,
@@ -184,14 +167,12 @@ def run_scenario(
         print(f"  -> ERROR: {base['error']}")
         return base
 
-    hash_chain_ok = HASH_CHAIN_OK.get(scenario_name, False)
-    prnu_ok       = PRNU_OK.get(scenario_name, True)
-
-    cap = cv2.VideoCapture(str(stream_path))
-    if not cap.isOpened():
-        base["error"] = f"Cannot open {stream_path}"
-        print(f"  -> ERROR: {base['error']}")
-        return base
+    # Integrity state accumulates frame by frame, as on the live gateway: once the
+    # chain breaks or PRNU fails, every later window is integrity-compromised.
+    hash_chain_ok = True
+    prnu_ok = True
+    first_chain_break = None
+    first_prnu_failure = None
 
     # Per-frame loop
     all_anomalies:    list       = []
@@ -203,18 +184,15 @@ def run_scenario(
 
     t_stream_start = time.perf_counter()
 
-    for meta_row in manifest:
-        ret, frame = cap.read()
-        if not ret:
-            break
-
+    for frame, fi in iter_stream_integrity(stream_path, manifest_path, fps):
         num_frames += 1
-        seq = int(meta_row["sequence_number"])
-        ts  = int(meta_row["timestamp_ms"])
 
-        # Integrity check
-        anomalies = validator.check(seq, ts)
-        all_anomalies.extend(anomalies)
+        # Integrity computed from bytes (hash chain, seq/timestamps, PRNU)
+        all_anomalies.extend(fi.anomalies)
+        if not fi.chain_ok and hash_chain_ok:
+            hash_chain_ok, first_chain_break = False, fi.position
+        if not fi.prnu_ok and prnu_ok:
+            prnu_ok, first_prnu_failure = False, fi.position
 
         # Pre-process and push to sliding window
         preprocessed = preprocess_frame(frame)
@@ -236,8 +214,6 @@ def run_scenario(
             )
             window_verdicts.append(last_result.verdict)
 
-    cap.release()
-
     total_ms       = (time.perf_counter() - t_stream_start) * 1000.0
     stream_dur_s   = num_frames / fps if fps > 0 else 0
     realtime_ratio = _safe_div(total_ms / 1000.0, stream_dur_s)
@@ -253,8 +229,8 @@ def run_scenario(
         window_verdicts.append(last_result.verdict)
 
     final_verdict    = last_result.verdict
-    expected_verdict = EXPECTED_VERDICTS.get(scenario_name, "UNKNOWN")
-    correct          = int(final_verdict == expected_verdict)
+    expected         = expected_verdict(index_row)
+    correct          = int(final_verdict == expected)
     lats             = latency_stats(window_latencies)
     tier_triggered   = getattr(last_result, "tier", 1)
     threat_windows   = sum(1 for v in window_verdicts if v in ("INTEGRITY_UNKNOWN", "SYNTHETIC"))
@@ -272,7 +248,7 @@ def run_scenario(
         f"realtime_ratio={realtime_ratio:.2f}"
     )
     print(
-        f"  verdict: {final_verdict:<20}  expected: {expected_verdict:<20}  "
+        f"  verdict: {final_verdict:<20}  expected: {expected:<20}  "
         f"[{verdict_icon}] (Tier {tier_triggered})"
     )
 
@@ -284,6 +260,10 @@ def run_scenario(
         "num_windows_scored":     num_windows_scored,
         "threat_windows":         threat_windows,
         "num_anomalies":          len(all_anomalies),
+        "hash_chain_ok":          hash_chain_ok,
+        "first_chain_break":      first_chain_break,
+        "prnu_ok":                prnu_ok,
+        "first_prnu_failure":     first_prnu_failure,
         "mean_window_latency_ms": lats["mean"],
         "p95_window_latency_ms":  lats["p95"],
         "total_stream_ms":        round(total_ms, 1),

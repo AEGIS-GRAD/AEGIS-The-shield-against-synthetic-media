@@ -1,0 +1,46 @@
+{
+  "schema": "aegis-fixture-provenance/v1",
+  "generator": "security/attacks/generate_attack_streams.py",
+  "generator_sha256": "19dab024225b9fe3526676f46c744d004cb4b654c1a939bac1326123fcffbda2",
+  "git_commit": "be2407b0e4a1807b29122ddc97c1282d4140b6f6",
+  "generated_at_utc": "2026-12-07T09:34:16.457395+00:00",
+  "tools": {
+    "python": "3.11.9",
+    "opencv": "4.14.0",
+    "numpy": "2.4.6",
+    "platform": "Windows-10-10.0.26200-SP0"
+  },
+  "enrolled_baseline": {
+    "camera_id": "camera-001",
+    "path": "security/forensics/baselines/camera-001.npy",
+    "sha256": "e6c2d5416929c9977bbe783d82a6af59378d08140cb8daab0357a9684787435b",
+    "shape": [
+      240,
+      320
+    ],
+    "dtype": "float32",
+    "source": "A",
+    "source_sha256": "19d0449664e79bfca4491f3f3d28594f08a66d4cbe77a194724a4f7cda137ca7",
+    "source_frames": [
+      300,
+      330
+    ],
+    "disjoint_from_streamed_frames": [
+      0,
+      150
+    ],
+    "extractor": "security.forensics.prnu.PRNUExtractor(level=2, wavelet='db4').generate_baseline",
+    "frame_transform": "_to_target (centre crop, integer 2x2 box average / nearest-neighbour)"
+  },
+  "source": {
+    "role": "live camera",
+    "path": "web/public/sample_videos/authentic_feed.mp4",
+    "sha256": "19d0449664e79bfca4491f3f3d28594f08a66d4cbe77a194724a4f7cda137ca7",
+    "bytes": 578650,
+    "native_resolution": [
+      656,
+      480
+    ],
+    "frames_used": 150
+  }
+}
