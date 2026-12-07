@@ -473,6 +473,7 @@ services:
       - "8444:8444" # Live SSE Telemetry & Prometheus /metrics
     volumes:
       - ./security:/app/security:ro
+      - ./engine/edge_model:/app/engine/edge_model:ro
       # Week 12 Task 3 (DR-4/DR-5): the vault and the Wazuh alert intake used to live
       # inside the read-only ./security mount, so every live incident and alert write
       # failed. They now sit on a writable volume; the alert spool stays on /tmp so an
@@ -493,6 +494,8 @@ services:
       # a verbatim replay of any earlier session from a valid camera cert.
       - AEGIS_SESSION_BINDING=${AEGIS_SESSION_BINDING:-enforce}
       - AEGIS_TELEMETRY_INJECT_TOKEN=${AEGIS_TELEMETRY_INJECT_TOKEN:-}
+      - AEGIS_LIVE_INFERENCE=${AEGIS_LIVE_INFERENCE:-1}
+      - AEGIS_LIVE_INFERENCE_OVERRIDE_REASON=${AEGIS_LIVE_INFERENCE_OVERRIDE_REASON:-}
     networks:
       - aegis_net
     healthcheck:

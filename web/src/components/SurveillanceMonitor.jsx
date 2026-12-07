@@ -392,6 +392,9 @@ export default function SurveillanceMonitor({ embedded = false }) {
     status: "VALID",
     threatType: null,
     action: null,
+    verdict: null,
+    contentVerified: null,
+    liveInference: null,
   });
 
   // Connect to SSE stream when webcam is active
@@ -475,6 +478,23 @@ export default function SurveillanceMonitor({ embedded = false }) {
   // Connect to SecDevOps Gateway Telemetry stream at localhost:8444/telemetry/stream
   useEffect(() => {
     let es = null;
+    let active = true;
+    const ctrl = new AbortController();
+
+    fetch("http://localhost:8444/telemetry/health", { signal: ctrl.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((health) => {
+        if (!active || !health) return;
+        setGatewayTelemetry((prev) => ({
+          ...prev,
+          profile: (health.profile || prev.profile || "PROD").toUpperCase(),
+          liveInference: health.live_inference || prev.liveInference,
+        }));
+      })
+      .catch(() => {
+        // offline fallback
+      });
+
     try {
       es = new EventSource("http://localhost:8444/telemetry/stream");
       es.onopen = () => {
@@ -488,11 +508,13 @@ export default function SurveillanceMonitor({ embedded = false }) {
               ...prev,
               connected: true,
               profile: (data.profile || "PROD").toUpperCase(),
+              liveInference: data.live_inference || prev.liveInference,
             }));
             return;
           }
           if (data.seq !== undefined) {
-            setGatewayTelemetry({
+            setGatewayTelemetry(prev => ({
+              ...prev,
               connected: true,
               profile: (data.profile || "PROD").toUpperCase(),
               lastSeq: data.seq,
@@ -501,7 +523,9 @@ export default function SurveillanceMonitor({ embedded = false }) {
               status: data.status,
               threatType: data.threat_type || null,
               action: data.action || null,
-            });
+              verdict: data.verdict || prev.verdict,
+              contentVerified: data.content_verified !== undefined ? Boolean(data.content_verified) : prev.contentVerified,
+            }));
 
             if (data.status === "COMPROMISED" || data.status === "AUDIT_WARNING") {
               const id = ++alertIdRef.current;
@@ -550,6 +574,8 @@ export default function SurveillanceMonitor({ embedded = false }) {
     }
 
     return () => {
+      active = false;
+      ctrl.abort();
       if (es) es.close();
     };
   }, [muted, selected]);
@@ -744,6 +770,28 @@ export default function SurveillanceMonitor({ embedded = false }) {
           <span className={`w-1.5 h-1.5 rounded-full ${gatewayTelemetry.connected ? "bg-emerald-400 animate-pulse" : "bg-slate-600"}`} />
           <span>GATEWAY: {gatewayTelemetry.connected ? gatewayTelemetry.profile : "STANDALONE"}</span>
         </div>
+
+        {/* Live AI Inference Status Pill */}
+        {(() => {
+          const inf = gatewayTelemetry.liveInference;
+          const mode = inf?.mode;
+          const badge = !gatewayTelemetry.connected && !inf
+            ? { cls: "bg-slate-900 border-slate-800 text-slate-500", dot: "bg-slate-600", text: "AI LIVE: STANDBY" }
+            : inf?.loaded && mode === "active"
+            ? { cls: "bg-emerald-950/60 border-emerald-500/40 text-emerald-300", dot: "bg-emerald-400 animate-pulse", text: "AI LIVE: ACTIVE" }
+            : mode === "integrity_only_override"
+            ? { cls: "bg-amber-950/60 border-amber-500/40 text-amber-300", dot: "bg-amber-400", text: "AI LIVE: OVERRIDE" }
+            : { cls: "bg-red-950/60 border-red-500/40 text-red-300", dot: "bg-red-400", text: "AI LIVE: UNLOADED" };
+          return (
+            <div
+              title={inf?.override_reason ? `Override: ${inf.override_reason}` : inf?.model_version || "Live edge inference status"}
+              className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono transition-all ${badge.cls}`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`} />
+              <span>{badge.text}</span>
+            </div>
+          );
+        })()}
 
         <div className="flex-1" />
 
@@ -1009,6 +1057,19 @@ export default function SurveillanceMonitor({ embedded = false }) {
                   {[
                     { label: "Camera", val: selected },
                     { label: "Gateway", val: gatewayTelemetry.connected ? gatewayTelemetry.profile : "STANDALONE", danger: gatewayTelemetry.status === "COMPROMISED" },
+                    {
+                      label: "AI Content",
+                      val: gatewayTelemetry.liveInference?.mode === "integrity_only_override"
+                        ? "Integrity Only (No AI)"
+                        : gatewayTelemetry.contentVerified === true
+                        ? "Verified"
+                        : gatewayTelemetry.contentVerified === false
+                        ? "Warming Up / Unverified"
+                        : gatewayTelemetry.liveInference?.loaded
+                        ? "Ready (ONNX + rPPG)"
+                        : "Unloaded",
+                      danger: gatewayTelemetry.liveInference?.mode === "integrity_only_override" || gatewayTelemetry.liveInference?.mode === "failed",
+                    },
                     { label: "Hash Chain", val: gatewayTelemetry.lastHash ? `${gatewayTelemetry.lastHash.slice(0, 10)}...` : "0x9F4A...B82D" },
                     { label: "PRNU Sensor", val: gatewayTelemetry.lastPce !== null && gatewayTelemetry.lastPce !== undefined ? `PCE ${gatewayTelemetry.lastPce.toFixed(1)}` : "Verified" },
                     { label: "Frames", val: gatewayTelemetry.lastSeq !== null ? String(gatewayTelemetry.lastSeq) : String(frameCount * 2) },
