@@ -62,7 +62,9 @@ jobs:
             "httpx==0.28.1" \
             "prometheus-client==0.26.0" \
             "psutil==7.2.2" \
-            "pyyaml==6.0.3"
+            "pyyaml==6.0.3" \
+            "onnxruntime==1.32.0" \
+            "scipy==1.17.1"
 
       - name: Generate mTLS test certificates and adversarial stream fixtures
         run: |
@@ -105,6 +107,7 @@ jobs:
             security/tests/test_dual_mode_gateway.py \
             security/tests/test_device_lifecycle.py \
             security/tests/test_live_ingestion.py \
+            security/tests/test_live_inference_default.py \
             security/tests/test_failure_drills.py \
             security/tests/test_month3_pentest_live.py \
             -v -rs

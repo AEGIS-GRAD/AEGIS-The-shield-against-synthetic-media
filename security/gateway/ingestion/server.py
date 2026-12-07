@@ -107,10 +107,39 @@ def set_security_profile(profile: str):
     global AEGIS_SECURITY_PROFILE
     AEGIS_SECURITY_PROFILE = profile.lower()
 
-# Live inference stage (Week 10 Task 6, closes M2-L15): when enabled, every
-# verified frame runs through MobileNetV3 + streaming rPPG and the resulting AI
-# score is fused with the integrity signals instead of the 0.10 placeholder.
-LIVE_INFERENCE_ENABLED = os.environ.get("AEGIS_LIVE_INFERENCE", "0") == "1"
+# Live inference stage (Week 13 Task 1, closes M3-L22): default ON so stock
+# deployments verify both cryptographic feed integrity and AI content signals.
+# When disabled via an explicit, audited override, frames never claim AUTHENTIC.
+try:
+    from .live_inference import (
+        LiveInferenceStage,
+        LiveInferenceStatus,
+        LiveMetricsSink,
+        parse_live_inference_env,
+        run_startup_self_test,
+    )
+except ImportError:
+    try:
+        from live_inference import (
+            LiveInferenceStage,
+            LiveInferenceStatus,
+            LiveMetricsSink,
+            parse_live_inference_env,
+            run_startup_self_test,
+        )
+    except ImportError:
+        from security.gateway.ingestion.live_inference import (
+            LiveInferenceStage,
+            LiveInferenceStatus,
+            LiveMetricsSink,
+            parse_live_inference_env,
+            run_startup_self_test,
+        )
+
+_live_inf_cfg = parse_live_inference_env()
+LIVE_INFERENCE_ENABLED = _live_inf_cfg.enabled
+LIVE_INFERENCE_OVERRIDE_REASON = _live_inf_cfg.override_reason
+LIVE_INFERENCE_STATUS: Optional[LiveInferenceStatus] = None
 
 # Session binding / clock-skew enforcement (Week 11 Task 6). "off" keeps the legacy
 # protocol for existing clients; "enforce" is required to stop cross-session replay.
@@ -120,13 +149,6 @@ try:
     from transport.session_binding import ClockCheck, new_session_hello
 except ImportError:
     from security.transport.session_binding import ClockCheck, new_session_hello
-try:
-    from .live_inference import LiveInferenceStage, LiveMetricsSink
-except ImportError:
-    try:
-        from live_inference import LiveInferenceStage, LiveMetricsSink
-    except ImportError:
-        from security.gateway.ingestion.live_inference import LiveInferenceStage, LiveMetricsSink
 live_metrics = LiveMetricsSink.from_env()
 
 try:
@@ -348,10 +370,12 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
     rate_limiter = StreamRateLimiter(max_fps=MAX_STREAM_FPS, burst_capacity=BURST_CAPACITY)
     fusion_engine = FeedFusionEngine()
     inference_stage = None
+    inference_init_error = None
     if LIVE_INFERENCE_ENABLED:
         try:
             inference_stage = await asyncio.to_thread(LiveInferenceStage)
         except Exception as inf_err:
+            inference_init_error = str(inf_err)
             logger.error(f"Live inference stage unavailable for {camera_id}: {inf_err}")
 
     try:
@@ -691,24 +715,60 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "incident_id": incident_id,
                     })
             else:
-                # AI content score: real edge-model + rPPG inference when enabled,
-                # otherwise the legacy 0.10 placeholder (transport-only mode).
-                ai_score = 0.10
+                # AI content verification: enabled by default; refuse AUTHENTIC /
+                # content_verified=True whenever inference is unloaded, errored, or overridden.
                 inference = None
-                if inference_stage is not None:
+                content_verified = False
+                ai_score: Optional[float] = None
+                combined_score: Optional[float] = None
+                integrity_score = 0.0
+                verdict = "INTEGRITY_ONLY"
+                ai_source = "disabled_override"
+                inf_err_msg: Optional[str] = inference_init_error
+
+                if not LIVE_INFERENCE_ENABLED:
+                    reason = LIVE_INFERENCE_OVERRIDE_REASON or "override"
+                    detail_msg = f"Frame {seq} integrity verified ONLY (AI inference disabled: {reason})"
+                elif inference_stage is None:
+                    verdict = "INTEGRITY_UNKNOWN"
+                    combined_score = 1.0
+                    ai_source = "inference_error"
+                    detail_msg = f"Frame {seq} content verification failed: {inf_err_msg or 'model_not_loaded'}"
+                else:
                     try:
                         inference = await asyncio.to_thread(inference_stage.process, frame_bytes, width, height)
-                        ai_score = inference.ai_score
+                        if inference.error:
+                            inf_err_msg = inference.error
+                            verdict = "INTEGRITY_UNKNOWN"
+                            combined_score = 1.0
+                            ai_source = "inference_error"
+                            detail_msg = f"Frame {seq} content verification failed: {inference.error}"
+                        else:
+                            fused = fusion_engine.fuse(
+                                hash_chain_ok=True,
+                                integrity_anomalies=[],
+                                prnu_ok=True,
+                                prnu_pce=pce if pce > 0 else 100.0,
+                                ai_score=inference.ai_score,
+                            )
+                            ai_score = inference.ai_score
+                            combined_score = fused.combined_score
+                            integrity_score = fused.integrity_score
+                            content_verified = not inference.warming_up
+                            verdict = fused.verdict
+                            if inference.warming_up and verdict == "AUTHENTIC":
+                                verdict = "UNCERTAIN"
+                            ai_source = "edge_inference"
+                            state_lbl = "content verified" if content_verified else "AI warming up"
+                            detail_msg = f"Frame {seq} verified ({state_lbl}, Verdict: {verdict})"
                     except Exception as inf_err:
+                        inf_err_msg = str(inf_err)
                         logger.warning(f"Live inference failed on {camera_id} seq {seq}: {inf_err}")
-                # Compute fused verdict (integrity intact + AI content score)
-                fused = fusion_engine.fuse(
-                    hash_chain_ok=True,
-                    integrity_anomalies=[],
-                    prnu_ok=True,
-                    prnu_pce=pce if pce > 0 else 100.0,
-                    ai_score=ai_score,
-                )
+                        verdict = "INTEGRITY_UNKNOWN"
+                        combined_score = 1.0
+                        ai_source = "inference_error"
+                        detail_msg = f"Frame {seq} content verification failed: {inf_err}"
+
                 proc_ms = (time.perf_counter() - t_frame_start) * 1000.0
                 if pce > 0:
                     print(f"[OK] Frame {seq} verified (Cryptographic Hash + Sensor PCE={pce:.2f}, {proc_ms:.1f}ms) from {camera_id}.")
@@ -724,7 +784,8 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "proc_ms": round(proc_ms, 3),
                         "e2e_ms": round((done_at - float(sent_at)) * 1000.0, 3) if isinstance(sent_at, (int, float)) else None,
                         "ai_score": ai_score,
-                        "verdict": fused.verdict,
+                        "content_verified": content_verified,
+                        "verdict": verdict,
                         "prnu_pce": round(pce, 2),
                     }
                     if inference is not None:
@@ -746,16 +807,17 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     "hash": expected_hash,
                     "prnu_pce": round(pce, 2) if pce > 0 else 0.0,
                     "status": "VALID",
-                    "verdict": fused.verdict,
-                    "combined_score": fused.combined_score,
-                    "integrity_score": fused.integrity_score,
-                    "integrity_ok": fused.integrity_ok,
+                    "verdict": verdict,
+                    "content_verified": content_verified,
+                    "combined_score": combined_score,
+                    "integrity_score": integrity_score,
+                    "integrity_ok": verdict != "INTEGRITY_UNKNOWN",
                     "profile": AEGIS_SECURITY_PROFILE,
                     "action": "FORWARDED",
-                    "detail": f"Frame {seq} mathematically verified (Verdict: {fused.verdict})",
+                    "detail": detail_msg,
                     "processing_ms": round(proc_ms, 2),
                     "ai_score": ai_score,
-                    "ai_source": "edge_inference" if inference is not None else "placeholder",
+                    "ai_source": ai_source,
                     "inference": inference.to_dict() if inference is not None else None,
                 })
             
@@ -775,7 +837,75 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
             pass
 
 
+def initialize_live_inference() -> LiveInferenceStatus:
+    """Validates live-inference policy and executes fail-loud startup self-test."""
+    global LIVE_INFERENCE_ENABLED, LIVE_INFERENCE_OVERRIDE_REASON, LIVE_INFERENCE_STATUS
+
+    cfg = parse_live_inference_env({**os.environ, "AEGIS_SECURITY_PROFILE": AEGIS_SECURITY_PROFILE})
+    LIVE_INFERENCE_ENABLED = cfg.enabled
+    LIVE_INFERENCE_OVERRIDE_REASON = cfg.override_reason
+
+    if not cfg.config_valid:
+        status = LiveInferenceStatus(
+            enabled=False,
+            loaded=False,
+            mode="failed",
+            override_reason=cfg.override_reason,
+            self_test_passed=False,
+            error=cfg.error,
+        )
+        LIVE_INFERENCE_STATUS = status
+        telemetry_hub.set_inference_state(status.to_dict())
+        print(f"FATAL: {cfg.error}", file=sys.stderr)
+        sys.exit(1)
+
+    if not cfg.enabled:
+        status = LiveInferenceStatus(
+            enabled=False,
+            loaded=False,
+            mode="integrity_only_override",
+            override_reason=cfg.override_reason,
+            self_test_passed=False,
+            error=None,
+        )
+        LIVE_INFERENCE_STATUS = status
+        telemetry_hub.set_inference_state(status.to_dict())
+        logger.warning(
+            "[AUDIT] Live AI inference disabled via explicit override (reason=%s); "
+            "gateway will NOT emit AUTHENTIC/content_verified verdicts.",
+            cfg.override_reason,
+        )
+        print(f"[AEGIS GATEWAY] AUDIT OVERRIDE: Live AI inference disabled (reason={cfg.override_reason}); content_verified=False.")
+        return status
+
+    try:
+        status = run_startup_self_test()
+    except Exception as exc:
+        status = LiveInferenceStatus(
+            enabled=True,
+            loaded=False,
+            mode="failed",
+            model_path=str(os.environ.get("AEGIS_EDGE_MODEL_PATH") or ""),
+            self_test_passed=False,
+            error=str(exc),
+        )
+        LIVE_INFERENCE_STATUS = status
+        telemetry_hub.set_inference_state(status.to_dict())
+        print(f"FATAL: Live AI inference startup self-test failed: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    LIVE_INFERENCE_STATUS = status
+    telemetry_hub.set_inference_state(status.to_dict())
+    print(
+        f"[AEGIS GATEWAY] Live AI Inference ACTIVE: {status.model_version} "
+        f"(sha256={status.model_sha256[:12]}..., self_test=PASS)"
+    )
+    return status
+
+
 async def start_server():
+    initialize_live_inference()
+
     cert_dir = os.path.join(os.path.dirname(__file__), '..', '..', 'transport', 'certs')
     server_cert = os.path.join(cert_dir, 'server.crt')
     server_key = os.path.join(cert_dir, 'server.key')
