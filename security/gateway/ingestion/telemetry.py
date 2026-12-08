@@ -121,6 +121,22 @@ class IngestionTelemetryHub:
         self._lock = asyncio.Lock()
         self.total_frames_processed = 0
         self.total_breaches_detected = 0
+        self.inference_state: Dict[str, Any] = {
+            "enabled": True,
+            "loaded": False,
+            "mode": "initializing",
+            "model_version": None,
+            "model_sha256": None,
+            "override_reason": None,
+            "self_test_passed": False,
+            "error": None,
+        }
+
+    def set_inference_state(self, state: Dict[str, Any]) -> None:
+        self.inference_state = dict(state)
+
+    def get_inference_state(self) -> Dict[str, Any]:
+        return dict(self.inference_state)
 
     async def broadcast(self, event: Dict[str, Any]):
         """Publish an event to all connected SSE clients and the history buffer."""
@@ -217,10 +233,13 @@ if HAS_PROMETHEUS and metrics_app is not None:
 async def health():
     profile = os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower()
     stats = telemetry_hub.get_stats()
+    inf_state = telemetry_hub.get_inference_state()
+    overall = "degraded" if inf_state.get("mode") == "failed" else "healthy"
     return {
-        "status": "healthy",
+        "status": overall,
         "service": "aegis-ingestion-telemetry",
         "profile": profile,
+        "live_inference": inf_state,
         **stats
     }
 
@@ -246,6 +265,7 @@ async def stream_telemetry(request: Request):
                 "event": "CONNECTED",
                 "timestamp": time.time(),
                 "profile": profile,
+                "live_inference": telemetry_hub.get_inference_state(),
                 "message": f"AEGIS Ingestion Telemetry attached. Active profile: {profile.upper()}."
             }
             yield f"data: {json.dumps(initial_payload)}\n\n"

@@ -1228,11 +1228,34 @@ if __name__ == "__main__":
         evidence_sha = hashlib.sha256(evidence_json_str.encode("utf-8")).hexdigest()
         payload_sha = hashlib.sha256(payload_bytes).hexdigest()
 
-        hashes_txt = (
-            f"{evidence_sha}  evidence.json\n"
-            f"{report_sha}  report.md\n"
-            f"{payload_sha}  {payload_rel}\n"
-        )
+        extra_artifacts: List[Tuple[str, bytes, str]] = []
+        if isinstance(record, VerificationRecord):
+            for det_out in record.detector_outputs or []:
+                ev_block = det_out.get("evidence") if isinstance(det_out, dict) else None
+                if not isinstance(ev_block, dict):
+                    continue
+                for hm in ev_block.get("heatmaps") or []:
+                    if isinstance(hm, dict) and hm.get("overlay_b64"):
+                        try:
+                            import base64 as _b64
+                            png_bytes = _b64.b64decode(hm["overlay_b64"])
+                            rel = f"artifacts/heatmaps/frame_{hm.get('orig_frame_index', hm.get('frame_index', 0))}.png"
+                            extra_artifacts.append((rel, png_bytes, hashlib.sha256(png_bytes).hexdigest()))
+                        except Exception:
+                            pass
+                timeline = ev_block.get("timeline")
+                if timeline:
+                    tl_bytes = json.dumps(timeline, indent=2, sort_keys=True).encode("utf-8")
+                    extra_artifacts.append(("artifacts/timeline.json", tl_bytes, hashlib.sha256(tl_bytes).hexdigest()))
+
+        hashes_lines = [
+            f"{evidence_sha}  evidence.json",
+            f"{report_sha}  report.md",
+            f"{payload_sha}  {payload_rel}",
+        ]
+        for rel, _, sha in extra_artifacts:
+            hashes_lines.append(f"{sha}  {rel}")
+        hashes_txt = "\n".join(hashes_lines) + "\n"
         hashes_sha = hashlib.sha256(hashes_txt.encode("utf-8")).hexdigest()
 
         sig_payload = f"{hashes_sha}:{evidence_sha}".encode("utf-8")
@@ -1264,6 +1287,8 @@ if __name__ == "__main__":
             zf.writestr("hashes.sha256", hashes_txt)
             zf.writestr("bundle_signature.sig", sig_doc)
             zf.writestr(payload_rel, payload_bytes)
+            for rel, art_bytes, _ in extra_artifacts:
+                zf.writestr(rel, art_bytes)
             zf.writestr("verify_bundle.py", verifier_code)
             # Ed25519 seal (+ RFC 3161 token) over this record; self-authenticating,
             # verified against the published trusted keyring, not anything in the bundle.

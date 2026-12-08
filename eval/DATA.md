@@ -473,3 +473,83 @@ under the gitignored `eval/data/robustness/` and are used for evaluation only, n
 |---|---|---|---|---|
 | Images, real vs AI | `eval/data/robustness/images/` + `image_manifest.json` | Hugging Face `Hemg/AI-Generated-vs-Real-Images-Datasets` (ungated; `AiArtData/` = AI, `RealArt/` = real) | 100 + 100, `random.Random(1116)` over files of 30 KB–2 MB | Web-scraped AI art vs real photos/art: no per-image license, labels are the uploader's. OpenFake (the Task 4 source) is manual/gated, so it was not used here. |
 | Text, human vs GPT-4 (+ GPT-4 paraphrase) | `eval/data/robustness/text/test_ood_set_gpt*.csv` | Hugging Face `yaful/MAGE` (`test_ood_set_gpt.csv`, `test_ood_set_gpt_para.csv`), same source as `detectors/text-detector/eval/build_interim_textset.py` | 60 per class (human / gpt4 / gpt4_para), 80–450 words, seed 1116 | MAGE labels: `1` = human, `0` = machine; the harness maps them to AEGIS `1` = synthetic. |
+
+---
+
+# Hard-Negative Fine-Tuning Pools (Month 4 Task 7)
+
+Leakage-free fine-tuning pools under `eval/data/hardneg/` (gitignored; configured in `hardneg:` inside `eval/config/data_paths.yaml`) targeting the three Month 3 detector failure regimes while keeping all Month 3 evaluation sets strictly **read-only**.
+
+## 1. Month 3 Failure Targets
+
+| Modality | Staged Pool | Month 3 Failure Baseline | Hard-Negative Pool Composition |
+|---|---|---|---|
+| **Video** | `eval/data/hardneg/video/` | Held-out `wav2lip` recall **25.6%** (AUC 0.7239); low-light authentic FAR **85.7%** (6/7 dark clips flagged fake); short-clip degradation (`0.8s–4.0s`) | Identity/source-disjoint `wav2lip` samples + low-light real/fake (`lum ∈ [15, 45]`) + short-clip real/fake (`1.0s, 2.0s, 3.0s`) |
+| **Image** | `eval/data/hardneg/image/` | Web-sourced AI art detection **38%** (AUC 0.743); JPEG Q25 **61% evasion**, Q60 **24% evasion** | Web-sourced & OpenFake-train fakes + matched real photos with **symmetric JPEG recompression** (`Q ∈ {30, 45, 65}`) |
+| **Text** | `eval/data/hardneg/text/` | OOD MAGE human text **27% FPR** at $P \ge 0.5$ | OOD human writing across 7+ genres (`academic`, `technical`, `legal_policy`, `news`, `forum_qa`, `reviews`, `creative`) + non-native (`non_native_esl`) human writing + generator-disjoint AI counterbalance |
+
+## 2. Sources & Licenses
+
+All raw corpora reside **outside Git** per `docs/data_governance.md` (`DG-09`, `DG-10`). Commercial deployment must exclude non-commercial subsets listed below.
+
+| Modality | Source Corpus | External Path Key (`data_paths.yaml`) | License / Terms | Commercial Eligible? | Notes |
+|---|---|---|---|---|---|
+| **Video** | DF40 `wav2lip` train partition | `hardneg.video.sources.df40_wav2lip_root` | DF40 Academic / Non-Commercial Institutional Agreement | **No** | Identity-isolated from DF40 held-out eval (`manifest_df40_lomo.csv`). See §3 LOMO disclosure. |
+| **Video** | FaceForensics++ (c23) train split (`original` + fake methods) | `hardneg.video.sources.ffpp_c23_root` | FaceForensics++ Custom Non-Commercial Research License (TUM) | **No** | Source for eval-disjoint low-light and short-clip hard negatives (`000..099` train IDs only; `100+` test IDs blocked). |
+| **Video** | Celeb-DF v2 / Wild Deepfake (optional extra real/fake) | `hardneg.video.sources.{celeb_df_v2_root, wild_deepfake_root}` | Non-Commercial Research Only | **No** | Filtered against `manifest_celeb_df_v2.csv` and `manifest_wild_deepfake.csv` by dual identity + source ID. |
+| **Image** | OpenFake train split (non-eval generators) | `hardneg.image.sources.openfake_train_root` | Mixed per-generator / OpenFake terms (non-commercial subsets exist) | **Conditional (audit per subset)** | Generators listed in `task4.image.eval_generators` and `eval/data/image_eval/manifest.csv` are strictly excluded. |
+| **Image** | Web-sourced AI fakes + real photos (separate from `Hemg/...` eval split) | `hardneg.image.sources.web_hardneg_root` | Mixed per-source web terms (research only) | **No / Audit per subset** | Filtered against `eval/data/robustness/image_manifest.json` by exact SHA-256 and 64-bit dHash ($\le 6$). |
+| **Image** | Matched real photos (RAISE / Unsplash / CC0 / OpenFake-real) | `hardneg.image.sources.matched_real_root` | CC0 / Permissive / Research photography | **Yes (for CC0 subsets)** | Matched 1:1 with fakes and JPEG-recompressed identically (`Q30/45/65`) to prevent compression shortcuts. |
+| **Text** | Multi-genre OOD human corpora (academic, legal/policy, technical, news, reviews, forum) | `hardneg.text.sources.human_ood_genres_root` | Per-corpus terms (CC-BY / Apache-2.0 / Research; verify publisher terms) | **Conditional** | Minimum 40 words enforced (matches `desklib` length gate); score-guided prioritization when `candidate_scores_csv` is supplied. |
+| **Text** | Non-native English (ESL/L2) human writing (e.g., ELLIPSE / TOEFL11 / EF-CAMDAT) | `hardneg.text.sources.non_native_esl_root` | Academic / Educational Research License (CC-BY-NC / ETS terms) | **No (verify per corpus)** | Directly reduces false positives on L2 English writers. |
+| **Text** | `yaful/MAGE` train split (optional AI counterbalance) | `hardneg.text.sources.mage_train_root` | MIT / Academic Research Benchmark | **Conditional** | `gpt-4`, `gpt-paraphraser`, and `claude-sonnet-4-6` are blocked; MAGE `label=1` (human) / `0` (machine) normalized to AEGIS `0`/`1`. |
+
+## 3. Split & Leakage Prevention Protocol (6-Axis Audit)
+
+1. **Identity Isolation (Dual-ID Extraction)**: Both target and source subject IDs are extracted from swap/reenactment filenames (e.g., FF++ `000_003.mp4` yields both `ffpp_id_000` and `ffpp_id_003`) so reverse-swap leaks cannot enter training or cross `train`/`val`.
+2. **Source & Parent Grouping (Union-Find)**: Derived samples (e.g., clean image + `jpeg30`/`jpeg45`/`jpeg65`, or clean video + `low_light`/`short_clip`) share `parent_id`/`source_id` and are placed in the **same** `train` or `val` split.
+3. **Generator Isolation & `wav2lip` LOMO Disclosure**: All `task4.image.eval_generators`, `claude-sonnet-4-6`, `gpt-4`, `gpt-paraphraser`, `uniface`, and `VQGAN` are hard-blocked. Because `wav2lip` was held out in Month 3 DF40 LOMO Fold 2 (`25.6%` recall), staging `wav2lip` into `hardneg/video` requires strict identity/source isolation and transitions `wav2lip` from *unseen* to *seen*; post-fine-tuning zero-shot lip-sync generalization must be measured on a separate held-out lip-sync generator (e.g., `VideoReTalking`, `Hallo`, or `EchoMimic`).
+4. **Exact SHA-256 Deduplication**: Every staged item is checked against Month 3 eval SHA-256s and between internal `train` and `val` splits.
+5. **Near-Duplicate Detection**: Image and video frames are checked by 64-bit `dHash` (Hamming distance $\le 6$); text is checked by NFKC-normalized SHA-256, 80-character normalized prefix hash, and 5-word shingle Jaccard similarity ($\ge 0.50$).
+6. **Read-Only Eval Immutability & Fail-Closed Staging**: `curate_hardneg.py` hashes all inspected Month 3 eval files before and after execution, refuses to fabricate synthetic training data when external raw roots are missing (`MissingRawDataError`), and exits non-zero on any violation.
+
+## 4. Staged Output Layout & Trainer Compatibility
+
+```text
+eval/data/hardneg/
+  split_notes.md               # Generated split summary + 6-axis leakage proof
+  audit_report.json            # Machine-readable audit payload
+  video/
+    labels.csv                 # Full clip pool (path, label, method, video_id, sample_path, true_label, ...)
+    train.csv                  # Clip-level train split
+    val.csv                    # Clip-level val split
+    frames_labels.csv          # Extracted 256x256 PNG frame pool (1.3x crop parity via shared/video_preprocessing.py)
+    frames_train.csv           # Directly compatible with detectors/video-classifier/finetune_efficientnet_df40.py
+    frames_val.csv
+    {train,val}/{real,fake}/
+    frames/{train,val}/{real,fake}/
+  image/
+    labels.csv
+    train_labels.csv
+    val_labels.csv
+    train/{real,fake}/         # Compatible with detectors/image/finetune.py --data-dir
+    val/{real,fake}/
+  text/
+    labels.jsonl
+    train.jsonl                # Compatible with detectors/text-detector/finetune_desklib.py --train_file
+    val.jsonl                  # Compatible with detectors/text-detector/finetune_desklib.py --eval_file
+```
+
+## 5. CLI Workflow
+
+```bash
+# 1. Read-only audit of Month 3 eval inventory & raw source availability (writes eval/reports/hardneg_split_note.md)
+python eval/scripts/curate_hardneg.py --audit-eval-only
+
+# 2. Curate all three pools once external raw datasets are mounted (fail-closed if missing)
+python eval/scripts/curate_hardneg.py --modality all --clean
+
+# 3. Independently validate any staged pool under eval/data/hardneg/
+python eval/scripts/validate_hardneg_pools.py --modality all
+```
+

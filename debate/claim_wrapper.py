@@ -132,6 +132,8 @@ class _Adapted:
     coverage_gap: bool = False
     metrics: Optional[ObservationalMetrics] = None
     attenuation: AttenuationFactors = field(default_factory=AttenuationFactors)
+    evidence_artifacts: Optional[Dict[str, Any]] = None
+    artifact_hashes: Dict[str, str] = field(default_factory=dict)
 
 
 # ── Shared helpers ───────────────────────────────────────────────────────────
@@ -184,15 +186,25 @@ def _adapt_video_classifier(r: Dict[str, Any], flags: List[str]) -> _Adapted:
         or []
     )
     flagged_range: Optional[str] = evidence_block.get("flagged_range")
+    dominant_region: Optional[str] = evidence_block.get("dominant_region")
+    heatmaps: List[Dict[str, Any]] = list(evidence_block.get("heatmaps") or [])
+    timeline: List[Dict[str, Any]] = list(evidence_block.get("timeline") or [])
+    artifact_hashes: Dict[str, str] = dict(evidence_block.get("artifact_hashes") or {})
 
+    region_phrase = dominant_region or "the face region"
     strength_word = _strength(p)
     adverb = _ADVERB[strength_word]
 
     if polarity == ClaimPolarity.SYNTHETIC:
         if flagged_range:
             claim = (
-                f"Blending artifacts detected around the face region in {flagged_range} "
+                f"Blending artifacts detected around {region_phrase} in {flagged_range} "
                 f"({strength_word} confidence, estimated {pct} probability of synthetic content)."
+            )
+        elif dominant_region:
+            claim = (
+                f"Frame-level analysis found {strength_word} spatial evidence of manipulation around {dominant_region} "
+                f"(estimated {pct} probability of synthetic content across the sampled frames)."
             )
         else:
             claim = (
@@ -219,6 +231,15 @@ def _adapt_video_classifier(r: Dict[str, Any], flags: List[str]) -> _Adapted:
         else None
     )
 
+    evidence_artifacts: Optional[Dict[str, Any]] = None
+    if heatmaps or timeline or flagged_range or dominant_region:
+        evidence_artifacts = {
+            "heatmaps": heatmaps,
+            "timeline": timeline,
+            "flagged_range": flagged_range,
+            "dominant_region": dominant_region,
+        }
+
     return _Adapted(
         p_synthetic=p,
         polarity=polarity,
@@ -231,6 +252,8 @@ def _adapt_video_classifier(r: Dict[str, Any], flags: List[str]) -> _Adapted:
                 suspicious_frame_ratio=suspicious_ratio,
             )
         ),
+        evidence_artifacts=evidence_artifacts,
+        artifact_hashes=artifact_hashes,
     )
 # ── rPPG ─────────────────────────────────────────────────────────────────────
 def _bpm_text(bpm: Optional[float], reliable: bool = True) -> str:
@@ -827,6 +850,8 @@ def wrap_detector_response(
         operating_conditions=conditions,
         coverage_gap=adapted.coverage_gap,
         evidence_hash=_evidence_hash(response),
+        evidence_artifacts=adapted.evidence_artifacts,
+        artifact_hashes=adapted.artifact_hashes,
     )
 
 

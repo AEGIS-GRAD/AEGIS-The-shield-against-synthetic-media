@@ -88,6 +88,36 @@ def crop_center_square(frame: np.ndarray) -> np.ndarray:
     return frame[start_y : start_y + crop_dim, start_x : start_x + crop_dim]
 
 
+def detect_face_crop_with_box(
+    frame: np.ndarray,
+    detector=None,
+    face_box: Optional[Tuple[float, float, float, float]] = None,
+    margin: float = DEFAULT_MARGIN,
+) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
+    """Crops face using `face_box` or `detector` (MTCNN) with `margin` (1.3x), returning (crop_rgb, (x1, y1, x2, y2))."""
+    h, w = frame.shape[:2]
+    if face_box is not None:
+        x1, y1, x2, y2 = expand_box_with_margin(face_box, (h, w), margin=margin)
+        return frame[y1:y2, x1:x2], (x1, y1, x2, y2)
+
+    if detector is not None:
+        try:
+            boxes, _ = detector.detect(frame)
+            if boxes is not None and len(boxes) > 0:
+                x1, y1, x2, y2 = expand_box_with_margin(
+                    tuple(boxes[0]), (h, w), margin=margin
+                )
+                return frame[y1:y2, x1:x2], (x1, y1, x2, y2)
+        except Exception as exc:
+            logger.debug("Face detector failed (%s); falling back to center square.", exc)
+
+    crop_dim = min(h, w)
+    start_x = (w - crop_dim) // 2
+    start_y = (h - crop_dim) // 2
+    bbox = (start_x, start_y, start_x + crop_dim, start_y + crop_dim)
+    return frame[bbox[1] : bbox[3], bbox[0] : bbox[2]], bbox
+
+
 def detect_and_crop_face(
     frame: np.ndarray,
     detector=None,
@@ -95,22 +125,10 @@ def detect_and_crop_face(
     margin: float = DEFAULT_MARGIN,
 ) -> np.ndarray:
     """Crops face using explicit `face_box` or `detector` (MTCNN) with `margin` (1.3x), else center square."""
-    if face_box is not None:
-        x1, y1, x2, y2 = expand_box_with_margin(face_box, frame.shape[:2], margin=margin)
-        return frame[y1:y2, x1:x2]
-
-    if detector is not None:
-        try:
-            boxes, _ = detector.detect(frame)
-            if boxes is not None and len(boxes) > 0:
-                x1, y1, x2, y2 = expand_box_with_margin(
-                    tuple(boxes[0]), frame.shape[:2], margin=margin
-                )
-                return frame[y1:y2, x1:x2]
-        except Exception as exc:
-            logger.debug("Face detector failed (%s); falling back to center square.", exc)
-
-    return crop_center_square(frame)
+    crop, _ = detect_face_crop_with_box(
+        frame, detector=detector, face_box=face_box, margin=margin
+    )
+    return crop
 
 
 def resize_and_normalize_crop(
