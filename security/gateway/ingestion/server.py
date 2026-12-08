@@ -159,6 +159,20 @@ except ImportError:
     except ImportError:
         from security.gateway.ingestion.telemetry import telemetry_hub, telemetry_app, TELEMETRY_PORT
 
+try:
+    from .quarantine import AttackTrigger, quarantine_registry
+except ImportError:
+    try:
+        from quarantine import AttackTrigger, quarantine_registry
+    except ImportError:
+        from security.gateway.ingestion.quarantine import AttackTrigger, quarantine_registry
+
+QUARANTINE_KEEP_SOCKET = os.environ.get("AEGIS_QUARANTINE_KEEP_SOCKET", "0").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
+
 
 class StreamRateLimiter:
     """
@@ -369,6 +383,11 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
 
     rate_limiter = StreamRateLimiter(max_fps=MAX_STREAM_FPS, burst_capacity=BURST_CAPACITY)
     fusion_engine = FeedFusionEngine()
+    q_ctrl = quarantine_registry.get_or_create(
+        camera_id,
+        evidence_vault=evidence_vault,
+        alert_router=alert_router,
+    )
     inference_stage = None
     inference_init_error = None
     if LIVE_INFERENCE_ENABLED:
@@ -479,8 +498,23 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                             )
                         except Exception as route_err:
                             logger.error(f"Alert routing failed for CLOCK_SKEW on {camera_id}: {route_err}")
-                    if action == "SOCKET_SEVERED":
+                    await asyncio.to_thread(
+                        q_ctrl.trigger_quarantine,
+                        AttackTrigger.REPLAY,
+                        seq,
+                        ts,
+                        frame_bytes,
+                        telemetry={"skew_ms": skew_ms, "max_skew_ms": MAX_CLOCK_SKEW_MS, "threat_type": "CLOCK_SKEW"},
+                        detail=detail,
+                        width=payload.get("width"),
+                        height=payload.get("height"),
+                        client_ip=client_ip,
+                        forensic_hash=expected_hash,
+                        existing_incident_id=skew_incident_id or "handled",
+                    )
+                    if action == "SOCKET_SEVERED" and not QUARANTINE_KEEP_SOCKET:
                         break
+                    continue
 
             # 1. Validate Timestamp and Sequence (Catch Replay/Drop attacks)
             anomalies = stream_validator.check(seq, ts)
@@ -523,11 +557,28 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     except Exception as route_err:
                         pass
 
+                await asyncio.to_thread(
+                    q_ctrl.trigger_quarantine,
+                    AttackTrigger.REPLAY,
+                    seq,
+                    ts,
+                    frame_bytes,
+                    telemetry={"anomalies": anomaly_details, "threat_type": "SEQUENCE_ANOMALY"},
+                    detail=f"Sequence anomaly detected: {'; '.join(anomaly_details)}",
+                    width=payload.get("width"),
+                    height=payload.get("height"),
+                    client_ip=client_ip if "client_ip" in locals() else "127.0.0.1",
+                    forensic_hash=expected_hash,
+                    existing_incident_id=incident_id or "handled",
+                )
+
                 if AEGIS_SECURITY_PROFILE == "prod":
                     print(f"[!] INTEGRITY COMPROMISED (Network Attack) on {camera_id}:")
                     for a in anomalies:
                         print(f"    -> {a.kind}: {a.detail}")
-                    print(f"[*] SEVERING CONNECTION to {camera_id}")
+                    action_lbl = "STREAM_QUARANTINED" if QUARANTINE_KEEP_SOCKET else "SOCKET_SEVERED"
+                    if not QUARANTINE_KEEP_SOCKET:
+                        print(f"[*] SEVERING CONNECTION to {camera_id}")
                     await telemetry_hub.broadcast({
                         "timestamp": time.time(),
                         "camera_id": camera_id,
@@ -535,11 +586,15 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "status": "COMPROMISED",
                         "threat_type": "SEQUENCE_ANOMALY",
                         "profile": "prod",
-                        "action": "SOCKET_SEVERED",
+                        "action": action_lbl,
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": "; ".join(anomaly_details),
                         "incident_id": incident_id,
                     })
-                    break  # Drop connection instantly in prod mode
+                    if not QUARANTINE_KEEP_SOCKET:
+                        break  # Drop connection instantly in prod mode
+                    continue
                 else:
                     print(f"[*] DEV AUDIT: Sequence anomaly on {camera_id} at seq {seq} ({'; '.join(anomaly_details)}). Passing through in dev mode.")
                     await telemetry_hub.broadcast({
@@ -550,9 +605,13 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "threat_type": "SEQUENCE_ANOMALY",
                         "profile": "dev",
                         "action": "AUDIT_LOGGED",
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": "; ".join(anomaly_details),
                         "incident_id": incident_id,
                     })
+                    if QUARANTINE_KEEP_SOCKET:
+                        continue
                 
             # 2. Validate Cryptographic Hash Chain (Catch Deepfake Splicing)
             if not hash_validator.validate_frame(frame_bytes, expected_hash):
@@ -596,11 +655,31 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     except Exception as route_err:
                         pass
 
+                await asyncio.to_thread(
+                    q_ctrl.trigger_quarantine,
+                    AttackTrigger.HASH_CHAIN_BREAK,
+                    seq,
+                    ts,
+                    frame_bytes,
+                    telemetry={
+                        "expected_hash": expected_hash,
+                        "calculated_hash": hash_validator.current_hash,
+                    },
+                    detail=f"Cryptographic hash chain broken at sequence #{seq}.",
+                    width=payload.get("width"),
+                    height=payload.get("height"),
+                    client_ip=client_ip if "client_ip" in locals() else "127.0.0.1",
+                    forensic_hash=expected_hash,
+                    existing_incident_id=incident_id or "handled",
+                )
+
                 if AEGIS_SECURITY_PROFILE == "prod":
                     print(f"[!] INTEGRITY COMPROMISED (Splicing Attack) on {camera_id}: Hash mismatch at seq {seq}")
                     print(f"[*] Expected Hash: {expected_hash}")
                     print(f"[*] Server Calculated Hash (from client frame): {hash_validator.current_hash}")
-                    print(f"[*] SEVERING CONNECTION to {camera_id}")
+                    action_lbl = "STREAM_QUARANTINED" if QUARANTINE_KEEP_SOCKET else "SOCKET_SEVERED"
+                    if not QUARANTINE_KEEP_SOCKET:
+                        print(f"[*] SEVERING CONNECTION to {camera_id}")
                     await telemetry_hub.broadcast({
                         "timestamp": time.time(),
                         "camera_id": camera_id,
@@ -610,11 +689,15 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "status": "COMPROMISED",
                         "threat_type": "HASH_CHAIN_BREAK",
                         "profile": "prod",
-                        "action": "SOCKET_SEVERED",
+                        "action": action_lbl,
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": f"Cryptographic hash chain broken at seq {seq}",
                         "incident_id": incident_id,
                     })
-                    break  # Drop connection instantly in prod mode
+                    if not QUARANTINE_KEEP_SOCKET:
+                        break  # Drop connection instantly in prod mode
+                    continue
                 else:
                     print(f"[*] DEV AUDIT: Hash mismatch on {camera_id} at seq {seq}. Passing through in dev mode.")
                     await telemetry_hub.broadcast({
@@ -627,9 +710,13 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "threat_type": "HASH_CHAIN_BREAK",
                         "profile": "dev",
                         "action": "AUDIT_LOGGED",
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": f"Cryptographic hash chain broken at seq {seq}",
                         "incident_id": incident_id,
                     })
+                    if QUARANTINE_KEEP_SOCKET:
+                        continue
 
             # 3. Validate Physical Sensor PRNU Fingerprint (Catch AI Generative Media & Foreign Sensor Injections)
             width = payload.get('width')
@@ -681,10 +768,27 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     except Exception as route_err:
                         pass
 
+                await asyncio.to_thread(
+                    q_ctrl.trigger_quarantine,
+                    AttackTrigger.PRNU_SPLICE,
+                    seq,
+                    ts,
+                    frame_bytes,
+                    telemetry={"prnu_pce": round(pce, 2), "prnu_threshold": PRNU_PCE_THRESHOLD, "hash": expected_hash},
+                    detail=f"Hardware PRNU sensor mismatch: {prnu_msg}",
+                    width=width,
+                    height=height,
+                    client_ip=client_ip if "client_ip" in locals() else "127.0.0.1",
+                    forensic_hash=expected_hash,
+                    existing_incident_id=incident_id or "handled",
+                )
+
                 if AEGIS_SECURITY_PROFILE == "prod":
                     print(f"[!] INTEGRITY COMPROMISED (Hardware Sensor Mismatch / PRNU Splice) on {camera_id}:")
                     print(f"    -> {prnu_msg}")
-                    print(f"[*] SEVERING CONNECTION to {camera_id}")
+                    action_lbl = "STREAM_QUARANTINED" if QUARANTINE_KEEP_SOCKET else "SOCKET_SEVERED"
+                    if not QUARANTINE_KEEP_SOCKET:
+                        print(f"[*] SEVERING CONNECTION to {camera_id}")
                     await telemetry_hub.broadcast({
                         "timestamp": time.time(),
                         "camera_id": camera_id,
@@ -694,11 +798,15 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "status": "COMPROMISED",
                         "threat_type": "PRNU_SENSOR_MISMATCH",
                         "profile": "prod",
-                        "action": "SOCKET_SEVERED",
+                        "action": action_lbl,
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": prnu_msg,
                         "incident_id": incident_id,
                     })
-                    break  # Drop connection instantly in prod mode
+                    if not QUARANTINE_KEEP_SOCKET:
+                        break  # Drop connection instantly in prod mode
+                    continue
                 else:
                     print(f"[*] DEV AUDIT: PRNU sensor mismatch on {camera_id} at seq {seq} (PCE={pce:.2f}). Passing through in dev mode.")
                     await telemetry_hub.broadcast({
@@ -711,9 +819,13 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "threat_type": "PRNU_SENSOR_MISMATCH",
                         "profile": "dev",
                         "action": "AUDIT_LOGGED",
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": prnu_msg,
                         "incident_id": incident_id,
                     })
+                    if QUARANTINE_KEEP_SOCKET:
+                        continue
             else:
                 # AI content verification: enabled by default; refuse AUTHENTIC /
                 # content_verified=True whenever inference is unloaded, errored, or overridden.
@@ -769,6 +881,63 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         ai_source = "inference_error"
                         detail_msg = f"Frame {seq} content verification failed: {inf_err}"
 
+                if verdict == "SYNTHETIC":
+                    df_res = await asyncio.to_thread(
+                        q_ctrl.trigger_quarantine,
+                        AttackTrigger.DEEPFAKE_BREACH,
+                        seq,
+                        ts,
+                        frame_bytes,
+                        telemetry={
+                            "ai_score": ai_score,
+                            "combined_score": combined_score,
+                            "spatial": inference.spatial_score if inference is not None else None,
+                            "rppg": inference.rppg_score if inference is not None else None,
+                            "prnu_pce": round(pce, 2) if pce > 0 else 0.0,
+                        },
+                        detail=f"Deepfake breach detected at seq {seq} (ai_score={ai_score})",
+                        width=width,
+                        height=height,
+                        client_ip=client_ip if "client_ip" in locals() else "127.0.0.1",
+                        forensic_hash=expected_hash,
+                    )
+                    df_action = "STREAM_QUARANTINED" if QUARANTINE_KEEP_SOCKET else "SOCKET_SEVERED"
+                    await telemetry_hub.broadcast({
+                        "timestamp": time.time(),
+                        "camera_id": camera_id,
+                        "seq": seq,
+                        "hash": expected_hash,
+                        "prnu_pce": round(pce, 2) if pce > 0 else 0.0,
+                        "status": "COMPROMISED",
+                        "threat_type": "DEEPFAKE_BREACH",
+                        "verdict": verdict,
+                        "content_verified": content_verified,
+                        "combined_score": combined_score,
+                        "integrity_score": integrity_score,
+                        "integrity_ok": True,
+                        "profile": AEGIS_SECURITY_PROFILE,
+                        "action": df_action,
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
+                        "incident_id": df_res.get("incident_id"),
+                        "detail": detail_msg,
+                        "ai_score": ai_score,
+                        "ai_source": ai_source,
+                        "inference": inference.to_dict() if inference is not None else None,
+                    })
+                    if AEGIS_SECURITY_PROFILE == "prod" and not QUARANTINE_KEEP_SOCKET:
+                        break
+                    continue
+
+                if verdict in ("AUTHENTIC", "INTEGRITY_ONLY", "UNCERTAIN"):
+                    q_ctrl.record_authentic_frame(
+                        seq,
+                        ts,
+                        frame_bytes,
+                        width=width,
+                        height=height,
+                    )
+
                 proc_ms = (time.perf_counter() - t_frame_start) * 1000.0
                 if pce > 0:
                     print(f"[OK] Frame {seq} verified (Cryptographic Hash + Sensor PCE={pce:.2f}, {proc_ms:.1f}ms) from {camera_id}.")
@@ -814,6 +983,8 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     "integrity_ok": verdict != "INTEGRITY_UNKNOWN",
                     "profile": AEGIS_SECURITY_PROFILE,
                     "action": "FORWARDED",
+                    "quarantine_state": q_ctrl.state.value,
+                    "quarantined": q_ctrl.is_quarantined,
                     "detail": detail_msg,
                     "processing_ms": round(proc_ms, 2),
                     "ai_score": ai_score,

@@ -37,6 +37,14 @@ try:
 except ImportError:
     HAS_PROMETHEUS = False
 
+try:
+    from .quarantine import quarantine_registry
+except ImportError:
+    try:
+        from quarantine import quarantine_registry
+    except ImportError:
+        from security.gateway.ingestion.quarantine import quarantine_registry
+
 logger = logging.getLogger("aegis.ingestion.telemetry")
 
 TELEMETRY_PORT = int(os.environ.get("AEGIS_TELEMETRY_PORT", "8444"))
@@ -98,6 +106,11 @@ else:
     ALERTS_DELIVERY_TOTAL = None
     ALERTS_DLQ_SIZE = None
     metrics_app = None
+
+
+class QuarantineReleaseRequest(BaseModel):
+    operator_id: str = Field(default="soc-operator", min_length=1, max_length=128)
+    reason: str = Field(default="Manual SOC clearance", min_length=1, max_length=512)
 
 
 class AttackInjectRequest(BaseModel):
@@ -247,6 +260,71 @@ async def health():
 @telemetry_app.get("/telemetry/recent")
 async def recent_events():
     return JSONResponse(content=list(telemetry_hub.history))
+
+
+def _soc_authorized(token: Optional[str]) -> bool:
+    """Authorizes SOC-only quarantine inspection and manual release endpoints."""
+    if os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower() != "prod":
+        return True
+    expected = os.environ.get("AEGIS_SOC_TOKEN") or os.environ.get("INTERNAL_API_KEY", "")
+    return bool(expected) and bool(token) and hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8"))
+
+
+@telemetry_app.get("/live/frame/{camera_id}")
+async def public_live_frame(camera_id: str):
+    """
+    Attacker-facing / public live frame feed.
+    Strictly returns only frame pixels and display sequence/timestamp metadata —
+    NEVER exposes quarantine flags, triggers, or SOC incident details.
+    """
+    ctrl = quarantine_registry.get(camera_id)
+    if ctrl is None:
+        raise HTTPException(status_code=404, detail=f"No live feed for camera '{camera_id}'.")
+    frame = ctrl.next_public_frame()
+    if frame is None:
+        raise HTTPException(status_code=404, detail=f"No frames available for camera '{camera_id}'.")
+    return JSONResponse(content=frame.to_public_dict())
+
+
+@telemetry_app.get("/telemetry/quarantine")
+async def list_quarantine_states(x_soc_token: Optional[str] = Header(None, alias="X-SOC-Token")):
+    """SOC-only overview of quarantine states across all monitored cameras."""
+    if not _soc_authorized(x_soc_token):
+        raise HTTPException(status_code=403, detail="SOC authorization required.")
+    return JSONResponse(content={"cameras": quarantine_registry.list_soc_states()})
+
+
+@telemetry_app.get("/telemetry/quarantine/{camera_id}")
+async def get_camera_quarantine_state(
+    camera_id: str,
+    x_soc_token: Optional[str] = Header(None, alias="X-SOC-Token"),
+):
+    """SOC-only quarantine state detail for a single camera."""
+    if not _soc_authorized(x_soc_token):
+        raise HTTPException(status_code=403, detail="SOC authorization required.")
+    ctrl = quarantine_registry.get(camera_id)
+    if ctrl is None:
+        raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' has no registered quarantine controller.")
+    return JSONResponse(content=ctrl.get_soc_state())
+
+
+@telemetry_app.post("/telemetry/quarantine/{camera_id}/release")
+async def release_camera_quarantine(
+    camera_id: str,
+    body: QuarantineReleaseRequest,
+    x_soc_token: Optional[str] = Header(None, alias="X-SOC-Token"),
+):
+    """SOC-only manual release from QUARANTINED -> RELEASED."""
+    if not _soc_authorized(x_soc_token):
+        raise HTTPException(status_code=403, detail="SOC authorization required.")
+    ctrl = quarantine_registry.get(camera_id)
+    if ctrl is None:
+        raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' has no registered quarantine controller.")
+    try:
+        ctrl.release_manual(body.operator_id, reason=body.reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return JSONResponse(content=ctrl.get_soc_state())
 
 
 @telemetry_app.get("/telemetry/stream")
