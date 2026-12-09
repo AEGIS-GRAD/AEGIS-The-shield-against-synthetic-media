@@ -3,7 +3,7 @@
   "modality": [
     "video"
   ],
-  "version": "efficientnet-b0-df40-v1",
+  "version": "efficientnet-b0-df40-v1.0",
   "description": "Frame-level classifier detecting face-swap, reenactment, and diffusion deepfakes using EfficientNet-B0 trained on DF40.",
   "input_constraints": {
     "requires_audio": false,
@@ -17,11 +17,11 @@
     ]
   },
   "performance": {
-    "avg_latency_ms": null,
-    "p95_latency_ms": null,
-    "avg_ram_usage_mb": null,
+    "avg_latency_ms": 5416.74,
+    "p95_latency_ms": 6086.82,
+    "avg_ram_usage_mb": 1183.15,
     "avg_vram_usage_mb": null,
-    "measured_on": "PENDING \u2014 awaiting Task #1 benchmark report"
+    "measured_on": "PromotionGate (CPU) on eval/manifests/video_gate_subset.jsonl (N=2, AUROC=1.0)"
   },
   "known_failure_modes": [
     {
@@ -69,5 +69,11 @@
       "requires_face": true,
       "fatal_if_missing": true
     }
+  },
+  "registry_entry_id": "video-classifier@2.0.0-df40-finetuned",
+  "model_metadata": {
+    "registry_entry_id": "video-classifier@2.0.0-df40-finetuned",
+    "checkpoint_sha256": "cc6b8550d1fc86f6962bfe4593f1ab2df39650f93f1683035d44609e9adc537e",
+    "preprocessing": "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)"
   }
 }
