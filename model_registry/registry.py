@@ -325,6 +325,38 @@ class ModelRegistry:
 
         return {"all_verified": all_ok, "entries": results}
 
+    def record_gate_decision(
+        self,
+        entry_id: str,
+        gate_report: Dict[str, Any],
+        reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Records a promotion gate evaluation event (including blocks) without altering active state."""
+        if entry_id not in self._data["entries"]:
+            raise RegistryError(f"Unknown registry entry_id: {entry_id!r}")
+
+        entry = self._data["entries"][entry_id]
+        detector_name = entry["detector_name"]
+        prev_entry_id = self._data["active"].get(detector_name)
+        gate_passed = bool(gate_report.get("passed", False))
+
+        event: Dict[str, Any] = {
+            "timestamp": _utc_now(),
+            "action": "gate",
+            "detector_name": detector_name,
+            "from_entry_id": prev_entry_id,
+            "to_entry_id": entry_id,
+            "gate_passed": gate_passed,
+            "reason": reason or (
+                "Promotion gate passed" if gate_passed else "Promotion gate blocked"
+            ),
+            "gate_summary": copy.deepcopy(gate_report.get("summary", {})),
+            "manifest_snapshot": None,
+        }
+        self._data["promotion_history"].append(event)
+        self._save()
+        return event
+
     def activate_entry(
         self,
         entry_id: str,

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import importlib.util
 import json
 import shutil
+import time
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import jsonschema
 import pytest
@@ -24,6 +26,20 @@ from model_registry.schema import validate_registry_data
 from security.supply_chain.model_integrity import load_weights_manifest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _text_contract_checker_if_needed():
+    """Returns None when transformers is installed (runs live contract test), else a schema stub."""
+    if importlib.util.find_spec("transformers") is not None:
+        return None
+    return lambda _e: (True, "Text contract stubbed (transformers absent)", {"contract_mode": "stub"})
+
+
+def _video_contract_checker_if_needed():
+    """Returns None when torch is installed (runs live FastAPI video contract test), else a schema stub."""
+    if importlib.util.find_spec("torch") is not None:
+        return None
+    return lambda _e: (True, "Video contract stubbed (torch absent)", {"contract_mode": "stub"})
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -62,10 +78,28 @@ def _build_isolated_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
         REPO_ROOT / "detectors" / "text-detector" / "models" / "signal_calibration.json",
         tmp_path / "detectors" / "text-detector" / "models" / "signal_calibration.json",
     )
-    shutil.copy2(
-        REPO_ROOT / "eval" / "data" / "text" / "text_eval_manifest.jsonl",
-        tmp_path / "eval" / "data" / "text" / "text_eval_manifest.jsonl",
-    )
+    text_manifest_src = REPO_ROOT / "eval" / "data" / "text" / "text_eval_manifest.jsonl"
+    text_manifest_dst = tmp_path / "eval" / "data" / "text" / "text_eval_manifest.jsonl"
+    if text_manifest_src.is_file():
+        shutil.copy2(text_manifest_src, text_manifest_dst)
+    else:
+        human_prose = (
+            "Independent forensic examination of multimedia evidence requires reproducible chains of custody, "
+            "deterministic hash verification, and careful manual inspection of sensor noise residuals across "
+            "multiple video frames and audio segments before any expert testimony is prepared for court review."
+        )
+        ai_prose = (
+            "The systematic integration of multimodal artificial intelligence pipelines substantially improves "
+            "automated synthesis detection performance across diverse operational domains while maintaining "
+            "consistent calibration accuracy, predictable inference latency, and auditable provenance guarantees "
+            "for enterprise security operations centers."
+        )
+        fallback_lines = []
+        for idx in range(4):
+            fallback_lines.append(json.dumps({"id": f"h-{idx}", "label": 0, "paraphrased": False, "word_count": 48, "text": f"Case {idx}: {human_prose}"}))
+        for idx in range(4):
+            fallback_lines.append(json.dumps({"id": f"a-{idx}", "label": 1, "paraphrased": (idx % 2 == 1), "word_count": 48, "text": f"Sample {idx}: {ai_prose}"}))
+        text_manifest_dst.write_text("\n".join(fallback_lines) + "\n", encoding="utf-8")
 
     # Create deterministic synthetic weight files for fast, isolated gate testing
     base_bytes = b"synthetic-desklib-base-weights-v1"
@@ -208,6 +242,7 @@ def test_gate_blocks_on_contract_regression_and_budget_failures(tmp_path: Path):
     # 2. Regression drop exceeding max_auroc_drop / max_accuracy_drop
     gate_regression = PromotionGate(
         registry,
+        contract_checker=_text_contract_checker_if_needed(),
         evaluator_fn=lambda _e, _b: {
             "n_samples": 16,
             "auroc": 0.81,  # baseline is 0.931 -> drop 0.121 > 0.05
@@ -227,6 +262,7 @@ def test_gate_blocks_on_contract_regression_and_budget_failures(tmp_path: Path):
     # 3. Latency & VRAM budget exceeded
     gate_budget = PromotionGate(
         registry,
+        contract_checker=_text_contract_checker_if_needed(),
         evaluator_fn=lambda _e, _b: {
             "n_samples": 16,
             "auroc": 0.97,
@@ -258,6 +294,7 @@ def test_promote_updates_manifest_atomically_and_rollback_preserves_reliability(
 
     gate = PromotionGate(
         registry,
+        contract_checker=_text_contract_checker_if_needed(),
         evaluator_fn=lambda _e, _b: {
             "n_samples": 16,
             "auroc": 0.975,
@@ -321,3 +358,460 @@ def test_promote_updates_manifest_atomically_and_rollback_preserves_reliability(
 
     actions = [ev["action"] for ev in registry.data["promotion_history"]]
     assert actions[-2:] == ["promote", "rollback"]
+
+
+def _build_isolated_video_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
+    """Creates an isolated workspace for video-classifier gate testing."""
+    for sub in (
+        "capability_manifests",
+        "detectors/video-classifier/models/ffpp_legacy_baseline",
+        "detectors/video-classifier/tests/fixtures",
+        "eval/calibration/checkpoints",
+        "eval/manifests",
+        "model_registry",
+        "security/supply_chain",
+        "shared/json-api-contracts-schema",
+        "web/public/sample_videos",
+    ):
+        (tmp_path / sub).mkdir(parents=True, exist_ok=True)
+
+    manifest_rel = "capability_manifests/video-classifier.json"
+    cal_rel = "eval/calibration/checkpoints/video_temperature_calibrator.json"
+    eval_rel = "eval/manifests/video_gate_subset.jsonl"
+
+    shutil.copy2(REPO_ROOT / manifest_rel, tmp_path / manifest_rel)
+    isolated_manifest = json.loads((tmp_path / manifest_rel).read_text(encoding="utf-8"))
+    isolated_manifest["version"] = "efficientnet-b0-ffpp-v1.0"
+    isolated_manifest.pop("registry_entry_id", None)
+    isolated_manifest.pop("model_metadata", None)
+    (tmp_path / manifest_rel).write_text(
+        json.dumps(isolated_manifest, indent=2) + "\n", encoding="utf-8"
+    )
+    shutil.copy2(REPO_ROOT / cal_rel, tmp_path / cal_rel)
+    shutil.copy2(REPO_ROOT / eval_rel, tmp_path / eval_rel)
+    for schema_file in (REPO_ROOT / "shared" / "json-api-contracts-schema").glob("*.json"):
+        shutil.copy2(schema_file, tmp_path / "shared" / "json-api-contracts-schema" / schema_file.name)
+
+    short_fixture = REPO_ROOT / "detectors" / "video-classifier" / "tests" / "fixtures" / "short_sample.mp4"
+    if short_fixture.is_file():
+        shutil.copy2(short_fixture, tmp_path / "detectors" / "video-classifier" / "tests" / "fixtures" / "short_sample.mp4")
+
+    for line in (REPO_ROOT / eval_rel).read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            rec = json.loads(line)
+            rel = rec["path"]
+            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / rel, tmp_path / rel)
+
+    base_rel = "detectors/video-classifier/models/ffpp_legacy_baseline/efficientnet_b0_ffpp_finetuned.pth"
+    cand_rel = "detectors/video-classifier/models/efficientnet_b0_df40_finetuned.pth"
+    base_bytes = b"synthetic-video-ffpp-legacy-v1"
+    cand_bytes = b"synthetic-video-df40-finetuned-v2"
+    (tmp_path / base_rel).write_bytes(base_bytes)
+    (tmp_path / cand_rel).write_bytes(cand_bytes)
+
+    cal_sha = _sha256_bytes((tmp_path / cal_rel).read_bytes())
+    (tmp_path / "security" / "supply_chain" / "weights_sha256.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "artifacts": {
+                    base_rel: {"sha256": _sha256_bytes(base_bytes)},
+                    cand_rel: {"sha256": _sha256_bytes(cand_bytes)},
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    reg_data: Dict[str, Any] = {
+        "schema_version": "1.0",
+        "updated_at": "2026-12-09T00:00:00+00:00",
+        "active": {"video-classifier": "video-classifier@1.0.0-ffpp-legacy"},
+        "entries": {
+            "video-classifier@1.0.0-ffpp-legacy": {
+                "entry_id": "video-classifier@1.0.0-ffpp-legacy",
+                "detector_name": "video-classifier",
+                "modality": "video",
+                "version": "1.0.0-ffpp-legacy",
+                "model_version": "efficientnet-b0-ffpp-legacy",
+                "status": "active",
+                "description": "Legacy FF++ baseline EfficientNet-B0",
+                "checkpoint": {
+                    "path": base_rel,
+                    "format": "pytorch_weights_only",
+                    "sha256": _sha256_bytes(base_bytes),
+                    "size_bytes": len(base_bytes),
+                    "source_type": "tracked_git",
+                    "load_config": {"sample_n": 15, "max_frames_per_clip": 8},
+                },
+                "calibration": {
+                    "path": cal_rel,
+                    "sha256": cal_sha,
+                    "calibrator_type": "temperature",
+                    "preferred_method": "temperature",
+                },
+                "manifest_path": manifest_rel,
+                "budgets": {
+                    "max_avg_latency_ms": 2500.0,
+                    "max_p95_latency_ms": 5000.0,
+                    "max_vram_mb": 4096.0,
+                    "max_ram_mb": 4096.0,
+                    "cpu_max_avg_latency_ms": 10000.0,
+                    "cpu_max_p95_latency_ms": 15000.0,
+                },
+                "regression_policy": {
+                    "eval_manifest": eval_rel,
+                    "min_auroc": 0.85,
+                    "max_auroc_drop": 0.05,
+                    "min_accuracy": 0.50,
+                    "max_accuracy_drop": 0.05,
+                },
+                "measured_metrics": {
+                    "n_samples": 2,
+                    "auroc": 0.95,
+                    "accuracy": 0.88,
+                    "avg_latency_ms": 3500.0,
+                    "p95_latency_ms": 4200.0,
+                    "peak_ram_mb": 1100.0,
+                    "device": "cpu",
+                },
+                "registered_at": "2026-12-09T00:00:00+00:00",
+            },
+            "video-classifier@2.0.0-df40-finetuned": {
+                "entry_id": "video-classifier@2.0.0-df40-finetuned",
+                "detector_name": "video-classifier",
+                "modality": "video",
+                "version": "2.0.0-df40-finetuned",
+                "model_version": "efficientnet-b0-df40-v1.0",
+                "status": "staging",
+                "description": "DF40 fine-tuned EfficientNet-B0",
+                "checkpoint": {
+                    "path": cand_rel,
+                    "format": "pytorch_weights_only",
+                    "sha256": _sha256_bytes(cand_bytes),
+                    "size_bytes": len(cand_bytes),
+                    "source_type": "tracked_git",
+                    "load_config": {"sample_n": 15, "max_frames_per_clip": 8},
+                },
+                "calibration": {
+                    "path": cal_rel,
+                    "sha256": cal_sha,
+                    "calibrator_type": "temperature",
+                    "preferred_method": "temperature",
+                },
+                "manifest_path": manifest_rel,
+                "budgets": {
+                    "max_avg_latency_ms": 2500.0,
+                    "max_p95_latency_ms": 5000.0,
+                    "max_vram_mb": 4096.0,
+                    "max_ram_mb": 4096.0,
+                    "cpu_max_avg_latency_ms": 10000.0,
+                    "cpu_max_p95_latency_ms": 15000.0,
+                },
+                "regression_policy": {
+                    "eval_manifest": eval_rel,
+                    "min_auroc": 0.85,
+                    "max_auroc_drop": 0.05,
+                    "min_accuracy": 0.50,
+                    "max_accuracy_drop": 0.05,
+                },
+                "measured_metrics": {},
+                "registered_at": "2026-12-09T00:00:00+00:00",
+            },
+        },
+        "promotion_history": [],
+    }
+    reg_path = tmp_path / "model_registry" / "registry.json"
+    reg_path.write_text(json.dumps(reg_data, indent=2), encoding="utf-8")
+    return tmp_path, ModelRegistry(registry_path=reg_path, repo_root=tmp_path)
+
+
+def test_gate_fails_closed_when_evaluator_missing(tmp_path: Path):
+    _, registry = _build_isolated_workspace(tmp_path)
+    gate = PromotionGate(registry)
+
+    res, act = gate.promote("image@1.0.0-commfor")
+    assert res.passed is False
+    assert act is None
+    assert any(
+        c.name == "staged_eval_regression" and not c.passed and "MissingEvaluatorError" in c.summary
+        for c in res.checks
+    )
+    last_ev = registry.data["promotion_history"][-1]
+    assert last_ev["action"] == "gate"
+    assert last_ev["gate_passed"] is False
+    assert registry.get_active_entry("image")["entry_id"] == "image@1.0.0-commfor"  # type: ignore[index]
+
+
+def test_video_gate_fails_closed_on_missing_data(tmp_path: Path):
+    root, registry = _build_isolated_video_workspace(tmp_path)
+    gate = PromotionGate(registry, contract_checker=_video_contract_checker_if_needed())
+
+    # 1. Missing manifest file
+    missing_entry = copy.deepcopy(registry.get_entry("video-classifier@2.0.0-df40-finetuned"))
+    missing_entry["entry_id"] = "video-classifier@2.0.1-missing-manifest"
+    missing_entry["version"] = "2.0.1-missing-manifest"
+    missing_entry["regression_policy"]["eval_manifest"] = "eval/manifests/does_not_exist.jsonl"
+    registry.register_entry(missing_entry, verify_files=True)
+    res1, act1 = gate.promote("video-classifier@2.0.1-missing-manifest")
+    assert res1.passed is False and act1 is None
+    assert "MissingEvalDataError" in res1.checks[-1].summary
+
+    # 2. Missing video clip on disk
+    clip_path = root / "web" / "public" / "sample_videos" / "deepfake_feed.mp4"
+    clip_bytes = clip_path.read_bytes()
+    clip_path.unlink()
+    res2, act2 = gate.promote("video-classifier@2.0.0-df40-finetuned")
+    assert res2.passed is False and act2 is None
+    assert "MissingEvalDataError" in res2.checks[-1].summary
+
+    # 3. Tampered video clip SHA-256 mismatch
+    clip_path.write_bytes(b"corrupted-video-bytes")
+    res3, act3 = gate.promote("video-classifier@2.0.0-df40-finetuned")
+    assert res3.passed is False and act3 is None
+    assert "MissingEvalDataError" in res3.checks[-1].summary
+
+    # 4. Single-class manifest (lacks fake clips)
+    clip_path.write_bytes(clip_bytes)
+    manifest_p = root / "eval" / "manifests" / "video_gate_subset.jsonl"
+    first_line = manifest_p.read_text(encoding="utf-8").splitlines()[0]
+    manifest_p.write_text(first_line + "\n", encoding="utf-8")
+    res4, act4 = gate.promote("video-classifier@2.0.0-df40-finetuned")
+    assert res4.passed is False and act4 is None
+    assert "MissingEvalDataError" in res4.checks[-1].summary
+
+    assert registry.data["promotion_history"][-1]["action"] == "gate"
+    assert registry.data["promotion_history"][-1]["gate_passed"] is False
+    assert registry.get_active_entry("video-classifier")["entry_id"] == "video-classifier@1.0.0-ffpp-legacy"  # type: ignore[index]
+
+
+def test_video_gate_fails_closed_on_timeout(tmp_path: Path):
+    _, registry = _build_isolated_video_workspace(tmp_path)
+
+    def _slow_eval(_e, _b):
+        time.sleep(1.2)
+        return {"n_samples": 2, "auroc": 0.99}
+
+    gate = PromotionGate(
+        registry,
+        contract_checker=lambda _e: (True, "OK", {}),
+        evaluator_fn=_slow_eval,
+        eval_timeout_s=0.1,
+    )
+    t0 = time.perf_counter()
+    res, act = gate.promote("video-classifier@2.0.0-df40-finetuned")
+    dt = time.perf_counter() - t0
+
+    assert dt < 0.8
+    assert res.passed is False and act is None
+    assert any(
+        c.name == "staged_eval_regression" and not c.passed and "GateTimeoutError" in c.summary
+        for c in res.checks
+    )
+    assert registry.data["promotion_history"][-1]["action"] == "gate"
+    assert registry.data["promotion_history"][-1]["gate_passed"] is False
+    assert registry.get_active_entry("video-classifier")["entry_id"] == "video-classifier@1.0.0-ffpp-legacy"  # type: ignore[index]
+
+
+def test_video_gate_fails_closed_on_regression(tmp_path: Path):
+    _, registry = _build_isolated_video_workspace(tmp_path)
+    gate = PromotionGate(
+        registry,
+        contract_checker=lambda _e: (True, "OK", {}),
+        evaluator_fn=lambda _e, _b: {
+            "n_samples": 2,
+            "auroc": 0.70,
+            "accuracy": 0.40,
+            "calibrated_ece": 0.25,
+            "avg_latency_ms": 1200.0,
+            "p95_latency_ms": 1800.0,
+            "peak_ram_mb": 900.0,
+            "peak_vram_mb": None,
+            "device": "cpu",
+        },
+    )
+
+    res, act = gate.promote("video-classifier@2.0.0-df40-finetuned")
+    assert res.passed is False and act is None
+    assert any(c.name == "staged_eval_regression" and not c.passed for c in res.checks)
+    assert registry.data["promotion_history"][-1]["action"] == "gate"
+    assert registry.data["promotion_history"][-1]["gate_passed"] is False
+    assert registry.get_active_entry("video-classifier")["entry_id"] == "video-classifier@1.0.0-ffpp-legacy"  # type: ignore[index]
+
+
+def test_video_gate_fails_closed_on_over_budget(tmp_path: Path):
+    root, registry = _build_isolated_video_workspace(tmp_path)
+    manifest_before = (root / "capability_manifests" / "video-classifier.json").read_text(encoding="utf-8")
+
+    # 1. CUDA latency + VRAM breach
+    gate_cuda_breach = PromotionGate(
+        registry,
+        contract_checker=lambda _e: (True, "OK", {}),
+        evaluator_fn=lambda _e, _b: {
+            "n_samples": 2,
+            "auroc": 0.99,
+            "accuracy": 0.95,
+            "calibrated_ece": 0.05,
+            "avg_latency_ms": 3000.0,
+            "p95_latency_ms": 6000.0,
+            "peak_ram_mb": 1200.0,
+            "peak_vram_mb": 5000.0,
+            "device": "cuda",
+        },
+    )
+    r1, a1 = gate_cuda_breach.promote("video-classifier@2.0.0-df40-finetuned")
+    assert r1.passed is False and a1 is None
+    assert any(c.name == "latency_and_memory_budget" and not c.passed for c in r1.checks)
+
+    # 2. CPU RAM breach
+    gate_ram_breach = PromotionGate(
+        registry,
+        contract_checker=lambda _e: (True, "OK", {}),
+        evaluator_fn=lambda _e, _b: {
+            "n_samples": 2,
+            "auroc": 0.99,
+            "accuracy": 0.95,
+            "calibrated_ece": 0.05,
+            "avg_latency_ms": 1200.0,
+            "p95_latency_ms": 1800.0,
+            "peak_ram_mb": 5000.0,
+            "peak_vram_mb": None,
+            "device": "cpu",
+        },
+    )
+    r2, a2 = gate_ram_breach.promote("video-classifier@2.0.0-df40-finetuned")
+    assert r2.passed is False and a2 is None
+    assert any(c.name == "latency_and_memory_budget" and not c.passed for c in r2.checks)
+
+    # 3. Missing required budget metric
+    gate_missing_metric = PromotionGate(
+        registry,
+        contract_checker=lambda _e: (True, "OK", {}),
+        evaluator_fn=lambda _e, _b: {
+            "n_samples": 2,
+            "auroc": 0.99,
+            "accuracy": 0.95,
+            "avg_latency_ms": 1200.0,
+            "p95_latency_ms": 1800.0,
+            "peak_ram_mb": None,
+            "device": "cpu",
+        },
+    )
+    r3, a3 = gate_missing_metric.promote("video-classifier@2.0.0-df40-finetuned")
+    assert r3.passed is False and a3 is None
+    assert any(c.name == "latency_and_memory_budget" and not c.passed for c in r3.checks)
+
+    assert registry.get_active_entry("video-classifier")["entry_id"] == "video-classifier@1.0.0-ffpp-legacy"  # type: ignore[index]
+    assert (root / "capability_manifests" / "video-classifier.json").read_text(encoding="utf-8") == manifest_before
+
+
+def test_video_evaluator_uses_parity_preprocessing(tmp_path: Path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    from model_registry import gate as gate_mod
+
+    _, registry = _build_isolated_video_workspace(tmp_path)
+    vc_mods = gate_mod._get_video_detector_modules(REPO_ROOT / "detectors" / "video-classifier")
+    vc_infer = vc_mods["infer"]
+    vc_preprocess = vc_mods["preprocess"]
+
+    observed: Dict[str, Any] = {"margins": [], "tensor_shapes": []}
+    orig_init = vc_preprocess.VideoPreprocessor.__init__
+    orig_prep = vc_preprocess.VideoPreprocessor.preprocess_video_with_metadata
+
+    def _spy_init(self, target_size=(224, 224), device=None, margin=1.3):
+        observed["margins"].append(margin)
+        return orig_init(self, target_size=target_size, device=device, margin=margin)
+
+    def _spy_prep(self, video_path, sample_n=10):
+        items = orig_prep(self, video_path, sample_n=sample_n)
+        if items:
+            observed["tensor_shapes"].append(tuple(items[0]["tensor"].shape))
+        return items
+
+    class _StubModel(torch.nn.Module):
+        def __init__(self, fake_val: float):
+            super().__init__()
+            self._fake_val = fake_val
+            self._p = torch.nn.Parameter(torch.zeros(1), requires_grad=False)
+
+        def forward(self, x):
+            return x
+
+    def _stub_load_model(checkpoint_path=None, device="cpu", **_kw):
+        is_cand = "df40" in str(checkpoint_path or "")
+        return _StubModel(0.85 if is_cand else 0.80)
+
+    call_idx = {"n": 0}
+
+    def _stub_predict_frame(model, frame_tensor, device=None):
+        # Assign lower prob on first clip (real label=0) and higher prob on second clip (fake label=1)
+        call_idx["n"] += 1
+        return 0.15 if call_idx["n"] <= 8 else 0.88
+
+    monkeypatch.setattr(vc_preprocess.VideoPreprocessor, "__init__", _spy_init)
+    monkeypatch.setattr(vc_preprocess.VideoPreprocessor, "preprocess_video_with_metadata", _spy_prep)
+    monkeypatch.setattr(vc_infer, "load_model", _stub_load_model)
+    monkeypatch.setattr(vc_infer, "predict_frame", _stub_predict_frame)
+
+    # Evaluate only candidate against a temporary single-entry registry to isolate call_idx sequencing
+    registry.data["active"].pop("video-classifier", None)
+    gate = PromotionGate(registry, contract_checker=lambda _e: (True, "OK", {}))
+    res = gate.evaluate("video-classifier@2.0.0-df40-finetuned", max_samples=2)
+
+    assert res.passed is True, [c.to_dict() for c in res.checks]
+    assert observed["margins"] and all(m == 1.3 for m in observed["margins"])
+    assert observed["tensor_shapes"] and all(s == (3, 224, 224) for s in observed["tensor_shapes"])
+    assert res.measured_metrics["preprocessing"] == "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)"
+
+
+def test_video_allowed_promotion_updates_manifest_and_preserves_rollback(tmp_path: Path):
+    root, registry = _build_isolated_video_workspace(tmp_path)
+    manifest_path = root / "capability_manifests" / "video-classifier.json"
+    orig_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    gate = PromotionGate(
+        registry,
+        contract_checker=_video_contract_checker_if_needed(),
+        evaluator_fn=lambda _e, _b: {
+            "n_samples": 2,
+            "auroc": 1.0,
+            "calibrated_auroc": 1.0,
+            "accuracy": 0.90,
+            "f1": 0.90,
+            "tpr_at_1pct_fpr": 1.0,
+            "calibrated_ece": 0.04,
+            "avg_latency_ms": 2100.0,
+            "p95_latency_ms": 3400.0,
+            "peak_ram_mb": 460.0,
+            "peak_vram_mb": None,
+            "device": "cpu",
+            "eval_manifest": "eval/manifests/video_gate_subset.jsonl",
+            "preprocessing": "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)",
+        },
+    )
+    res, act = gate.promote(
+        "video-classifier@2.0.0-df40-finetuned",
+        reason="Promote DF40 checkpoint after passing all 5 gates",
+    )
+    assert res.passed is True
+    assert act is not None and act["to_entry_id"] == "video-classifier@2.0.0-df40-finetuned"
+    assert registry.get_active_entry("video-classifier")["entry_id"] == "video-classifier@2.0.0-df40-finetuned"  # type: ignore[index]
+    assert registry.get_entry("video-classifier@1.0.0-ffpp-legacy")["status"] == "archived"
+
+    promoted_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    jsonschema.validate(instance=promoted_manifest, schema=DETECTOR_MANIFEST_SCHEMA)
+    assert promoted_manifest["version"] == "efficientnet-b0-df40-v1.0"
+    assert promoted_manifest["registry_entry_id"] == "video-classifier@2.0.0-df40-finetuned"
+    assert promoted_manifest["performance"]["avg_latency_ms"] == 2100.0
+    assert promoted_manifest["model_metadata"]["preprocessing"] == "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)"
+
+    rb = registry.rollback("video-classifier", reason="Verify clean video rollback")
+    assert rb["rolled_back_from"] == "video-classifier@2.0.0-df40-finetuned"
+    assert rb["restored_to"] == "video-classifier@1.0.0-ffpp-legacy"
+    restored_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    jsonschema.validate(instance=restored_manifest, schema=DETECTOR_MANIFEST_SCHEMA)
+    assert restored_manifest["version"] == orig_manifest["version"]
+    assert restored_manifest.get("registry_entry_id") == orig_manifest.get("registry_entry_id")
+    validate_registry_data(registry.data)
