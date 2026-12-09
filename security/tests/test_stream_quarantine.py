@@ -534,3 +534,111 @@ def test_ingestion_server_integration_quarantines_all_four_attack_vectors(
         assert pub.frame_bytes != post_live_bytes
         if vector in ("hash_chain_break", "prnu_splice", "deepfake_breach"):
             assert pub.frame_bytes != atk_bytes
+
+
+def test_prod_deepfake_breach_keeps_stream_open_records_metrics_and_quarantines_view(tmp_path: Path, monkeypatch):
+    """Regression test for CI failure (assert 16 >= 18): in stock prod mode (QUARANTINE_KEEP_SOCKET=False),
+    a post-warmup SYNTHETIC verdict on frame 16+ must quarantine the attacker-facing view WITHOUT severing
+    the camera socket or skipping live_metrics recording."""
+    quarantine_registry.reset()
+    tele.telemetry_hub.history.clear()
+    vault = UnifiedEvidenceVault(vault_dir=tmp_path / "vault_prod_df")
+    mock_dest = MockAlertDestination()
+    router = AlertRouter(destinations=[mock_dest])
+    metrics_path = tmp_path / "live_metrics.jsonl"
+
+    from security.gateway.ingestion.live_inference import LiveMetricsSink
+
+    sink = LiveMetricsSink(metrics_path)
+    monkeypatch.setattr(srv, "evidence_vault", vault)
+    monkeypatch.setattr(srv, "alert_router", router)
+    monkeypatch.setattr(srv, "live_metrics", sink)
+    monkeypatch.setattr(srv, "AEGIS_SECURITY_PROFILE", "prod")
+    monkeypatch.setattr(srv, "SESSION_BINDING", "off")
+    monkeypatch.setattr(srv, "QUARANTINE_KEEP_SOCKET", False)
+    monkeypatch.setattr(srv, "PRNU_CHECK_INTERVAL", 100000)
+
+    call_idx = {"n": 0}
+
+    class _WarmupThenSyntheticStage:
+        def process(self, frame_bytes, width=None, height=None):
+            call_idx["n"] += 1
+            warming = call_idx["n"] < 16
+            score = 0.12 if warming else 0.95
+            return types.SimpleNamespace(
+                ai_score=score,
+                warming_up=warming,
+                error=None,
+                window_ran=not warming,
+                model_ms=1.0,
+                total_ms=1.0,
+                face_ms=0.5,
+                face_detected=True,
+                spatial_score=score,
+                rppg_score=score,
+                rppg_status="active",
+                to_dict=lambda: {"ai_score": score, "window_ran": not warming},
+            )
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(srv, "LIVE_INFERENCE_ENABLED", True)
+    monkeypatch.setattr(srv, "LiveInferenceStage", _WarmupThenSyntheticStage)
+    monkeypatch.setenv("AEGIS_QUARANTINE_LOOP_FRAMES", "15")
+
+    cam_id = "cam-prod-18f"
+    genesis = hashlib.sha256(b"AEGIS_GENESIS").hexdigest()
+    cur_h = genesis
+    t0 = 1_700_000_000_000
+    pre_trigger_frames = []
+    post_trigger_frames = []
+    lines: List[bytes] = []
+
+    for i in range(1, 19):
+        fb = f"PROD_FRAME_{i:02d}".encode("utf-8")
+        if i < 16:
+            pre_trigger_frames.append(fb)
+        else:
+            post_trigger_frames.append(fb)
+        cur_h = hashlib.sha256(cur_h.encode("utf-8") + fb).hexdigest()
+        lines.append(
+            (
+                json.dumps(
+                    {
+                        "sequence_number": i,
+                        "timestamp_ms": t0 + i * 33,
+                        "frame_data": fb.hex(),
+                        "hash": cur_h,
+                        "width": 64,
+                        "height": 48,
+                    }
+                )
+                + "\n"
+            ).encode("utf-8")
+        )
+
+    asyncio.run(srv.handle_camera_stream(_FakeReader(lines), _FakeWriter(cam_id, port=55200)))
+
+    # 1. All 18 frames must be processed and broadcast (socket NOT severed at frame 16)
+    cam_events = [e for e in tele.telemetry_hub.history if e.get("camera_id") == cam_id]
+    assert len(cam_events) == 18
+    post_warmup = [e for e in cam_events if e.get("seq", 0) >= 16]
+    assert len(post_warmup) == 3
+    assert all(e.get("content_verified") is True and e.get("ai_source") == "edge_inference" for e in post_warmup)
+    assert any((e.get("inference") or {}).get("window_ran") for e in post_warmup)
+
+    # 2. live_metrics must record post-warmup window_ran=True, content_verified=True
+    rows = [json.loads(l) for l in metrics_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert any(r.get("content_verified") is True and r.get("window_ran") is True for r in rows)
+
+    # 3. Attacker-facing live view is quarantined to pre-trigger frames 1..15 and NEVER leaks frames 16..18
+    ctrl = quarantine_registry.get(cam_id)
+    assert ctrl is not None
+    assert ctrl.state == QuarantineState.QUARANTINED
+    assert ctrl.trigger_type == AttackTrigger.DEEPFAKE_BREACH
+    for _ in range(30):
+        pub = ctrl.next_public_frame()
+        assert pub is not None
+        assert pub.frame_bytes in pre_trigger_frames
+        assert pub.frame_bytes not in post_trigger_frames

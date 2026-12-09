@@ -881,6 +881,7 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         ai_source = "inference_error"
                         detail_msg = f"Frame {seq} content verification failed: {inf_err}"
 
+                df_incident_id: Optional[str] = None
                 if verdict == "SYNTHETIC":
                     df_res = await asyncio.to_thread(
                         q_ctrl.trigger_quarantine,
@@ -901,35 +902,8 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         client_ip=client_ip if "client_ip" in locals() else "127.0.0.1",
                         forensic_hash=expected_hash,
                     )
-                    df_action = "STREAM_QUARANTINED" if QUARANTINE_KEEP_SOCKET else "SOCKET_SEVERED"
-                    await telemetry_hub.broadcast({
-                        "timestamp": time.time(),
-                        "camera_id": camera_id,
-                        "seq": seq,
-                        "hash": expected_hash,
-                        "prnu_pce": round(pce, 2) if pce > 0 else 0.0,
-                        "status": "COMPROMISED",
-                        "threat_type": "DEEPFAKE_BREACH",
-                        "verdict": verdict,
-                        "content_verified": content_verified,
-                        "combined_score": combined_score,
-                        "integrity_score": integrity_score,
-                        "integrity_ok": True,
-                        "profile": AEGIS_SECURITY_PROFILE,
-                        "action": df_action,
-                        "quarantine_state": q_ctrl.state.value,
-                        "quarantined": q_ctrl.is_quarantined,
-                        "incident_id": df_res.get("incident_id"),
-                        "detail": detail_msg,
-                        "ai_score": ai_score,
-                        "ai_source": ai_source,
-                        "inference": inference.to_dict() if inference is not None else None,
-                    })
-                    if AEGIS_SECURITY_PROFILE == "prod" and not QUARANTINE_KEEP_SOCKET:
-                        break
-                    continue
-
-                if verdict in ("AUTHENTIC", "INTEGRITY_ONLY", "UNCERTAIN"):
+                    df_incident_id = df_res.get("incident_id")
+                elif verdict in ("AUTHENTIC", "INTEGRITY_ONLY", "UNCERTAIN"):
                     q_ctrl.record_authentic_frame(
                         seq,
                         ts,
@@ -939,7 +913,9 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     )
 
                 proc_ms = (time.perf_counter() - t_frame_start) * 1000.0
-                if pce > 0:
+                if verdict == "SYNTHETIC":
+                    print(f"[!] DEEPFAKE BREACH on {camera_id} at seq {seq} (ai_score={ai_score}, {proc_ms:.1f}ms) -> STREAM_QUARANTINED.")
+                elif pce > 0:
                     print(f"[OK] Frame {seq} verified (Cryptographic Hash + Sensor PCE={pce:.2f}, {proc_ms:.1f}ms) from {camera_id}.")
                 else:
                     print(f"[OK] Frame {seq} mathematically verified ({proc_ms:.1f}ms) from {camera_id}.")
@@ -969,20 +945,20 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                             "rppg_status": inference.rppg_status,
                         })
                     live_metrics.record(stream_id, row)
-                await telemetry_hub.broadcast({
+                event_payload = {
                     "timestamp": time.time(),
                     "camera_id": camera_id,
                     "seq": seq,
                     "hash": expected_hash,
                     "prnu_pce": round(pce, 2) if pce > 0 else 0.0,
-                    "status": "VALID",
+                    "status": "COMPROMISED" if verdict == "SYNTHETIC" else "VALID",
                     "verdict": verdict,
                     "content_verified": content_verified,
                     "combined_score": combined_score,
                     "integrity_score": integrity_score,
                     "integrity_ok": verdict != "INTEGRITY_UNKNOWN",
                     "profile": AEGIS_SECURITY_PROFILE,
-                    "action": "FORWARDED",
+                    "action": "STREAM_QUARANTINED" if verdict == "SYNTHETIC" else "FORWARDED",
                     "quarantine_state": q_ctrl.state.value,
                     "quarantined": q_ctrl.is_quarantined,
                     "detail": detail_msg,
@@ -990,7 +966,11 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     "ai_score": ai_score,
                     "ai_source": ai_source,
                     "inference": inference.to_dict() if inference is not None else None,
-                })
+                }
+                if verdict == "SYNTHETIC":
+                    event_payload["threat_type"] = "DEEPFAKE_BREACH"
+                    event_payload["incident_id"] = df_incident_id
+                await telemetry_hub.broadcast(event_payload)
             
     except Exception as e:
         print(f"[-] Connection error with {camera_id}: {e}")
