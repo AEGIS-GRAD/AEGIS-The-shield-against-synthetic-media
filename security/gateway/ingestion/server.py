@@ -20,6 +20,10 @@ for _p in (_repo_root, _security_dir):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from stream_integrity.stream_validator import StreamValidator
+try:
+    from security.stream_integrity.verified_ring_buffer import FrameVerificationResult
+except ImportError:
+    from stream_integrity.verified_ring_buffer import FrameVerificationResult
 from fusion.feed_fusion import FeedFusionEngine
 from forensics.prnu import (
     LivePRNUValidator,
@@ -903,8 +907,28 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         forensic_hash=expected_hash,
                     )
                     df_incident_id = df_res.get("incident_id")
-                elif verdict in ("AUTHENTIC", "INTEGRITY_ONLY", "UNCERTAIN"):
+                elif verdict == "AUTHENTIC" and content_verified:
                     q_ctrl.record_authentic_frame(
+                        seq,
+                        ts,
+                        frame_bytes,
+                        width=width,
+                        height=height,
+                        chain_hash=expected_hash,
+                        verification=FrameVerificationResult(
+                            hash_chain_ok=True,
+                            timestamp_ok=True,
+                            prnu_ok=True,
+                            content_verified=content_verified,
+                            verdict=verdict,
+                            content_score=ai_score,
+                            prnu_pce=pce if pce > 0 else None,
+                            combined_score=combined_score,
+                            model_version=getattr(inference, "model_version", None),
+                        ),
+                    )
+                elif verdict == "UNCERTAIN":
+                    q_ctrl.record_warmup_frame(
                         seq,
                         ts,
                         frame_bytes,

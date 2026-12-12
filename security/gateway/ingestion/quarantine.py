@@ -39,6 +39,23 @@ import threading
 import time
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
+try:
+    from security.stream_integrity.verified_ring_buffer import (
+        DEFAULT_RING_BUFFER_MAX_BYTES,
+        FrameVerificationResult,
+        RingBufferTamperError,
+        VerifiedFrameRingBuffer,
+        VerifiedFrameSlot,
+    )
+except ImportError:
+    from stream_integrity.verified_ring_buffer import (
+        DEFAULT_RING_BUFFER_MAX_BYTES,
+        FrameVerificationResult,
+        RingBufferTamperError,
+        VerifiedFrameRingBuffer,
+        VerifiedFrameSlot,
+    )
+
 logger = logging.getLogger("aegis.ingestion.quarantine")
 
 DEFAULT_LOOP_FRAMES = int(os.environ.get("AEGIS_QUARANTINE_LOOP_FRAMES", "30"))
@@ -135,26 +152,76 @@ class StateTransition:
 
 
 class AuthenticFrameRingBuffer:
-    """Bounded circular buffer retaining the last N verified authentic frames."""
+    """
+    Bounded circular buffer retaining the last N verified authentic frames,
+    backed by the cryptographically linked ``VerifiedFrameRingBuffer``.
+    """
 
-    def __init__(self, max_frames: int = DEFAULT_LOOP_FRAMES):
+    def __init__(
+        self,
+        max_frames: int = DEFAULT_LOOP_FRAMES,
+        *,
+        camera_id: str = "camera-000",
+        max_memory_bytes: int = DEFAULT_RING_BUFFER_MAX_BYTES,
+    ):
         if max_frames < 1:
             raise ValueError("max_frames must be >= 1")
         self.max_frames = int(max_frames)
-        self._frames: Deque[BufferedFrame] = deque(maxlen=self.max_frames)
+        self.verified = VerifiedFrameRingBuffer(
+            camera_id=camera_id,
+            capacity_n=self.max_frames,
+            max_memory_bytes=max_memory_bytes,
+        )
 
-    def push(self, frame: BufferedFrame) -> None:
-        self._frames.append(frame)
+    @staticmethod
+    def _to_buffered_frame(slot: VerifiedFrameSlot) -> BufferedFrame:
+        return BufferedFrame(
+            sequence_number=slot.sequence_number,
+            timestamp_ms=slot.timestamp_ms,
+            frame_bytes=slot.frame_bytes,
+            frame_sha256=slot.frame_sha256,
+            width=slot.width,
+            height=slot.height,
+            captured_at=slot.captured_at,
+        )
+
+    def push(
+        self,
+        frame: BufferedFrame,
+        *,
+        chain_hash: Optional[str] = None,
+        verification: Optional[FrameVerificationResult] = None,
+    ) -> bool:
+        vr = verification or FrameVerificationResult(
+            hash_chain_ok=True,
+            timestamp_ok=True,
+            prnu_ok=True,
+            content_verified=True,
+            verdict="AUTHENTIC",
+            content_score=0.0,
+        )
+        res = self.verified.try_push(
+            sequence_number=frame.sequence_number,
+            timestamp_ms=frame.timestamp_ms,
+            frame_bytes=frame.frame_bytes,
+            chain_hash=chain_hash or frame.frame_sha256,
+            verification=vr,
+            width=frame.width,
+            height=frame.height,
+        )
+        return res.accepted
 
     def snapshot(self) -> Tuple[BufferedFrame, ...]:
-        """Returns an immutable snapshot tuple unaffected by future pushes."""
-        return tuple(self._frames)
+        """Returns a tamper-checked immutable snapshot tuple unaffected by future pushes."""
+        snap = self.verified.snapshot(verify=True)
+        return tuple(self._to_buffered_frame(s) for s in snap.slots)
 
     def latest(self) -> Optional[BufferedFrame]:
-        return self._frames[-1] if self._frames else None
+        slot = self.verified.latest()
+        return self._to_buffered_frame(slot) if slot is not None else None
 
     def __len__(self) -> int:
-        return len(self._frames)
+        return len(self.verified)
 
 
 class StreamQuarantineController:
@@ -169,6 +236,7 @@ class StreamQuarantineController:
         n_frames: int = DEFAULT_LOOP_FRAMES,
         release_clean_frames: int = DEFAULT_RELEASE_CLEAN_FRAMES,
         allow_auto_release: bool = DEFAULT_AUTO_RELEASE,
+        max_memory_bytes: int = DEFAULT_RING_BUFFER_MAX_BYTES,
         evidence_vault: Optional[Any] = None,
         alert_router: Optional[Any] = None,
     ):
@@ -186,7 +254,15 @@ class StreamQuarantineController:
 
         self._lock = threading.RLock()
         self.state: QuarantineState = QuarantineState.NORMAL
-        self.ring_buffer = AuthenticFrameRingBuffer(max_frames=self.n_frames)
+        self.ring_buffer = AuthenticFrameRingBuffer(
+            max_frames=self.n_frames,
+            camera_id=camera_id,
+            max_memory_bytes=max_memory_bytes,
+        )
+        self.verified_ring_buffer = self.ring_buffer.verified
+        # Separate bounded fallback strictly for rPPG warmup (UNCERTAIN) display frames
+        # before any full AUTHENTIC frame exists; never enters verified_ring_buffer.
+        self._warmup_fallback: Deque[BufferedFrame] = deque(maxlen=self.n_frames)
 
         self._loop_snapshot: Tuple[BufferedFrame, ...] = ()
         self._loop_cursor: int = 0
@@ -229,6 +305,43 @@ class StreamQuarantineController:
             display_timestamp_ms=int(time.time() * 1000),
         )
 
+    def record_warmup_frame(
+        self,
+        sequence_number: int,
+        timestamp_ms: int,
+        frame_bytes: bytes,
+        *,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+    ) -> AttackerFacingFrame:
+        """
+        Records an integrity-verified AI-warmup display frame (UNCERTAIN) when no
+        post-warmup AUTHENTIC frame exists yet. Does NOT enter ``verified_ring_buffer``.
+        """
+        with self._lock:
+            if self.state == QuarantineState.QUARANTINED:
+                return self._next_loop_frame_locked()
+
+            raw = bytes(frame_bytes)
+            buf_frame = BufferedFrame(
+                sequence_number=int(sequence_number),
+                timestamp_ms=int(timestamp_ms),
+                frame_bytes=raw,
+                frame_sha256=hashlib.sha256(raw).hexdigest(),
+                width=width,
+                height=height,
+            )
+            self._warmup_fallback.append(buf_frame)
+            self._display_seq += 1
+            return AttackerFacingFrame(
+                camera_id=self.camera_id,
+                frame_bytes=buf_frame.frame_bytes,
+                width=buf_frame.width,
+                height=buf_frame.height,
+                display_seq=self._display_seq,
+                display_timestamp_ms=buf_frame.timestamp_ms,
+            )
+
     def record_authentic_frame(
         self,
         sequence_number: int,
@@ -237,6 +350,8 @@ class StreamQuarantineController:
         *,
         width: Optional[int] = None,
         height: Optional[int] = None,
+        chain_hash: Optional[str] = None,
+        verification: Optional[FrameVerificationResult] = None,
     ) -> AttackerFacingFrame:
         """
         Records a frame that passed ALL integrity and AI checks.
@@ -247,7 +362,8 @@ class StreamQuarantineController:
         """
         with self._lock:
             if self.state == QuarantineState.QUARANTINED:
-                self.consecutive_clean_frames += 1
+                if verification is None or verification.all_checks_passed()[0]:
+                    self.consecutive_clean_frames += 1
                 loop_frame = self._next_loop_frame_locked()
                 if self.allow_auto_release and self.consecutive_clean_frames >= self.release_clean_frames:
                     prev_state = self.state.value
@@ -268,15 +384,21 @@ class StreamQuarantineController:
                     )
                 return loop_frame
 
+            raw = bytes(frame_bytes)
+            frame_sha = hashlib.sha256(raw).hexdigest()
             buf_frame = BufferedFrame(
                 sequence_number=int(sequence_number),
                 timestamp_ms=int(timestamp_ms),
-                frame_bytes=bytes(frame_bytes),
-                frame_sha256=hashlib.sha256(frame_bytes).hexdigest(),
+                frame_bytes=raw,
+                frame_sha256=frame_sha,
                 width=width,
                 height=height,
             )
-            self.ring_buffer.push(buf_frame)
+            self.ring_buffer.push(
+                buf_frame,
+                chain_hash=chain_hash or frame_sha,
+                verification=verification,
+            )
             self._display_seq += 1
             return AttackerFacingFrame(
                 camera_id=self.camera_id,
@@ -316,9 +438,21 @@ class StreamQuarantineController:
             already_quarantined = self.state == QuarantineState.QUARANTINED
             prev_state = self.state.value
             if not already_quarantined:
-                snap = self.ring_buffer.snapshot()
+                snap: Tuple[BufferedFrame, ...] = ()
+                tampered = False
+                try:
+                    snap = self.ring_buffer.snapshot()
+                except RingBufferTamperError as exc:
+                    tampered = True
+                    logger.critical(
+                        "Verified ring buffer tamper detected during quarantine for %s: %s",
+                        self.camera_id,
+                        exc,
+                    )
                 if snap:
                     self._loop_snapshot = snap
+                elif not tampered and self._warmup_fallback:
+                    self._loop_snapshot = tuple(self._warmup_fallback)
                 else:
                     standby = BufferedFrame(
                         sequence_number=0,
@@ -445,6 +579,8 @@ class StreamQuarantineController:
             if self.state == QuarantineState.QUARANTINED:
                 return self._next_loop_frame_locked()
             latest = self.ring_buffer.latest()
+            if latest is None and self._warmup_fallback:
+                latest = self._warmup_fallback[-1]
             if latest is None:
                 return None
             self._display_seq += 1
@@ -495,6 +631,7 @@ class StreamQuarantineController:
                 "loop_buffer_size": len(self._loop_snapshot),
                 "loop_frame_hashes": [f.frame_sha256 for f in self._loop_snapshot],
                 "ring_buffer_size": len(self.ring_buffer),
+                "ring_buffer": self.verified_ring_buffer.get_stats(),
                 "consecutive_clean_frames": self.consecutive_clean_frames,
                 "release_clean_frames": self.release_clean_frames,
                 "allow_auto_release": self.allow_auto_release,
