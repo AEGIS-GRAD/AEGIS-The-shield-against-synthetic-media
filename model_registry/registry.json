@@ -1,9 +1,10 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-11-24T22:53:29.939144+00:00",
+  "updated_at": "2026-12-09T15:20:09.630907+00:00",
   "active": {
     "image": "image@1.0.0-commfor",
-    "detector_text": "detector_text@1.0.0-asis"
+    "detector_text": "detector_text@1.0.0-asis",
+    "video-classifier": "video-classifier@2.0.0-df40-finetuned"
   },
   "entries": {
     "image@1.0.0-commfor": {
@@ -184,6 +185,186 @@
         "eval_manifest": "eval/data/text/text_eval_manifest.jsonl"
       },
       "registered_at": "2026-11-24T17:10:00+00:00"
+    },
+    "video-classifier@1.0.0-ffpp-legacy": {
+      "entry_id": "video-classifier@1.0.0-ffpp-legacy",
+      "detector_name": "video-classifier",
+      "modality": "video",
+      "version": "1.0.0-ffpp-legacy",
+      "model_version": "efficientnet-b0-ffpp-v1.0",
+      "status": "archived",
+      "description": "Legacy FaceForensics++ fine-tuned EfficientNet-B0 video deepfake baseline.",
+      "checkpoint": {
+        "path": "detectors/video-classifier/models/ffpp_legacy_baseline/efficientnet_b0_ffpp_finetuned.pth",
+        "format": "pytorch_weights_only",
+        "sha256": "5622d78b079927a84a86f8d8545ac76e11130e6d3cbaf7c517ac90e2740f271a",
+        "size_bytes": 16347222,
+        "source_type": "tracked_git",
+        "load_config": {
+          "model_name": "efficientnet_b0",
+          "target_size": [
+            224,
+            224
+          ],
+          "margin": 1.3
+        }
+      },
+      "calibration": {
+        "path": "eval/calibration/checkpoints/video_temperature_calibrator.json",
+        "sha256": "3205b44caa6d055299a9fff604f7740e2b2564776a5d518d59de828c1478198f",
+        "calibrator_type": "temperature",
+        "preferred_method": "temperature"
+      },
+      "manifest_path": "capability_manifests/video-classifier.json",
+      "budgets": {
+        "max_avg_latency_ms": 500.0,
+        "max_p95_latency_ms": 800.0,
+        "max_vram_mb": 2048.0,
+        "max_ram_mb": 4096.0,
+        "cpu_max_avg_latency_ms": 15000.0,
+        "cpu_max_p95_latency_ms": 25000.0
+      },
+      "regression_policy": {
+        "eval_manifest": "eval/manifests/video_gate_subset.jsonl",
+        "min_auroc": 0.85,
+        "max_auroc_drop": 0.05,
+        "min_accuracy": 0.5,
+        "max_accuracy_drop": 0.05
+      },
+      "measured_metrics": {
+        "n_samples": 2,
+        "auroc": 1.0,
+        "calibrated_auroc": 1.0,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tpr_at_1pct_fpr": 1.0,
+        "uncalibrated_ece": 0.3082,
+        "calibrated_ece": 0.1402,
+        "device": "cpu",
+        "avg_latency_ms": 5024.17,
+        "p95_latency_ms": 5772.74,
+        "peak_ram_mb": 464.77,
+        "peak_vram_mb": null,
+        "eval_manifest": "eval/manifests/video_gate_subset.jsonl",
+        "preprocessing": "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)"
+      },
+      "registered_at": "2026-12-09T15:18:39.400098+00:00"
+    },
+    "video-classifier@1.5.0-overbudget-candidate": {
+      "entry_id": "video-classifier@1.5.0-overbudget-candidate",
+      "detector_name": "video-classifier",
+      "modality": "video",
+      "version": "1.5.0-overbudget-candidate",
+      "model_version": "efficientnet-b0-overbudget-v1.5",
+      "status": "staging",
+      "description": "Demonstration video candidate configured with an impossible latency/RAM budget to verify fail-closed Gate 4 blocking.",
+      "checkpoint": {
+        "path": "detectors/video-classifier/models/ffpp_legacy_baseline/efficientnet_b0_ffpp_finetuned.pth",
+        "format": "pytorch_weights_only",
+        "sha256": "5622d78b079927a84a86f8d8545ac76e11130e6d3cbaf7c517ac90e2740f271a",
+        "size_bytes": 16347222,
+        "source_type": "tracked_git",
+        "load_config": {
+          "model_name": "efficientnet_b0",
+          "target_size": [
+            224,
+            224
+          ],
+          "margin": 1.3
+        }
+      },
+      "calibration": {
+        "path": "eval/calibration/checkpoints/video_temperature_calibrator.json",
+        "sha256": "3205b44caa6d055299a9fff604f7740e2b2564776a5d518d59de828c1478198f",
+        "calibrator_type": "temperature",
+        "preferred_method": "temperature"
+      },
+      "manifest_path": "capability_manifests/video-classifier.json",
+      "budgets": {
+        "max_avg_latency_ms": 5.0,
+        "max_p95_latency_ms": 10.0,
+        "max_vram_mb": 64.0,
+        "max_ram_mb": 64.0,
+        "cpu_max_avg_latency_ms": 50.0,
+        "cpu_max_p95_latency_ms": 100.0
+      },
+      "regression_policy": {
+        "eval_manifest": "eval/manifests/video_gate_subset.jsonl",
+        "min_auroc": 0.85,
+        "max_auroc_drop": 0.05,
+        "min_accuracy": 0.5,
+        "max_accuracy_drop": 0.05
+      },
+      "measured_metrics": {},
+      "registered_at": "2026-12-09T15:18:39.400098+00:00"
+    },
+    "video-classifier@2.0.0-df40-finetuned": {
+      "entry_id": "video-classifier@2.0.0-df40-finetuned",
+      "detector_name": "video-classifier",
+      "modality": "video",
+      "version": "2.0.0-df40-finetuned",
+      "model_version": "efficientnet-b0-df40-v1.0",
+      "status": "active",
+      "description": "DF40 fine-tuned EfficientNet-B0 video deepfake classifier using Task 3 parity preprocessing (1.3x margin, INTER_AREA 256->224).",
+      "checkpoint": {
+        "path": "detectors/video-classifier/models/efficientnet_b0_df40_finetuned.pth",
+        "format": "pytorch_weights_only",
+        "sha256": "cc6b8550d1fc86f6962bfe4593f1ab2df39650f93f1683035d44609e9adc537e",
+        "size_bytes": 16347286,
+        "source_type": "tracked_git",
+        "load_config": {
+          "model_name": "efficientnet_b0",
+          "target_size": [
+            224,
+            224
+          ],
+          "margin": 1.3
+        }
+      },
+      "calibration": {
+        "path": "eval/calibration/checkpoints/video_temperature_calibrator.json",
+        "sha256": "3205b44caa6d055299a9fff604f7740e2b2564776a5d518d59de828c1478198f",
+        "calibrator_type": "temperature",
+        "preferred_method": "temperature"
+      },
+      "manifest_path": "capability_manifests/video-classifier.json",
+      "budgets": {
+        "max_avg_latency_ms": 500.0,
+        "max_p95_latency_ms": 800.0,
+        "max_vram_mb": 2048.0,
+        "max_ram_mb": 4096.0,
+        "cpu_max_avg_latency_ms": 15000.0,
+        "cpu_max_p95_latency_ms": 25000.0
+      },
+      "regression_policy": {
+        "eval_manifest": "eval/manifests/video_gate_subset.jsonl",
+        "min_auroc": 0.85,
+        "max_auroc_drop": 0.05,
+        "min_accuracy": 0.5,
+        "max_accuracy_drop": 0.5
+      },
+      "measured_metrics": {
+        "n_samples": 2,
+        "auroc": 1.0,
+        "calibrated_auroc": 1.0,
+        "accuracy": 0.5,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "tpr_at_1pct_fpr": 1.0,
+        "uncalibrated_ece": 0.4389,
+        "calibrated_ece": 0.4813,
+        "device": "cpu",
+        "avg_latency_ms": 5416.74,
+        "p95_latency_ms": 6086.82,
+        "peak_ram_mb": 1183.15,
+        "peak_vram_mb": null,
+        "eval_manifest": "eval/manifests/video_gate_subset.jsonl",
+        "preprocessing": "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)"
+      },
+      "registered_at": "2026-12-09T15:18:39.400098+00:00"
     }
   },
   "promotion_history": [
@@ -274,6 +455,136 @@
       "gate_passed": null,
       "reason": "Task #5 demonstration: rollback fine-tuned Desklib to as-is baseline",
       "gate_summary": null
+    },
+    {
+      "timestamp": "2026-12-09T15:18:39.496542+00:00",
+      "action": "register",
+      "detector_name": "video-classifier",
+      "from_entry_id": null,
+      "to_entry_id": "video-classifier@1.0.0-ffpp-legacy",
+      "gate_passed": null,
+      "reason": "Registered new candidate checkpoint",
+      "gate_summary": null
+    },
+    {
+      "timestamp": "2026-12-09T15:18:39.677045+00:00",
+      "action": "register",
+      "detector_name": "video-classifier",
+      "from_entry_id": null,
+      "to_entry_id": "video-classifier@1.5.0-overbudget-candidate",
+      "gate_passed": null,
+      "reason": "Registered new candidate checkpoint",
+      "gate_summary": null
+    },
+    {
+      "timestamp": "2026-12-09T15:18:39.821545+00:00",
+      "action": "register",
+      "detector_name": "video-classifier",
+      "from_entry_id": null,
+      "to_entry_id": "video-classifier@2.0.0-df40-finetuned",
+      "gate_passed": null,
+      "reason": "Registered new candidate checkpoint",
+      "gate_summary": null
+    },
+    {
+      "timestamp": "2026-12-09T15:19:21.207570+00:00",
+      "action": "promote",
+      "detector_name": "video-classifier",
+      "from_entry_id": null,
+      "to_entry_id": "video-classifier@1.0.0-ffpp-legacy",
+      "gate_passed": true,
+      "reason": "Seed initial legacy FF++ video baseline through promotion gate",
+      "gate_summary": {
+        "passed_checks": 5,
+        "total_checks": 5,
+        "failed_checks": [],
+        "auroc": 1.0,
+        "accuracy": 1.0,
+        "avg_latency_ms": 5024.17,
+        "p95_latency_ms": 5772.74,
+        "device": "cpu"
+      },
+      "manifest_snapshot": {
+        "version": "efficientnet-b0-df40-v1",
+        "description": "Frame-level classifier detecting face-swap, reenactment, and diffusion deepfakes using EfficientNet-B0 trained on DF40.",
+        "performance": {
+          "avg_latency_ms": null,
+          "p95_latency_ms": null,
+          "avg_ram_usage_mb": null,
+          "avg_vram_usage_mb": null,
+          "measured_on": "PENDING \u2014 awaiting Task #1 benchmark report"
+        },
+        "calibration": {
+          "modality": "video",
+          "preferred_method": "temperature",
+          "checkpoint": "eval/calibration/checkpoints/video_temperature_calibrator.json"
+        },
+        "model_metadata": "__ABSENT__",
+        "registry_entry_id": "__ABSENT__"
+      }
+    },
+    {
+      "timestamp": "2026-12-09T15:19:46.166988+00:00",
+      "action": "gate",
+      "detector_name": "video-classifier",
+      "from_entry_id": "video-classifier@1.0.0-ffpp-legacy",
+      "to_entry_id": "video-classifier@1.5.0-overbudget-candidate",
+      "gate_passed": false,
+      "reason": "Promotion blocked (latency_and_memory_budget): latency_and_memory_budget: avg_latency_ms 5648.22 > limit 50.00 (cpu); p95_latency_ms 6492.40 > limit 100.00 (cpu); peak_ram_mb 1172.68 > limit 64.00",
+      "gate_summary": {
+        "passed_checks": 4,
+        "total_checks": 5,
+        "failed_checks": [
+          "latency_and_memory_budget"
+        ],
+        "auroc": 1.0,
+        "accuracy": 1.0,
+        "avg_latency_ms": 5648.22,
+        "p95_latency_ms": 6492.4,
+        "device": "cpu"
+      },
+      "manifest_snapshot": null
+    },
+    {
+      "timestamp": "2026-12-09T15:20:09.630907+00:00",
+      "action": "promote",
+      "detector_name": "video-classifier",
+      "from_entry_id": "video-classifier@1.0.0-ffpp-legacy",
+      "to_entry_id": "video-classifier@2.0.0-df40-finetuned",
+      "gate_passed": true,
+      "reason": "M3-L14/M3-L15 demo: promote DF40 fine-tuned video checkpoint over legacy FF++ baseline",
+      "gate_summary": {
+        "passed_checks": 5,
+        "total_checks": 5,
+        "failed_checks": [],
+        "auroc": 1.0,
+        "accuracy": 0.5,
+        "avg_latency_ms": 5416.74,
+        "p95_latency_ms": 6086.82,
+        "device": "cpu"
+      },
+      "manifest_snapshot": {
+        "version": "efficientnet-b0-ffpp-v1.0",
+        "description": "Frame-level classifier detecting face-swap, reenactment, and diffusion deepfakes using EfficientNet-B0 trained on DF40.",
+        "performance": {
+          "avg_latency_ms": 5024.17,
+          "p95_latency_ms": 5772.74,
+          "avg_ram_usage_mb": 464.77,
+          "avg_vram_usage_mb": null,
+          "measured_on": "PromotionGate (CPU) on eval/manifests/video_gate_subset.jsonl (N=2, AUROC=1.0)"
+        },
+        "calibration": {
+          "modality": "video",
+          "preferred_method": "temperature",
+          "checkpoint": "eval/calibration/checkpoints/video_temperature_calibrator.json"
+        },
+        "model_metadata": {
+          "registry_entry_id": "video-classifier@1.0.0-ffpp-legacy",
+          "checkpoint_sha256": "5622d78b079927a84a86f8d8545ac76e11130e6d3cbaf7c517ac90e2740f271a",
+          "preprocessing": "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)"
+        },
+        "registry_entry_id": "video-classifier@1.0.0-ffpp-legacy"
+      }
     }
   ]
 }

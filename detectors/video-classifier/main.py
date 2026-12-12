@@ -144,7 +144,7 @@ def health_check() -> Dict[str, str]:
     return {"status": "healthy", "service": "video-classifier"}
 
 
-@app.post("/detect", response_model=DetectorResponse)
+@app.post("/detect", response_model=DetectorResponse, response_model_exclude_none=True)
 @track_inference("video-classifier")
 async def detect(
     request: Request,

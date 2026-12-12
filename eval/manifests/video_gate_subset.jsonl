@@ -1,0 +1,2 @@
+{"video_id": "sample_authentic_feed", "path": "web/public/sample_videos/authentic_feed.mp4", "label": 0, "source": "sample_videos", "sha256": "19d0449664e79bfca4491f3f3d28594f08a66d4cbe77a194724a4f7cda137ca7", "notes": "Tracked authentic reference feed"}
+{"video_id": "sample_deepfake_feed", "path": "web/public/sample_videos/deepfake_feed.mp4", "label": 1, "source": "sample_videos", "sha256": "bc5b7906851a97af3e8865b814f770ebd447c7c8d9bae4a15ac648f3de4affef", "notes": "Tracked deepfake reference feed"}
