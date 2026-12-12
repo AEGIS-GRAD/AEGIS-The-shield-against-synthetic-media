@@ -1,6 +1,6 @@
 # AEGIS SecDevOps & Cybersecurity Documentation Hub
 
-Chronologically organized documentation tree covering **all 61 Cybersecurity, Digital Forensics, and DevSecOps tasks** across **Weeks 1–13** (Months 1–4), complete with task owner, completion date, git commit attribution, operational runbooks, and supporting architecture specs.
+Chronologically organized documentation tree covering **62 Cybersecurity, Digital Forensics, and DevSecOps tasks** across **Weeks 1–13** (Months 1–4), complete with task owner, completion date, git commit attribution, operational runbooks, and supporting architecture specs.
 
 ---
 
@@ -86,7 +86,8 @@ security/docs/
 │   ├── task05_privacy_retention_legal_compliance_data_governan.md
 │   └── task06_thesis_security_evaluation.md
 ├── week13/
-│   └── task01_enable_live_stream_ai_inference_by_default_m3_l2.md
+│   ├── task01_enable_live_stream_ai_inference_by_default_m3_l2.md
+│   └── task02_verified_ring_buffer.md
 ├── runbooks/
 │   ├── RB-01_detector_down.md
 │   ├── RB-02_certificate_expiry.md
@@ -113,7 +114,7 @@ security/docs/
 
 ---
 
-## Complete Week-by-Week Task Index (Weeks 1–13 · 61 Tasks)
+## Complete Week-by-Week Task Index (Weeks 1–13 · 62 Tasks)
 
 | Task | Documentation | Owner | Completed | Commit(s) | Primary Code / Artifact |
 |---|---|---|---|---|---|
@@ -178,6 +179,7 @@ security/docs/
 | **W12·T5** | [Privacy, Retention, Legal Compliance & Data Governance Review](week12/task05_privacy_retention_legal_compliance_data_governan.md) | undefined | `2026-11-25` | `18c02c0 PR #103` | `docs/data_governance.md` |
 | **W12·T6** | [Thesis Security Evaluation (§7.6 Mapping), Benchmarks & Master Docs Index](week12/task06_thesis_security_evaluation.md) | Omar Alaa | `2026-11-28` | `PR #110 a3a3ab7 + PR #113 d9c977e / 2402025 -> b709b7e` | `security/docs/thesis_security_evaluation.md` |
 | **W13·T1** | [Enable Live-Stream AI Inference by Default (M3-L22)](week13/task01_enable_live_stream_ai_inference_by_default_m3_l2.md) | Omar Alaa | `2026-12-07` | `156d52e` | `security/gateway/ingestion/live_inference.py` |
+| **W13·T2** | [Build the N-Frame Verified Ring Buffer](week13/task02_verified_ring_buffer.md) | Omar Alaa | `2026-12-12` | `feat/week13-task2-verified-ring-buffer` | `security/stream_integrity/verified_ring_buffer.py` |
 
 ---
 
