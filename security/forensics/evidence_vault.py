@@ -1189,18 +1189,26 @@ if __name__ == "__main__":
         self,
         record_id: str,
         output_zip_path: Optional[Path | str] = None,
+        *,
+        include_court_artifacts: bool = True,
+        tsa: Optional[Any] = None,
+        include_ledger_excerpt: bool = True,
     ) -> Path:
         """
         Exports a complete, signed, offline-verifiable forensic evidence bundle (ZIP)
         for any verification (all 5 modalities) or live surveillance incident.
 
-        Bundle contents:
-          - report.md: Court-admissible forensic report
+        Bundle contents (Spec v2.0 when ``include_court_artifacts=True``):
+          - manifest.json: Formal v2 index, versions, ledger link, sequential SHA-256 artifact chain
+          - report.html / report.pdf / report.md: Court-admissible human & legal exhibit reports
           - evidence.json: Full JSON manifest (input_hash, detector_outputs, model_versions,
                            calibration_version, full judge_transcript, ledger chain & signature)
           - payload/<blob_filename>: Original raw content-addressed input file/frame
-          - hashes.sha256: SHA-256 checksums for report.md, evidence.json, and payload
-          - bundle_signature.sig: HMAC-SHA256 cryptographic signature over hashes.sha256 and evidence.json
+          - artifacts/{narrative.json,debate_transcript.json,versions.json,timeline.json,heatmaps/*}
+          - ledger_excerpt.jsonl: Contiguous ledger slice up to record_index
+          - hashes.sha256: SHA-256 checksums for all covered bundle files
+          - bundle_signature.sig: HMAC-SHA256 signature (+ v2 court_chain_signature)
+          - timestamp.tsr / timestamp.json: RFC 3161 TimeStampToken (when TSA supplied/configured)
           - verify_bundle.py: Embedded standalone offline verification script
         """
         record: Any = self.get_verification(record_id) or self.get_verification_by_job_id(record_id)
@@ -1224,11 +1232,16 @@ if __name__ == "__main__":
         payload_bytes = self.get_frame_bytes(blob_meta.blob_relpath)
         payload_rel = f"payload/{os.path.basename(blob_meta.blob_relpath)}"
 
-        report_sha = hashlib.sha256(report_md.encode("utf-8")).hexdigest()
-        evidence_sha = hashlib.sha256(evidence_json_str.encode("utf-8")).hexdigest()
+        evidence_bytes = evidence_json_str.encode("utf-8")
+        report_md_bytes = report_md.encode("utf-8")
+        evidence_sha = hashlib.sha256(evidence_bytes).hexdigest()
+        report_sha = hashlib.sha256(report_md_bytes).hexdigest()
         payload_sha = hashlib.sha256(payload_bytes).hexdigest()
 
-        extra_artifacts: List[Tuple[str, bytes, str]] = []
+        # Extract Grad-CAM overlays and timeline from detector outputs
+        heatmap_artifacts: List[Tuple[str, bytes, str, str]] = []
+        raw_heatmaps: List[Dict[str, Any]] = []
+        raw_timeline: Optional[Dict[str, Any]] = None
         if isinstance(record, VerificationRecord):
             for det_out in record.detector_outputs or []:
                 ev_block = det_out.get("evidence") if isinstance(det_out, dict) else None
@@ -1238,38 +1251,236 @@ if __name__ == "__main__":
                     if isinstance(hm, dict) and hm.get("overlay_b64"):
                         try:
                             import base64 as _b64
+
                             png_bytes = _b64.b64decode(hm["overlay_b64"])
                             rel = f"artifacts/heatmaps/frame_{hm.get('orig_frame_index', hm.get('frame_index', 0))}.png"
-                            extra_artifacts.append((rel, png_bytes, hashlib.sha256(png_bytes).hexdigest()))
+                            hm_sha = hashlib.sha256(png_bytes).hexdigest()
+                            heatmap_artifacts.append((rel, png_bytes, hm_sha, "gradcam_overlay"))
+                            raw_heatmaps.append(hm)
                         except Exception:
                             pass
-                timeline = ev_block.get("timeline")
-                if timeline:
-                    tl_bytes = json.dumps(timeline, indent=2, sort_keys=True).encode("utf-8")
-                    extra_artifacts.append(("artifacts/timeline.json", tl_bytes, hashlib.sha256(tl_bytes).hexdigest()))
+                if ev_block.get("timeline") and raw_timeline is None:
+                    raw_timeline = ev_block["timeline"]
+
+        court_files: Dict[str, bytes] = {}
+        manifest_bytes: Optional[bytes] = None
+        chain_head_sha = ""
+        active_tsa = tsa or (self.sealer.tsa if self.sealer is not None else None)
+
+        if include_court_artifacts:
+            from .court_report import (
+                COURT_BUNDLE_SPEC_VERSION,
+                artifact_chain_genesis,
+                compute_artifact_chain,
+                extract_flagged_timeline,
+                render_court_report_html,
+                render_court_report_pdf,
+            )
+
+            if isinstance(record, VerificationRecord):
+                jt = record.judge_transcript or {}
+                narrative_doc: Dict[str, Any] = {
+                    "record_id": canonical_id,
+                    "verdict": record.verdict,
+                    "calibrated_score": record.calibrated_score,
+                    "forensic_justification": jt.get("forensic_justification", ""),
+                    "judge_mode": jt.get("judge_mode", "unknown"),
+                    "llm_model": jt.get("llm_model"),
+                    "llm_fallback_used": jt.get("llm_fallback_used"),
+                    "guards_applied": jt.get("guards_applied", []),
+                    "cross_examination_findings": jt.get("cross_examination_findings", []),
+                }
+                transcript_doc: Dict[str, Any] = dict(jt)
+                versions_doc: Dict[str, Any] = {
+                    "record_id": canonical_id,
+                    "model_versions": record.model_versions,
+                    "model_fingerprints": record.model_fingerprints,
+                    "calibration_version": record.calibration_version,
+                }
+            else:
+                narrative_doc = {
+                    "record_id": canonical_id,
+                    "verdict": record.threat_type,
+                    "camera_id": record.camera_id,
+                    "severity": record.severity,
+                    "forensic_justification": record.reasoning_narrative,
+                }
+                transcript_doc = {
+                    "judge_mode": "live_stream_fusion",
+                    "rounds": [],
+                    "telemetry": record.telemetry,
+                    "forensic_justification": record.reasoning_narrative,
+                }
+                versions_doc = {
+                    "record_id": canonical_id,
+                    "model_versions": {},
+                    "model_fingerprints": {},
+                    "calibration_version": "live-fusion-v1.0",
+                }
+
+            court_files["artifacts/narrative.json"] = json.dumps(narrative_doc, indent=2, sort_keys=True).encode("utf-8")
+            court_files["artifacts/debate_transcript.json"] = json.dumps(transcript_doc, indent=2, sort_keys=True).encode("utf-8")
+            court_files["artifacts/versions.json"] = json.dumps(versions_doc, indent=2, sort_keys=True).encode("utf-8")
+
+            if raw_timeline is not None:
+                norm_tl = extract_flagged_timeline(raw_timeline)
+                court_files["artifacts/timeline.json"] = json.dumps(raw_timeline, indent=2, sort_keys=True).encode("utf-8")
+            else:
+                norm_tl = {"scores": [], "flagged_frames": [], "threshold": 0.65}
+                court_files["artifacts/timeline.json"] = json.dumps(norm_tl, indent=2, sort_keys=True).encode("utf-8")
+
+            for rel, png_bytes, _, _ in heatmap_artifacts:
+                court_files[rel] = png_bytes
+
+            if include_ledger_excerpt:
+                excerpt_entries = [
+                    e for e in self._read_ledger_entries()
+                    if isinstance(e, dict) and int(e.get("record_index", 0)) <= int(record.record_index)
+                ]
+                excerpt_entries.sort(key=lambda e: int(e.get("record_index", 0)))
+                court_files["ledger_excerpt.jsonl"] = "".join(
+                    json.dumps(e) + "\n" for e in excerpt_entries
+                ).encode("utf-8")
+
+            # Preliminary chain for embedding into HTML/PDF, then compute final chain including HTML/PDF
+            pre_chain_inputs: List[Tuple[str, str, str, int]] = [
+                ("evidence.json", "evidence_manifest", evidence_sha, len(evidence_bytes)),
+                ("report.md", "report_markdown", report_sha, len(report_md_bytes)),
+                (payload_rel, "raw_payload", payload_sha, len(payload_bytes)),
+            ]
+            for path_k, data_b in court_files.items():
+                role = "ledger_excerpt" if path_k == "ledger_excerpt.jsonl" else (
+                    "gradcam_overlay" if path_k.startswith("artifacts/heatmaps/") else path_k.split("/")[-1].replace(".json", "")
+                )
+                pre_chain_inputs.append((path_k, role, hashlib.sha256(data_b).hexdigest(), len(data_b)))
+
+            pre_entries, pre_head = compute_artifact_chain(canonical_id, record.record_hash, pre_chain_inputs)
+            prelim_manifest = {
+                "bundle_spec_version": COURT_BUNDLE_SPEC_VERSION,
+                "record_id": canonical_id,
+                "chain_head_sha256": pre_head,
+                "artifacts": pre_entries,
+            }
+            html_bytes = render_court_report_html(
+                record, manifest=prelim_manifest, heatmaps=raw_heatmaps, timeline=norm_tl
+            ).encode("utf-8")
+            pdf_bytes = render_court_report_pdf(
+                record, manifest=prelim_manifest, timeline=norm_tl
+            )
+            court_files["report.html"] = html_bytes
+            court_files["report.pdf"] = pdf_bytes
+
+            full_chain_inputs = list(pre_chain_inputs) + [
+                ("report.html", "report_html", hashlib.sha256(html_bytes).hexdigest(), len(html_bytes)),
+                ("report.pdf", "report_pdf", hashlib.sha256(pdf_bytes).hexdigest(), len(pdf_bytes)),
+            ]
+            art_entries, chain_head_sha = compute_artifact_chain(
+                canonical_id, record.record_hash, full_chain_inputs
+            )
+            manifest_doc: Dict[str, Any] = {
+                "bundle_spec_version": COURT_BUNDLE_SPEC_VERSION,
+                "record_id": canonical_id,
+                "job_id": getattr(record, "job_id", ""),
+                "modality": getattr(record, "modality", "live_surveillance"),
+                "created_at_utc": record.created_at_utc,
+                "verdict": getattr(record, "verdict", None) or getattr(record, "threat_type", ""),
+                "calibrated_score": getattr(record, "calibrated_score", None),
+                "calibration_version": getattr(record, "calibration_version", "live-fusion-v1.0"),
+                "model_versions": getattr(record, "model_versions", {}),
+                "model_fingerprints": getattr(record, "model_fingerprints", {}),
+                "ledger_chain": {
+                    "record_index": record.record_index,
+                    "prev_record_hash": record.prev_record_hash,
+                    "record_hash": record.record_hash,
+                },
+                "chain_genesis_sha256": artifact_chain_genesis(canonical_id, record.record_hash),
+                "chain_head_sha256": chain_head_sha,
+                "artifacts": art_entries,
+            }
+            manifest_bytes = json.dumps(manifest_doc, indent=2, sort_keys=True).encode("utf-8")
 
         hashes_lines = [
             f"{evidence_sha}  evidence.json",
             f"{report_sha}  report.md",
             f"{payload_sha}  {payload_rel}",
         ]
-        for rel, _, sha in extra_artifacts:
-            hashes_lines.append(f"{sha}  {rel}")
+        if manifest_bytes is not None:
+            hashes_lines.append(f"{hashlib.sha256(manifest_bytes).hexdigest()}  manifest.json")
+        if include_court_artifacts:
+            for path_k in sorted(court_files):
+                hashes_lines.append(f"{hashlib.sha256(court_files[path_k]).hexdigest()}  {path_k}")
+        else:
+            for rel, png_bytes, hm_sha, _ in heatmap_artifacts:
+                court_files[rel] = png_bytes
+                hashes_lines.append(f"{hm_sha}  {rel}")
+            if raw_timeline is not None:
+                tl_bytes = json.dumps(raw_timeline, indent=2, sort_keys=True).encode("utf-8")
+                court_files["artifacts/timeline.json"] = tl_bytes
+                hashes_lines.append(f"{hashlib.sha256(tl_bytes).hexdigest()}  artifacts/timeline.json")
+
         hashes_txt = "\n".join(hashes_lines) + "\n"
         hashes_sha = hashlib.sha256(hashes_txt.encode("utf-8")).hexdigest()
 
         sig_payload = f"{hashes_sha}:{evidence_sha}".encode("utf-8")
         bundle_sig = hmac.new(self.signing_key, sig_payload, hashlib.sha256).hexdigest()
-        sig_doc = json.dumps(
-            {
-                "algorithm": "HMAC-SHA256",
-                "record_id": canonical_id,
-                "hashes_sha256": hashes_sha,
-                "evidence_sha256": evidence_sha,
-                "signature": bundle_sig,
-            },
-            indent=2,
-        )
+        sig_obj: Dict[str, Any] = {
+            "algorithm": "HMAC-SHA256",
+            "record_id": canonical_id,
+            "hashes_sha256": hashes_sha,
+            "evidence_sha256": evidence_sha,
+            "signature": bundle_sig,
+        }
+        court_chain_sig = ""
+        if manifest_bytes is not None:
+            manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+            chain_sig_input = f"{hashes_sha}:{evidence_sha}:{manifest_sha}:{chain_head_sha}".encode("utf-8")
+            court_chain_sig = hmac.new(self.signing_key, chain_sig_input, hashlib.sha256).hexdigest()
+            sig_obj["bundle_spec_version"] = "2.0"
+            sig_obj["manifest_sha256"] = manifest_sha
+            sig_obj["chain_head_sha256"] = chain_head_sha
+            sig_obj["court_chain_signature"] = court_chain_sig
+        sig_doc = json.dumps(sig_obj, indent=2)
+
+        timestamp_tsr: Optional[bytes] = None
+        timestamp_meta: Optional[bytes] = None
+        if include_court_artifacts and active_tsa is not None and chain_head_sha:
+            imprint_bytes = hashlib.sha256(f"{chain_head_sha}:{court_chain_sig}".encode("utf-8")).digest()
+            try:
+                timestamp_tsr = active_tsa.timestamp(imprint_bytes)
+                gen_time_iso = record.created_at_utc
+                try:
+                    from .timestamping import verify_timestamp_token
+
+                    tv = verify_timestamp_token(timestamp_tsr, imprint_bytes, require_trust=False)
+                    gen_time_iso = tv.gen_time.isoformat()
+                except Exception:
+                    from .court_report import extract_rfc3161_gen_time_iso
+
+                    gen_time_iso = extract_rfc3161_gen_time_iso(timestamp_tsr) or record.created_at_utc
+                timestamp_meta = json.dumps(
+                    {
+                        "algorithm": "RFC3161-SHA256",
+                        "imprint_sha256": imprint_bytes.hex(),
+                        "imprint_target": "chain_head_sha256:court_chain_signature",
+                        "gen_time_utc": gen_time_iso,
+                        "claimed_created_at_utc": record.created_at_utc,
+                        "token_sha256": hashlib.sha256(timestamp_tsr).hexdigest(),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                ).encode("utf-8")
+            except Exception as tsa_exc:
+                timestamp_meta = json.dumps(
+                    {
+                        "algorithm": "RFC3161-SHA256",
+                        "imprint_sha256": imprint_bytes.hex(),
+                        "imprint_target": "chain_head_sha256:court_chain_signature",
+                        "claimed_created_at_utc": record.created_at_utc,
+                        "tsa_error": str(tsa_exc)[:200],
+                    },
+                    indent=2,
+                    sort_keys=True,
+                ).encode("utf-8")
 
         verify_script_path = Path(__file__).resolve().parent / "verify_bundle.py"
         if verify_script_path.exists():
@@ -1284,11 +1495,17 @@ if __name__ == "__main__":
         with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("report.md", report_md)
             zf.writestr("evidence.json", evidence_json_str)
+            if manifest_bytes is not None:
+                zf.writestr("manifest.json", manifest_bytes)
             zf.writestr("hashes.sha256", hashes_txt)
             zf.writestr("bundle_signature.sig", sig_doc)
             zf.writestr(payload_rel, payload_bytes)
-            for rel, art_bytes, _ in extra_artifacts:
-                zf.writestr(rel, art_bytes)
+            for rel_p in sorted(court_files):
+                zf.writestr(rel_p, court_files[rel_p])
+            if timestamp_tsr is not None:
+                zf.writestr("timestamp.tsr", timestamp_tsr)
+            if timestamp_meta is not None:
+                zf.writestr("timestamp.json", timestamp_meta)
             zf.writestr("verify_bundle.py", verifier_code)
             # Ed25519 seal (+ RFC 3161 token) over this record; self-authenticating,
             # verified against the published trusted keyring, not anything in the bundle.
@@ -1300,6 +1517,22 @@ if __name__ == "__main__":
 
         logger.info(f"Exported signed offline-verifiable bundle to {out_path}")
         return out_path
+
+    def export_court_bundle(
+        self,
+        record_id: str,
+        output_zip_path: Optional[Path | str] = None,
+        *,
+        tsa: Optional[Any] = None,
+    ) -> Path:
+        """Convenience wrapper exporting a full v2.0 Court-Admissible Report Bundle."""
+        return self.export_signed_bundle(
+            record_id,
+            output_zip_path=output_zip_path,
+            include_court_artifacts=True,
+            tsa=tsa,
+            include_ledger_excerpt=True,
+        )
 
 
 UnifiedEvidenceVault = SurveillanceEvidenceVault
