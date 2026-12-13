@@ -37,13 +37,14 @@ Enable in the gateway with ``AEGIS_LIVE_INFERENCE=1``. Optional knobs:
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 
@@ -51,6 +52,10 @@ logger = logging.getLogger("aegis.ingestion.live_inference")
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_EDGE_MODEL = _REPO_ROOT / "engine" / "edge_model" / "mobilenetv3_small_int8.onnx"
+DEFAULT_EDGE_ARTIFACT_KEY = "engine/edge_model/mobilenetv3_small_int8.onnx"
+
+_TRUTHY = {"1", "true", "yes", "on"}
+_FALSY = {"0", "false", "no", "off"}
 
 _IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 _IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
@@ -72,6 +77,136 @@ def _env_float(name: str, default: float) -> float:
         return float(os.environ.get(name, default))
     except (TypeError, ValueError):
         return default
+
+
+@dataclass(frozen=True)
+class LiveInferenceConfig:
+    """Parsed live-inference activation policy and audited override state."""
+
+    enabled: bool
+    profile: str
+    override_reason: Optional[str] = None
+    config_valid: bool = True
+    error: Optional[str] = None
+
+
+@dataclass
+class LiveInferenceStatus:
+    """Runtime and startup self-test status exposed to health/SSE/SOC surfaces."""
+
+    enabled: bool
+    loaded: bool
+    mode: str  # "active" | "integrity_only_override" | "failed" | "initializing"
+    model_version: Optional[str] = None
+    model_path: Optional[str] = None
+    model_sha256: Optional[str] = None
+    override_reason: Optional[str] = None
+    self_test_passed: bool = False
+    error: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+def parse_live_inference_env(env: Optional[Mapping[str, str]] = None) -> LiveInferenceConfig:
+    """Parses AEGIS_LIVE_INFERENCE (default ON) and audited override policy."""
+    source = os.environ if env is None else env
+    raw_val = str(source.get("AEGIS_LIVE_INFERENCE", "1")).strip().lower()
+    profile = str(source.get("AEGIS_SECURITY_PROFILE", "prod")).strip().lower() or "prod"
+    override_reason = str(source.get("AEGIS_LIVE_INFERENCE_OVERRIDE_REASON", "")).strip() or None
+
+    if raw_val in _TRUTHY:
+        return LiveInferenceConfig(enabled=True, profile=profile, override_reason=override_reason)
+    if raw_val not in _FALSY:
+        return LiveInferenceConfig(
+            enabled=False,
+            profile=profile,
+            override_reason=override_reason,
+            config_valid=False,
+            error=f"Invalid AEGIS_LIVE_INFERENCE value {raw_val!r}; expected 1/0 or true/false.",
+        )
+
+    if profile == "prod" and not override_reason:
+        return LiveInferenceConfig(
+            enabled=False,
+            profile=profile,
+            override_reason=None,
+            config_valid=False,
+            error="AEGIS_LIVE_INFERENCE=0 in prod requires an explicit AEGIS_LIVE_INFERENCE_OVERRIDE_REASON for auditability.",
+        )
+
+    return LiveInferenceConfig(
+        enabled=False,
+        profile=profile,
+        override_reason=override_reason or "dev_override",
+        config_valid=True,
+    )
+
+
+def _compute_file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest().lower()
+
+
+def run_startup_self_test(
+    model_path: Optional[Path] = None,
+    verify_hash: bool = True,
+) -> LiveInferenceStatus:
+    """Verifies weights, loads ONNX session + rPPG + scipy, and runs a dummy inference pass."""
+    target_path = Path(model_path or os.environ.get("AEGIS_EDGE_MODEL_PATH") or DEFAULT_EDGE_MODEL)
+    if not target_path.is_file():
+        raise FileNotFoundError(f"Live-inference edge model missing at {target_path}")
+
+    if verify_hash:
+        try:
+            from security.supply_chain.model_integrity import verify_registered_artifact
+        except ImportError:
+            from supply_chain.model_integrity import verify_registered_artifact
+        if target_path.resolve() == DEFAULT_EDGE_MODEL.resolve():
+            model_sha256 = verify_registered_artifact(
+                DEFAULT_EDGE_ARTIFACT_KEY, file_path=target_path, require_exists=True
+            )
+        else:
+            model_sha256 = _compute_file_sha256(target_path)
+    else:
+        model_sha256 = _compute_file_sha256(target_path)
+
+    if model_path is not None:
+        SharedEdgeModel.reset_shared()
+    model = SharedEdgeModel.get(model_path=target_path)
+    dummy_batch = np.zeros((1, 3, 224, 224), dtype=np.float32)
+    probs = model.predict_fake_probs(dummy_batch)
+    if probs.shape != (1,) or not np.isfinite(probs[0]) or not (0.0 <= float(probs[0]) <= 1.0):
+        raise RuntimeError(f"Edge model self-test returned invalid probability array: {probs!r}")
+
+    try:
+        from engine.edge_model.streaming_rppg import StreamingRppgDetector
+    except ImportError:
+        import sys
+
+        if str(_REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(_REPO_ROOT))
+        from engine.edge_model.streaming_rppg import StreamingRppgDetector
+    from scipy import signal as _sp_signal  # noqa: F401 - fail fast if scipy is absent
+
+    _ = StreamingRppgDetector(fps=25.0)
+    # Also smoke-test full per-connection stage construction and decode+preprocess path.
+    probe_stage = LiveInferenceStage(model=model)
+    probe_stage.close()
+    return LiveInferenceStatus(
+        enabled=True,
+        loaded=True,
+        mode="active",
+        model_version=model.model_version,
+        model_path=str(target_path),
+        model_sha256=model_sha256,
+        override_reason=None,
+        self_test_passed=True,
+        error=None,
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -102,10 +237,10 @@ class SharedEdgeModel:
         logger.info("Edge model loaded: %s (intra_op_threads=%d)", self.model_path.name, opts.intra_op_num_threads)
 
     @classmethod
-    def get(cls) -> "SharedEdgeModel":
+    def get(cls, model_path: Optional[Path] = None) -> "SharedEdgeModel":
         with cls._instance_lock:
             if cls._instance is None:
-                cls._instance = cls()
+                cls._instance = cls(model_path=model_path)
             return cls._instance
 
     @classmethod
@@ -150,10 +285,18 @@ class FaceTracker:
         import cv2
 
         self._cv2 = cv2
-        cascade_path = os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
-        self._cascade = cv2.CascadeClassifier(cascade_path)
-        if self._cascade.empty():
-            raise RuntimeError(f"Failed to load Haar cascade from {cascade_path}")
+        self._cascade = None
+        if hasattr(cv2, "CascadeClassifier"):
+            cascade_path = os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
+            cascade = cv2.CascadeClassifier(cascade_path)
+            if cascade.empty():
+                raise RuntimeError(f"Failed to load Haar cascade from {cascade_path}")
+            self._cascade = cascade
+        else:
+            logger.warning(
+                "cv2.CascadeClassifier unavailable (OpenCV %s); running spatial edge model without Haar face crop.",
+                getattr(cv2, "__version__", "unknown"),
+            )
         self.redetect_every = max(1, redetect_every)
         self.max_stale = max(1, max_stale_detections)
         self.detect_width = detect_width
@@ -164,6 +307,8 @@ class FaceTracker:
     def update(self, frame_bgr: np.ndarray) -> Tuple[Optional[Tuple[int, int, int, int]], bool]:
         """Returns (face_box_xyxy or None, detector_ran)."""
         self._frame_idx += 1
+        if self._cascade is None:
+            return None, False
         ran = False
         # Throttled even when no face is present, so an empty scene cannot force
         # a full detector pass on every frame (that would be a cheap CPU DoS).

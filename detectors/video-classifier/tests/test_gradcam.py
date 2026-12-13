@@ -114,3 +114,42 @@ class TestGradcamToBase64:
         img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
         assert img is not None, "Decoded bytes are not a valid image"
         assert img.shape == (224, 224, 3)
+
+
+class TestTask5GradcamArtifacts:
+    def test_select_topk_frames_respects_k_and_threshold(self):
+        from infer import select_topk_frames
+        scores = [0.10, 0.42, 0.91, 0.25, 0.78, 0.65, 0.88]
+        topk = select_topk_frames(scores, k=3, min_score=0.35)
+        assert topk == [2, 6, 4]
+        assert select_topk_frames([0.1, 0.2, 0.3], k=3, min_score=0.35) == []
+
+    def test_localize_cam_region(self):
+        from infer import localize_cam_region
+        jaw_map = np.zeros((224, 224), dtype=np.uint8)
+        jaw_map[160:, 40:180] = 255
+        assert localize_cam_region(jaw_map) == "jaw/mouth"
+
+        eyes_map = np.zeros((224, 224), dtype=np.uint8)
+        eyes_map[:60, 40:180] = 255
+        assert localize_cam_region(eyes_map) == "eyes/forehead"
+
+        assert localize_cam_region(np.zeros((224, 224), dtype=np.uint8)) == "face region"
+
+    def test_render_original_res_overlay_preserves_dimensions_and_hashes(self):
+        import base64
+        import hashlib
+        import cv2
+        from infer import render_original_res_overlay
+
+        orig_rgb = np.full((480, 640, 3), 128, dtype=np.uint8)
+        hmap = np.zeros((224, 224), dtype=np.uint8)
+        hmap[150:, :] = 200
+        b64, sha = render_original_res_overlay(orig_rgb, hmap, (180, 90, 420, 330))
+
+        png_bytes = base64.b64decode(b64)
+        assert hashlib.sha256(png_bytes).hexdigest() == sha
+        arr = np.frombuffer(png_bytes, dtype=np.uint8)
+        decoded = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        assert decoded is not None
+        assert decoded.shape == (480, 640, 3)

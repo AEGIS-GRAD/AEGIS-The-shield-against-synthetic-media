@@ -95,9 +95,15 @@ AEGIS_VAULT_SIGNING_KEY="prod-hmac-secret" python tools/evidence_verifier/aegis_
 # Custom HMAC key from file
 python tools/evidence_verifier/aegis_verify.py bundle.zip --key-file /path/to/vault.key
 
-# Full asymmetric Ed25519 + RFC 3161 TSA verification (requires security/forensics keyring module)
+# Full asymmetric Ed25519 + RFC 3161 TSA verification
 python tools/evidence_verifier/aegis_verify.py bundle.zip --trusted-keys trusted_keys.json --tsa-cert tsa.pem
+
+# Strict Court-Admissible Report Bundle v2.0 verification (checks report.html/pdf,
+# sequential SHA-256 artifact_chain, ledger_continuity, RFC 3161 timestamp, and reports exact failed_artifacts)
+python tools/evidence_verifier/aegis_verify.py bundle.zip --require-court-bundle --require-timestamp --verbose --inspect
 ```
+
+See [`docs/court_admissible_bundle_spec.md`](../../docs/court_admissible_bundle_spec.md) for the complete Court-Admissible Report Bundle v2.0 artifact layout, sequential SHA-256 artifact chain formula, and tamper-pinpointing matrix (`failed_artifacts`).
 
 ---
 

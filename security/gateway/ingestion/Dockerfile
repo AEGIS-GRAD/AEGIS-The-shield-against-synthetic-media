@@ -18,6 +18,10 @@ RUN pip install --no-cache-dir --upgrade pip==26.3 setuptools==84.2.1 wheel==0.4
     && pip install --no-cache-dir -r /tmp/requirements.txt && rm -f /tmp/requirements.txt
 
 COPY --chown=appuser:appuser security /app/security
+COPY --chown=appuser:appuser engine/__init__.py /app/engine/__init__.py
+COPY --chown=appuser:appuser engine/edge_model/__init__.py /app/engine/edge_model/__init__.py
+COPY --chown=appuser:appuser engine/edge_model/streaming_rppg.py /app/engine/edge_model/streaming_rppg.py
+COPY --chown=appuser:appuser engine/edge_model/mobilenetv3_small_int8.onnx /app/engine/edge_model/mobilenetv3_small_int8.onnx
 # /data = writable evidence/alert volume (Week 12 Task 3); created here so Docker
 # initialises the named volume with appuser ownership.
 RUN chown -R appuser:appuser /app && mkdir -p /data/vault /data/alerts && chown -R appuser:appuser /data
@@ -27,6 +31,7 @@ ENV AEGIS_INGESTION_HOST=0.0.0.0
 ENV AEGIS_INGESTION_PORT=8443
 ENV AEGIS_TELEMETRY_HOST=0.0.0.0
 ENV AEGIS_TELEMETRY_PORT=8444
+ENV AEGIS_LIVE_INFERENCE=1
 
 USER appuser
 EXPOSE 8443 8444

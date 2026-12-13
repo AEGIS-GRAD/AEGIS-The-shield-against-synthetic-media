@@ -207,7 +207,7 @@ Security validation will use a controlled test environment that reproduces the p
 
 ### 7.7 Month 3 Pen-Test Outcome and Residual-Risk Register (final)
 
-The Month 3 pen-test ([`security/docs/month3_pentest_log.md`](../../security/docs/month3_pentest_log.md)) ran
+The Month 3 pen-test ([`security/docs/week12/task01_month3_pentest_log.md`](../../security/docs/week12/task01_month3_pentest_log.md)) ran
 77 attack vectors across every entry point: file, image, text, audio, live stream, bundle, MCP,
 evidence export and the developer API. 28 worked before fixes and 0 work after. All 77 vectors
 run in the required CI gates. Closing criterion from 7.6 ("no critical threat is left without

@@ -7,3 +7,5 @@ PyWavelets==1.9.0
 cryptography==50.0.2
 prometheus-client==0.26.0
 httpx==0.28.1
+onnxruntime==1.32.0
+scipy==1.17.1

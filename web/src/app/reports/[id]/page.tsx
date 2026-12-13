@@ -12,6 +12,7 @@ import { ComingSoon } from "@/components/aegis/ComingSoon";
 import { PerSentenceHighlightView } from "@/components/aegis/PerSentenceHighlightView";
 import { FrameHeatmap } from "@/components/report/FrameHeatmap";
 import { VideoTimeline } from "@/components/report/VideoTimeline";
+import { GradCamScrubber, extractGradCamArtifacts } from "@/components/report/GradCamScrubber";
 import { PulseWave } from "@/components/report/PulseWave";
 import { DebateLog } from "@/components/report/DebateLog";
 import { AgreementMatrix } from "@/components/report/AgreementMatrix";
@@ -108,6 +109,9 @@ export default function ReportDetailPage() {
   }
 
   const isDemo = Boolean(customJob?.is_demo);
+  const gradCamArtifacts = extractGradCamArtifacts(customJob);
+  const hasRealGradCam =
+    !isDemo && (gradCamArtifacts.heatmaps.length > 0 || gradCamArtifacts.timeline.length > 0);
   const a = customJob
     ? {
         id: customJob.id,
@@ -355,12 +359,14 @@ export default function ReportDetailPage() {
           }
           subtitle="Face tracking, per-frame suspicion and audio segments"
         >
-          <ComingSoon
-            variant="callout"
-            title="Explainability & GradCAM [Under Development]"
-            description="Facial bounding box tracking is functional. Heatmap attribution overlays and audio spectral saliency masks are simulated prototypes pending GPU batch explainability export."
-            className="mb-4"
-          />
+          {!hasRealGradCam && (
+            <ComingSoon
+              variant="callout"
+              title="Explainability & GradCAM [Demo / Legacy Preview]"
+              description="Live Grad-CAM overlays and timeline artifacts render automatically when analyzing video with the upgraded video-classifier."
+              className="mb-4"
+            />
+          )}
           <div className="relative overflow-hidden rounded-lg bg-black">
             {!isDemo && (customJob?.submitted_text || customJob?.raw_result?.submitted_text) ? (
               <div className="bg-background p-2">
@@ -416,6 +422,7 @@ export default function ReportDetailPage() {
               null
             }
           />
+          <GradCamScrubber artifacts={gradCamArtifacts} loading={loading} />
           <p className="caption mb-1 mt-4">Audio waveform · suspicious segments highlighted</p>
           <div className="flex h-14 items-center gap-px">
             {DEFAULT_AUDIO_WAVE.map((h, i) => (

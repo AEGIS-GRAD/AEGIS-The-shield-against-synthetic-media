@@ -1,0 +1,159 @@
+{
+  "mode": "EVAL_BASELINE_AUDIT_ONLY",
+  "immutability": {
+    "intact": true,
+    "checked_files": 40,
+    "modified_files": [],
+    "missing_files": []
+  },
+  "eval_inventory": {
+    "video": {
+      "record_count": 644,
+      "identities": 419,
+      "source_ids": 1049,
+      "blocked_generators": [
+        "animatediff_v3",
+        "celeb_synthesis",
+        "diffface",
+        "diffusion_sora_like",
+        "facefusion_v2",
+        "faceshifter_v2",
+        "firstorder",
+        "fomm",
+        "fsgan",
+        "insightface",
+        "liveportrait_v1",
+        "simswap",
+        "tpsmm",
+        "uniface",
+        "vqgan",
+        "wild_synthesis"
+      ],
+      "sha256s": 15,
+      "dhashes": 6,
+      "missing_optional_paths": [
+        "eval/data/video_subset",
+        "eval/data/multimodal_ablation_set"
+      ]
+    },
+    "image": {
+      "record_count": 16,
+      "identities": 0,
+      "source_ids": 13,
+      "blocked_generators": [
+        "midjourney_eval_holdout"
+      ],
+      "sha256s": 8,
+      "dhashes": 8,
+      "missing_optional_paths": [
+        "eval/data/image_eval/manifest.csv",
+        "eval/data/robustness/image_manifest.json",
+        "eval/data/image_eval",
+        "eval/data/robustness/images"
+      ]
+    },
+    "text": {
+      "record_count": 456,
+      "identities": 0,
+      "source_ids": 456,
+      "blocked_generators": [
+        "13b",
+        "30b",
+        "65b",
+        "7b",
+        "bloom_7b",
+        "claude-sonnet-4-6",
+        "flan_t5_base",
+        "flan_t5_large",
+        "flan_t5_small",
+        "flan_t5_xl",
+        "flan_t5_xxl",
+        "glm130b",
+        "gpt-3.5-trubo",
+        "gpt-4",
+        "gpt-paraphraser",
+        "gpt_j",
+        "gpt_neox",
+        "opt_1.3b",
+        "opt_125m",
+        "opt_13b",
+        "opt_2.7b",
+        "opt_30b",
+        "opt_350m",
+        "opt_6.7b",
+        "opt_iml_30b"
+      ],
+      "sha256s": 448,
+      "dhashes": 0,
+      "missing_optional_paths": [
+        "eval/data/text_eval/manifest.jsonl",
+        "detectors/text-detector/data/datasets/heldout_test.jsonl",
+        "eval/data/robustness/text"
+      ]
+    }
+  },
+  "raw_source_status": {
+    "video": {
+      "df40_wav2lip_root": {
+        "path": "D:/datasets/DF40/wav2lip_train",
+        "exists": false,
+        "state": "NOT_MOUNTED_LOCALLY"
+      },
+      "ffpp_c23_root": {
+        "path": "D:/archive/FaceForensics++_C23",
+        "exists": false,
+        "state": "NOT_MOUNTED_LOCALLY"
+      },
+      "celeb_df_v2_root": {
+        "path": "D:/datasets/Celeb-DF-v2",
+        "exists": false,
+        "state": "NOT_MOUNTED_LOCALLY"
+      },
+      "wild_deepfake_root": {
+        "path": "D:/datasets/wild-deepfake",
+        "exists": false,
+        "state": "NOT_MOUNTED_LOCALLY"
+      }
+    },
+    "image": {
+      "openfake_train_root": {
+        "path": "D:/datasets/OpenFake",
+        "exists": false,
+        "state": "NOT_MOUNTED_LOCALLY"
+      },
+      "web_hardneg_root": {
+        "path": "D:/datasets/web_hardneg_images",
+        "exists": false,
+        "state": "NOT_MOUNTED_LOCALLY"
+      },
+      "matched_real_root": {
+        "path": "D:/datasets/matched_real_photos",
+        "exists": false,
+        "state": "NOT_MOUNTED_LOCALLY"
+      }
+    },
+    "text": {
+      "mage_train_root": {
+        "path": "D:/datasets/MAGE_train",
+        "exists": false,
+        "state": "NOT_MOUNTED_LOCALLY"
+      },
+      "human_ood_genres_root": {
+        "path": "D:/datasets/human_ood_genres",
+        "exists": false,
+        "state": "NOT_MOUNTED_LOCALLY"
+      },
+      "non_native_esl_root": {
+        "path": "D:/datasets/non_native_esl",
+        "exists": false,
+        "state": "NOT_MOUNTED_LOCALLY"
+      },
+      "candidate_scores_csv": {
+        "path": "",
+        "exists": false,
+        "state": "UNCONFIGURED"
+      }
+    }
+  },
+  "modality_audits": {}
+}

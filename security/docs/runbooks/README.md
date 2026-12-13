@@ -3,7 +3,7 @@
 One runbook per failure drilled in Week 12 Task 3. Each is written for whoever is on call:
 what you will see, what AEGIS already did by itself, what you do, and how you know it is fixed.
 The drill that proves each claim is in `security/tests/test_failure_drills.py`. The results are
-in [`../failure_drills_report.md`](../failure_drills_report.md).
+in [`../week12/task03_failure_drills_report.md`](../week12/task03_failure_drills_report.md).
 
 | Runbook | Failure | Alert(s) that fire | Drill |
 |---|---|---|---|

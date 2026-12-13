@@ -9,7 +9,7 @@
 - `shared/json-api-contracts-schema/claim_evidence_schema.json`  
 - `docs/LIMITATIONS.md`  
 - `capability_manifests/{video-classifier,rppg,syncnet}.json`  
-- `security/docs/incident_response_workflow.md`  
+- `security/docs/week06/task05_incident_response_workflow.md`  
 - `docs/month1_ai_track_summary.md`  
 
 ---

@@ -1,0 +1,115 @@
+{
+  "benchmark": "verified_ring_buffer_8_and_16_feeds",
+  "generated_utc": "2026-12-12T15:44:54+00:00",
+  "python_version": "3.13.14",
+  "scenarios": [
+    {
+      "num_feeds": 8,
+      "capacity_n": 30,
+      "frames_per_feed": 300,
+      "total_frames_processed": 2400,
+      "frame_size_bytes": 32768,
+      "max_memory_mb_per_feed": 4.0,
+      "wall_elapsed_s": 0.2487,
+      "aggregate_fps": 9652.06,
+      "per_feed_fps": 1206.51,
+      "push_latency_ms": {
+        "mean": 0.7951,
+        "p50": 0.7446,
+        "p95": 1.6393,
+        "p99": 2.298
+      },
+      "verify_integrity_ms": {
+        "mean": 0.7197,
+        "p50": 0.7125,
+        "p95": 0.7714
+      },
+      "tracked_buffer_mb": 7.5,
+      "configured_total_cap_mb": 32.0,
+      "peak_tracemalloc_mb": 0.245,
+      "evicted_total": 2160,
+      "integrity_failures": 0
+    },
+    {
+      "num_feeds": 8,
+      "capacity_n": 60,
+      "frames_per_feed": 300,
+      "total_frames_processed": 2400,
+      "frame_size_bytes": 32768,
+      "max_memory_mb_per_feed": 4.0,
+      "wall_elapsed_s": 0.2453,
+      "aggregate_fps": 9785.26,
+      "per_feed_fps": 1223.16,
+      "push_latency_ms": {
+        "mean": 0.7897,
+        "p50": 0.7307,
+        "p95": 1.7204,
+        "p99": 2.517
+      },
+      "verify_integrity_ms": {
+        "mean": 1.5588,
+        "p50": 1.5305,
+        "p95": 1.5514
+      },
+      "tracked_buffer_mb": 15.0,
+      "configured_total_cap_mb": 32.0,
+      "peak_tracemalloc_mb": 0.346,
+      "evicted_total": 1920,
+      "integrity_failures": 0
+    },
+    {
+      "num_feeds": 16,
+      "capacity_n": 30,
+      "frames_per_feed": 300,
+      "total_frames_processed": 4800,
+      "frame_size_bytes": 32768,
+      "max_memory_mb_per_feed": 4.0,
+      "wall_elapsed_s": 0.6171,
+      "aggregate_fps": 7778.14,
+      "per_feed_fps": 486.13,
+      "push_latency_ms": {
+        "mean": 1.9687,
+        "p50": 1.9516,
+        "p95": 3.8864,
+        "p99": 5.6312
+      },
+      "verify_integrity_ms": {
+        "mean": 0.754,
+        "p50": 0.7298,
+        "p95": 0.8358
+      },
+      "tracked_buffer_mb": 15.0,
+      "configured_total_cap_mb": 64.0,
+      "peak_tracemalloc_mb": 0.468,
+      "evicted_total": 4320,
+      "integrity_failures": 0
+    },
+    {
+      "num_feeds": 16,
+      "capacity_n": 60,
+      "frames_per_feed": 300,
+      "total_frames_processed": 4800,
+      "frame_size_bytes": 32768,
+      "max_memory_mb_per_feed": 4.0,
+      "wall_elapsed_s": 0.5185,
+      "aggregate_fps": 9258.08,
+      "per_feed_fps": 578.63,
+      "push_latency_ms": {
+        "mean": 1.6412,
+        "p50": 1.5907,
+        "p95": 3.4737,
+        "p99": 4.9615
+      },
+      "verify_integrity_ms": {
+        "mean": 1.6287,
+        "p50": 1.5841,
+        "p95": 1.8709
+      },
+      "tracked_buffer_mb": 30.0,
+      "configured_total_cap_mb": 64.0,
+      "peak_tracemalloc_mb": 0.68,
+      "evicted_total": 3840,
+      "integrity_failures": 0
+    }
+  ]
+}

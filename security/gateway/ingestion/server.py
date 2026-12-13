@@ -20,6 +20,10 @@ for _p in (_repo_root, _security_dir):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from stream_integrity.stream_validator import StreamValidator
+try:
+    from security.stream_integrity.verified_ring_buffer import FrameVerificationResult
+except ImportError:
+    from stream_integrity.verified_ring_buffer import FrameVerificationResult
 from fusion.feed_fusion import FeedFusionEngine
 from forensics.prnu import (
     LivePRNUValidator,
@@ -107,10 +111,39 @@ def set_security_profile(profile: str):
     global AEGIS_SECURITY_PROFILE
     AEGIS_SECURITY_PROFILE = profile.lower()
 
-# Live inference stage (Week 10 Task 6, closes M2-L15): when enabled, every
-# verified frame runs through MobileNetV3 + streaming rPPG and the resulting AI
-# score is fused with the integrity signals instead of the 0.10 placeholder.
-LIVE_INFERENCE_ENABLED = os.environ.get("AEGIS_LIVE_INFERENCE", "0") == "1"
+# Live inference stage (Week 13 Task 1, closes M3-L22): default ON so stock
+# deployments verify both cryptographic feed integrity and AI content signals.
+# When disabled via an explicit, audited override, frames never claim AUTHENTIC.
+try:
+    from .live_inference import (
+        LiveInferenceStage,
+        LiveInferenceStatus,
+        LiveMetricsSink,
+        parse_live_inference_env,
+        run_startup_self_test,
+    )
+except ImportError:
+    try:
+        from live_inference import (
+            LiveInferenceStage,
+            LiveInferenceStatus,
+            LiveMetricsSink,
+            parse_live_inference_env,
+            run_startup_self_test,
+        )
+    except ImportError:
+        from security.gateway.ingestion.live_inference import (
+            LiveInferenceStage,
+            LiveInferenceStatus,
+            LiveMetricsSink,
+            parse_live_inference_env,
+            run_startup_self_test,
+        )
+
+_live_inf_cfg = parse_live_inference_env()
+LIVE_INFERENCE_ENABLED = _live_inf_cfg.enabled
+LIVE_INFERENCE_OVERRIDE_REASON = _live_inf_cfg.override_reason
+LIVE_INFERENCE_STATUS: Optional[LiveInferenceStatus] = None
 
 # Session binding / clock-skew enforcement (Week 11 Task 6). "off" keeps the legacy
 # protocol for existing clients; "enforce" is required to stop cross-session replay.
@@ -120,13 +153,6 @@ try:
     from transport.session_binding import ClockCheck, new_session_hello
 except ImportError:
     from security.transport.session_binding import ClockCheck, new_session_hello
-try:
-    from .live_inference import LiveInferenceStage, LiveMetricsSink
-except ImportError:
-    try:
-        from live_inference import LiveInferenceStage, LiveMetricsSink
-    except ImportError:
-        from security.gateway.ingestion.live_inference import LiveInferenceStage, LiveMetricsSink
 live_metrics = LiveMetricsSink.from_env()
 
 try:
@@ -136,6 +162,20 @@ except ImportError:
         from telemetry import telemetry_hub, telemetry_app, TELEMETRY_PORT
     except ImportError:
         from security.gateway.ingestion.telemetry import telemetry_hub, telemetry_app, TELEMETRY_PORT
+
+try:
+    from .quarantine import AttackTrigger, quarantine_registry
+except ImportError:
+    try:
+        from quarantine import AttackTrigger, quarantine_registry
+    except ImportError:
+        from security.gateway.ingestion.quarantine import AttackTrigger, quarantine_registry
+
+QUARANTINE_KEEP_SOCKET = os.environ.get("AEGIS_QUARANTINE_KEEP_SOCKET", "0").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
 
 
 class StreamRateLimiter:
@@ -347,11 +387,18 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
 
     rate_limiter = StreamRateLimiter(max_fps=MAX_STREAM_FPS, burst_capacity=BURST_CAPACITY)
     fusion_engine = FeedFusionEngine()
+    q_ctrl = quarantine_registry.get_or_create(
+        camera_id,
+        evidence_vault=evidence_vault,
+        alert_router=alert_router,
+    )
     inference_stage = None
+    inference_init_error = None
     if LIVE_INFERENCE_ENABLED:
         try:
             inference_stage = await asyncio.to_thread(LiveInferenceStage)
         except Exception as inf_err:
+            inference_init_error = str(inf_err)
             logger.error(f"Live inference stage unavailable for {camera_id}: {inf_err}")
 
     try:
@@ -455,8 +502,23 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                             )
                         except Exception as route_err:
                             logger.error(f"Alert routing failed for CLOCK_SKEW on {camera_id}: {route_err}")
-                    if action == "SOCKET_SEVERED":
+                    await asyncio.to_thread(
+                        q_ctrl.trigger_quarantine,
+                        AttackTrigger.REPLAY,
+                        seq,
+                        ts,
+                        frame_bytes,
+                        telemetry={"skew_ms": skew_ms, "max_skew_ms": MAX_CLOCK_SKEW_MS, "threat_type": "CLOCK_SKEW"},
+                        detail=detail,
+                        width=payload.get("width"),
+                        height=payload.get("height"),
+                        client_ip=client_ip,
+                        forensic_hash=expected_hash,
+                        existing_incident_id=skew_incident_id or "handled",
+                    )
+                    if action == "SOCKET_SEVERED" and not QUARANTINE_KEEP_SOCKET:
                         break
+                    continue
 
             # 1. Validate Timestamp and Sequence (Catch Replay/Drop attacks)
             anomalies = stream_validator.check(seq, ts)
@@ -499,11 +561,28 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     except Exception as route_err:
                         pass
 
+                await asyncio.to_thread(
+                    q_ctrl.trigger_quarantine,
+                    AttackTrigger.REPLAY,
+                    seq,
+                    ts,
+                    frame_bytes,
+                    telemetry={"anomalies": anomaly_details, "threat_type": "SEQUENCE_ANOMALY"},
+                    detail=f"Sequence anomaly detected: {'; '.join(anomaly_details)}",
+                    width=payload.get("width"),
+                    height=payload.get("height"),
+                    client_ip=client_ip if "client_ip" in locals() else "127.0.0.1",
+                    forensic_hash=expected_hash,
+                    existing_incident_id=incident_id or "handled",
+                )
+
                 if AEGIS_SECURITY_PROFILE == "prod":
                     print(f"[!] INTEGRITY COMPROMISED (Network Attack) on {camera_id}:")
                     for a in anomalies:
                         print(f"    -> {a.kind}: {a.detail}")
-                    print(f"[*] SEVERING CONNECTION to {camera_id}")
+                    action_lbl = "STREAM_QUARANTINED" if QUARANTINE_KEEP_SOCKET else "SOCKET_SEVERED"
+                    if not QUARANTINE_KEEP_SOCKET:
+                        print(f"[*] SEVERING CONNECTION to {camera_id}")
                     await telemetry_hub.broadcast({
                         "timestamp": time.time(),
                         "camera_id": camera_id,
@@ -511,11 +590,15 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "status": "COMPROMISED",
                         "threat_type": "SEQUENCE_ANOMALY",
                         "profile": "prod",
-                        "action": "SOCKET_SEVERED",
+                        "action": action_lbl,
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": "; ".join(anomaly_details),
                         "incident_id": incident_id,
                     })
-                    break  # Drop connection instantly in prod mode
+                    if not QUARANTINE_KEEP_SOCKET:
+                        break  # Drop connection instantly in prod mode
+                    continue
                 else:
                     print(f"[*] DEV AUDIT: Sequence anomaly on {camera_id} at seq {seq} ({'; '.join(anomaly_details)}). Passing through in dev mode.")
                     await telemetry_hub.broadcast({
@@ -526,9 +609,13 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "threat_type": "SEQUENCE_ANOMALY",
                         "profile": "dev",
                         "action": "AUDIT_LOGGED",
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": "; ".join(anomaly_details),
                         "incident_id": incident_id,
                     })
+                    if QUARANTINE_KEEP_SOCKET:
+                        continue
                 
             # 2. Validate Cryptographic Hash Chain (Catch Deepfake Splicing)
             if not hash_validator.validate_frame(frame_bytes, expected_hash):
@@ -572,11 +659,31 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     except Exception as route_err:
                         pass
 
+                await asyncio.to_thread(
+                    q_ctrl.trigger_quarantine,
+                    AttackTrigger.HASH_CHAIN_BREAK,
+                    seq,
+                    ts,
+                    frame_bytes,
+                    telemetry={
+                        "expected_hash": expected_hash,
+                        "calculated_hash": hash_validator.current_hash,
+                    },
+                    detail=f"Cryptographic hash chain broken at sequence #{seq}.",
+                    width=payload.get("width"),
+                    height=payload.get("height"),
+                    client_ip=client_ip if "client_ip" in locals() else "127.0.0.1",
+                    forensic_hash=expected_hash,
+                    existing_incident_id=incident_id or "handled",
+                )
+
                 if AEGIS_SECURITY_PROFILE == "prod":
                     print(f"[!] INTEGRITY COMPROMISED (Splicing Attack) on {camera_id}: Hash mismatch at seq {seq}")
                     print(f"[*] Expected Hash: {expected_hash}")
                     print(f"[*] Server Calculated Hash (from client frame): {hash_validator.current_hash}")
-                    print(f"[*] SEVERING CONNECTION to {camera_id}")
+                    action_lbl = "STREAM_QUARANTINED" if QUARANTINE_KEEP_SOCKET else "SOCKET_SEVERED"
+                    if not QUARANTINE_KEEP_SOCKET:
+                        print(f"[*] SEVERING CONNECTION to {camera_id}")
                     await telemetry_hub.broadcast({
                         "timestamp": time.time(),
                         "camera_id": camera_id,
@@ -586,11 +693,15 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "status": "COMPROMISED",
                         "threat_type": "HASH_CHAIN_BREAK",
                         "profile": "prod",
-                        "action": "SOCKET_SEVERED",
+                        "action": action_lbl,
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": f"Cryptographic hash chain broken at seq {seq}",
                         "incident_id": incident_id,
                     })
-                    break  # Drop connection instantly in prod mode
+                    if not QUARANTINE_KEEP_SOCKET:
+                        break  # Drop connection instantly in prod mode
+                    continue
                 else:
                     print(f"[*] DEV AUDIT: Hash mismatch on {camera_id} at seq {seq}. Passing through in dev mode.")
                     await telemetry_hub.broadcast({
@@ -603,9 +714,13 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "threat_type": "HASH_CHAIN_BREAK",
                         "profile": "dev",
                         "action": "AUDIT_LOGGED",
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": f"Cryptographic hash chain broken at seq {seq}",
                         "incident_id": incident_id,
                     })
+                    if QUARANTINE_KEEP_SOCKET:
+                        continue
 
             # 3. Validate Physical Sensor PRNU Fingerprint (Catch AI Generative Media & Foreign Sensor Injections)
             width = payload.get('width')
@@ -657,10 +772,27 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                     except Exception as route_err:
                         pass
 
+                await asyncio.to_thread(
+                    q_ctrl.trigger_quarantine,
+                    AttackTrigger.PRNU_SPLICE,
+                    seq,
+                    ts,
+                    frame_bytes,
+                    telemetry={"prnu_pce": round(pce, 2), "prnu_threshold": PRNU_PCE_THRESHOLD, "hash": expected_hash},
+                    detail=f"Hardware PRNU sensor mismatch: {prnu_msg}",
+                    width=width,
+                    height=height,
+                    client_ip=client_ip if "client_ip" in locals() else "127.0.0.1",
+                    forensic_hash=expected_hash,
+                    existing_incident_id=incident_id or "handled",
+                )
+
                 if AEGIS_SECURITY_PROFILE == "prod":
                     print(f"[!] INTEGRITY COMPROMISED (Hardware Sensor Mismatch / PRNU Splice) on {camera_id}:")
                     print(f"    -> {prnu_msg}")
-                    print(f"[*] SEVERING CONNECTION to {camera_id}")
+                    action_lbl = "STREAM_QUARANTINED" if QUARANTINE_KEEP_SOCKET else "SOCKET_SEVERED"
+                    if not QUARANTINE_KEEP_SOCKET:
+                        print(f"[*] SEVERING CONNECTION to {camera_id}")
                     await telemetry_hub.broadcast({
                         "timestamp": time.time(),
                         "camera_id": camera_id,
@@ -670,11 +802,15 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "status": "COMPROMISED",
                         "threat_type": "PRNU_SENSOR_MISMATCH",
                         "profile": "prod",
-                        "action": "SOCKET_SEVERED",
+                        "action": action_lbl,
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": prnu_msg,
                         "incident_id": incident_id,
                     })
-                    break  # Drop connection instantly in prod mode
+                    if not QUARANTINE_KEEP_SOCKET:
+                        break  # Drop connection instantly in prod mode
+                    continue
                 else:
                     print(f"[*] DEV AUDIT: PRNU sensor mismatch on {camera_id} at seq {seq} (PCE={pce:.2f}). Passing through in dev mode.")
                     await telemetry_hub.broadcast({
@@ -687,30 +823,123 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "threat_type": "PRNU_SENSOR_MISMATCH",
                         "profile": "dev",
                         "action": "AUDIT_LOGGED",
+                        "quarantine_state": q_ctrl.state.value,
+                        "quarantined": q_ctrl.is_quarantined,
                         "detail": prnu_msg,
                         "incident_id": incident_id,
                     })
+                    if QUARANTINE_KEEP_SOCKET:
+                        continue
             else:
-                # AI content score: real edge-model + rPPG inference when enabled,
-                # otherwise the legacy 0.10 placeholder (transport-only mode).
-                ai_score = 0.10
+                # AI content verification: enabled by default; refuse AUTHENTIC /
+                # content_verified=True whenever inference is unloaded, errored, or overridden.
                 inference = None
-                if inference_stage is not None:
+                content_verified = False
+                ai_score: Optional[float] = None
+                combined_score: Optional[float] = None
+                integrity_score = 0.0
+                verdict = "INTEGRITY_ONLY"
+                ai_source = "disabled_override"
+                inf_err_msg: Optional[str] = inference_init_error
+
+                if not LIVE_INFERENCE_ENABLED:
+                    reason = LIVE_INFERENCE_OVERRIDE_REASON or "override"
+                    detail_msg = f"Frame {seq} integrity verified ONLY (AI inference disabled: {reason})"
+                elif inference_stage is None:
+                    verdict = "INTEGRITY_UNKNOWN"
+                    combined_score = 1.0
+                    ai_source = "inference_error"
+                    detail_msg = f"Frame {seq} content verification failed: {inf_err_msg or 'model_not_loaded'}"
+                else:
                     try:
                         inference = await asyncio.to_thread(inference_stage.process, frame_bytes, width, height)
-                        ai_score = inference.ai_score
+                        if inference.error:
+                            inf_err_msg = inference.error
+                            verdict = "INTEGRITY_UNKNOWN"
+                            combined_score = 1.0
+                            ai_source = "inference_error"
+                            detail_msg = f"Frame {seq} content verification failed: {inference.error}"
+                        else:
+                            fused = fusion_engine.fuse(
+                                hash_chain_ok=True,
+                                integrity_anomalies=[],
+                                prnu_ok=True,
+                                prnu_pce=pce if pce > 0 else 100.0,
+                                ai_score=inference.ai_score,
+                            )
+                            ai_score = inference.ai_score
+                            combined_score = fused.combined_score
+                            integrity_score = fused.integrity_score
+                            content_verified = not inference.warming_up
+                            verdict = fused.verdict
+                            if inference.warming_up and verdict == "AUTHENTIC":
+                                verdict = "UNCERTAIN"
+                            ai_source = "edge_inference"
+                            state_lbl = "content verified" if content_verified else "AI warming up"
+                            detail_msg = f"Frame {seq} verified ({state_lbl}, Verdict: {verdict})"
                     except Exception as inf_err:
+                        inf_err_msg = str(inf_err)
                         logger.warning(f"Live inference failed on {camera_id} seq {seq}: {inf_err}")
-                # Compute fused verdict (integrity intact + AI content score)
-                fused = fusion_engine.fuse(
-                    hash_chain_ok=True,
-                    integrity_anomalies=[],
-                    prnu_ok=True,
-                    prnu_pce=pce if pce > 0 else 100.0,
-                    ai_score=ai_score,
-                )
+                        verdict = "INTEGRITY_UNKNOWN"
+                        combined_score = 1.0
+                        ai_source = "inference_error"
+                        detail_msg = f"Frame {seq} content verification failed: {inf_err}"
+
+                df_incident_id: Optional[str] = None
+                if verdict == "SYNTHETIC":
+                    df_res = await asyncio.to_thread(
+                        q_ctrl.trigger_quarantine,
+                        AttackTrigger.DEEPFAKE_BREACH,
+                        seq,
+                        ts,
+                        frame_bytes,
+                        telemetry={
+                            "ai_score": ai_score,
+                            "combined_score": combined_score,
+                            "spatial": inference.spatial_score if inference is not None else None,
+                            "rppg": inference.rppg_score if inference is not None else None,
+                            "prnu_pce": round(pce, 2) if pce > 0 else 0.0,
+                        },
+                        detail=f"Deepfake breach detected at seq {seq} (ai_score={ai_score})",
+                        width=width,
+                        height=height,
+                        client_ip=client_ip if "client_ip" in locals() else "127.0.0.1",
+                        forensic_hash=expected_hash,
+                    )
+                    df_incident_id = df_res.get("incident_id")
+                elif verdict == "AUTHENTIC" and content_verified:
+                    q_ctrl.record_authentic_frame(
+                        seq,
+                        ts,
+                        frame_bytes,
+                        width=width,
+                        height=height,
+                        chain_hash=expected_hash,
+                        verification=FrameVerificationResult(
+                            hash_chain_ok=True,
+                            timestamp_ok=True,
+                            prnu_ok=True,
+                            content_verified=content_verified,
+                            verdict=verdict,
+                            content_score=ai_score,
+                            prnu_pce=pce if pce > 0 else None,
+                            combined_score=combined_score,
+                            model_version=getattr(inference, "model_version", None),
+                        ),
+                    )
+                elif verdict == "UNCERTAIN":
+                    q_ctrl.record_warmup_frame(
+                        seq,
+                        ts,
+                        frame_bytes,
+                        width=width,
+                        height=height,
+                    )
+
                 proc_ms = (time.perf_counter() - t_frame_start) * 1000.0
-                if pce > 0:
+                if verdict == "SYNTHETIC":
+                    print(f"[!] DEEPFAKE BREACH on {camera_id} at seq {seq} (ai_score={ai_score}, {proc_ms:.1f}ms) -> STREAM_QUARANTINED.")
+                elif pce > 0:
                     print(f"[OK] Frame {seq} verified (Cryptographic Hash + Sensor PCE={pce:.2f}, {proc_ms:.1f}ms) from {camera_id}.")
                 else:
                     print(f"[OK] Frame {seq} mathematically verified ({proc_ms:.1f}ms) from {camera_id}.")
@@ -724,7 +953,8 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                         "proc_ms": round(proc_ms, 3),
                         "e2e_ms": round((done_at - float(sent_at)) * 1000.0, 3) if isinstance(sent_at, (int, float)) else None,
                         "ai_score": ai_score,
-                        "verdict": fused.verdict,
+                        "content_verified": content_verified,
+                        "verdict": verdict,
                         "prnu_pce": round(pce, 2),
                     }
                     if inference is not None:
@@ -739,25 +969,32 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
                             "rppg_status": inference.rppg_status,
                         })
                     live_metrics.record(stream_id, row)
-                await telemetry_hub.broadcast({
+                event_payload = {
                     "timestamp": time.time(),
                     "camera_id": camera_id,
                     "seq": seq,
                     "hash": expected_hash,
                     "prnu_pce": round(pce, 2) if pce > 0 else 0.0,
-                    "status": "VALID",
-                    "verdict": fused.verdict,
-                    "combined_score": fused.combined_score,
-                    "integrity_score": fused.integrity_score,
-                    "integrity_ok": fused.integrity_ok,
+                    "status": "COMPROMISED" if verdict == "SYNTHETIC" else "VALID",
+                    "verdict": verdict,
+                    "content_verified": content_verified,
+                    "combined_score": combined_score,
+                    "integrity_score": integrity_score,
+                    "integrity_ok": verdict != "INTEGRITY_UNKNOWN",
                     "profile": AEGIS_SECURITY_PROFILE,
-                    "action": "FORWARDED",
-                    "detail": f"Frame {seq} mathematically verified (Verdict: {fused.verdict})",
+                    "action": "STREAM_QUARANTINED" if verdict == "SYNTHETIC" else "FORWARDED",
+                    "quarantine_state": q_ctrl.state.value,
+                    "quarantined": q_ctrl.is_quarantined,
+                    "detail": detail_msg,
                     "processing_ms": round(proc_ms, 2),
                     "ai_score": ai_score,
-                    "ai_source": "edge_inference" if inference is not None else "placeholder",
+                    "ai_source": ai_source,
                     "inference": inference.to_dict() if inference is not None else None,
-                })
+                }
+                if verdict == "SYNTHETIC":
+                    event_payload["threat_type"] = "DEEPFAKE_BREACH"
+                    event_payload["incident_id"] = df_incident_id
+                await telemetry_hub.broadcast(event_payload)
             
     except Exception as e:
         print(f"[-] Connection error with {camera_id}: {e}")
@@ -775,7 +1012,75 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
             pass
 
 
+def initialize_live_inference() -> LiveInferenceStatus:
+    """Validates live-inference policy and executes fail-loud startup self-test."""
+    global LIVE_INFERENCE_ENABLED, LIVE_INFERENCE_OVERRIDE_REASON, LIVE_INFERENCE_STATUS
+
+    cfg = parse_live_inference_env({**os.environ, "AEGIS_SECURITY_PROFILE": AEGIS_SECURITY_PROFILE})
+    LIVE_INFERENCE_ENABLED = cfg.enabled
+    LIVE_INFERENCE_OVERRIDE_REASON = cfg.override_reason
+
+    if not cfg.config_valid:
+        status = LiveInferenceStatus(
+            enabled=False,
+            loaded=False,
+            mode="failed",
+            override_reason=cfg.override_reason,
+            self_test_passed=False,
+            error=cfg.error,
+        )
+        LIVE_INFERENCE_STATUS = status
+        telemetry_hub.set_inference_state(status.to_dict())
+        print(f"FATAL: {cfg.error}", file=sys.stderr)
+        sys.exit(1)
+
+    if not cfg.enabled:
+        status = LiveInferenceStatus(
+            enabled=False,
+            loaded=False,
+            mode="integrity_only_override",
+            override_reason=cfg.override_reason,
+            self_test_passed=False,
+            error=None,
+        )
+        LIVE_INFERENCE_STATUS = status
+        telemetry_hub.set_inference_state(status.to_dict())
+        logger.warning(
+            "[AUDIT] Live AI inference disabled via explicit override (reason=%s); "
+            "gateway will NOT emit AUTHENTIC/content_verified verdicts.",
+            cfg.override_reason,
+        )
+        print(f"[AEGIS GATEWAY] AUDIT OVERRIDE: Live AI inference disabled (reason={cfg.override_reason}); content_verified=False.")
+        return status
+
+    try:
+        status = run_startup_self_test()
+    except Exception as exc:
+        status = LiveInferenceStatus(
+            enabled=True,
+            loaded=False,
+            mode="failed",
+            model_path=str(os.environ.get("AEGIS_EDGE_MODEL_PATH") or ""),
+            self_test_passed=False,
+            error=str(exc),
+        )
+        LIVE_INFERENCE_STATUS = status
+        telemetry_hub.set_inference_state(status.to_dict())
+        print(f"FATAL: Live AI inference startup self-test failed: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    LIVE_INFERENCE_STATUS = status
+    telemetry_hub.set_inference_state(status.to_dict())
+    print(
+        f"[AEGIS GATEWAY] Live AI Inference ACTIVE: {status.model_version} "
+        f"(sha256={status.model_sha256[:12]}..., self_test=PASS)"
+    )
+    return status
+
+
 async def start_server():
+    initialize_live_inference()
+
     cert_dir = os.path.join(os.path.dirname(__file__), '..', '..', 'transport', 'certs')
     server_cert = os.path.join(cert_dir, 'server.crt')
     server_key = os.path.join(cert_dir, 'server.key')

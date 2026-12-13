@@ -26,7 +26,19 @@ def test_live_ingestion():
 
     print("[SYSTEM] Booting Ingestion Server in background...")
     server_proc = run_server()
-    time.sleep(2) # Wait for server to bind port
+    deadline = time.time() + 30.0
+    while time.time() < deadline:
+        if server_proc.poll() is not None:
+            out, err = server_proc.communicate()
+            raise RuntimeError(f"Ingestion server exited early ({server_proc.returncode}): {err.decode(errors='ignore')}")
+        try:
+            with socket.create_connection((HOST, PORT), timeout=0.5):
+                break
+        except OSError:
+            time.sleep(0.25)
+    else:
+        server_proc.kill()
+        raise RuntimeError(f"Ingestion server did not bind {HOST}:{PORT} within 30s")
     
     cert_dir = os.path.join(os.path.dirname(__file__), '..', 'transport', 'certs')
     client_cert = os.path.join(cert_dir, 'client.crt')
