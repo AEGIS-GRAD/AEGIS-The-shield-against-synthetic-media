@@ -225,7 +225,24 @@ def test_continuous_prnu_stream_monitoring_e2e():
             }
             conn.sendall((json.dumps(payload) + "\n").encode('utf-8'))
             time.sleep(0.05)
-            
+
+        # The genuine frames must have been ACCEPTED (Month 4 Task 6): a gateway that
+        # severs here is rejecting camera-001's own sensor (the pre-Month-4 enrolled
+        # baseline came from synthetic noise and did exactly that), and the splice
+        # check below would then pass for the wrong reason.
+        time.sleep(0.5)
+        conn.setblocking(False)
+        try:
+            early = conn.recv(1024)
+            assert early != b'', "Gateway severed camera-001's genuine frames before the splice"
+        except (ssl.SSLWantReadError, BlockingIOError):
+            pass  # open and silent: the genuine frames were accepted
+        except (ConnectionResetError, ConnectionAbortedError) as exc:
+            raise AssertionError(f"Gateway severed camera-001's genuine frames before the splice: {exc}")
+        finally:
+            conn.setblocking(True)
+            conn.settimeout(3.0)
+
         # Frame 4: INJECT FOREIGN SENSOR FRAME (PRNU Splice)
         # We craft a FORGED HASH that matches the spliced frame bytes perfectly
         # If the server only checked hash-chains, this frame would PASS.

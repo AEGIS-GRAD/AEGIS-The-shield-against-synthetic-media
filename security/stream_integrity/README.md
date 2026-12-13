@@ -59,4 +59,4 @@ Exits `0` if the stream is intact, `1` if any anomaly was found.
 cd security/stream_integrity && pip install -r requirements.txt && pytest tests/ -v
 ```
 
-Unit tests cover each anomaly type with hand-made sequences. Integration tests generate the tampered streams from `eval/scripts/generate_attack_streams.py`, and check that the clean stream passes, every `carried` attack is flagged starting at its first tampered frame, and every `forged` attack passes. These are skipped if OpenCV isn't installed.
+Unit tests cover each anomaly type with hand-made sequences. Integration tests generate the real-byte tampered streams from `security/attacks/generate_attack_streams.py`, and check that the clean stream passes, every `carried` attack is flagged starting at its first tampered frame, and every `forged` attack passes. These are skipped if OpenCV isn't installed.
