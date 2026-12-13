@@ -126,6 +126,8 @@ class ForensicClaim(BaseModel):
     operating_conditions: Optional[OperatingConditions] = None
     coverage_gap: bool = False
     evidence_hash: Optional[str] = None
+    evidence_artifacts: Optional[Dict[str, Any]] = None
+    artifact_hashes: Dict[str, str] = Field(default_factory=dict)
     timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     @property

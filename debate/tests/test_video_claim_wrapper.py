@@ -159,3 +159,135 @@ def test_clip10_strong_synthetic_with_heatmap_evidence():
     sm = claim.observational_metrics.spatial
     assert sm.suspicious_frame_ratio == pytest.approx(1.0, abs=0.01)
     assert "strong" in claim.claim.lower() or "blending" in claim.claim.lower()
+
+
+# ─── Task 5: 10+ clip pipeline + disagreement + vault tamper verification ─────
+@pytest.mark.parametrize("clip_idx,disagree_mode", [
+    (1, "none"),
+    (2, "none"),
+    (3, "syncnet_disagrees"),
+    (4, "rppg_disagrees"),
+    (5, "syncnet_disagrees"),
+    (6, "rppg_disagrees"),
+    (7, "none"),
+    (8, "none"),
+    (9, "syncnet_disagrees"),
+    (10, "rppg_disagrees"),
+    (11, "none"),
+])
+def test_task5_hashed_gradcam_artifacts_flow_to_judge_and_vault(tmp_path, clip_idx, disagree_mode):
+    """
+    Verifies across 11 clips (including SyncNet and rPPG disagreement cases) that
+    heatmaps[], timeline[], dominant_region, and artifact_hashes flow unchanged
+    into ForensicClaim, JudgeAgent, SurveillanceEvidenceVault, and aegis_verify.
+    """
+    import base64
+    import hashlib
+    import json
+    import zipfile
+    from debate.claim_wrapper import wrap_video_detector_outputs
+    from debate.judge_agent import JudgeAgent
+    from security.forensics.evidence_vault import SurveillanceEvidenceVault
+    from tools.evidence_verifier.aegis_verify import verify_bundle
+
+    png_bytes = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    png_b64 = base64.b64encode(png_bytes).decode("utf-8")
+    png_sha = hashlib.sha256(png_bytes).hexdigest()
+
+    scores = [0.72, 0.78, 0.81, 0.74, 0.69] if disagree_mode == "none" else [0.18, 0.21, 0.19, 0.22, 0.20]
+    overall = round(sum(scores) / len(scores), 4)
+    timeline = [
+        {
+            "frame_index": i,
+            "orig_frame_index": i * 10,
+            "timestamp_sec": round(i * 0.333, 3),
+            "fake_score": s,
+            "is_flagged": s >= 0.65,
+        }
+        for i, s in enumerate(scores)
+    ]
+    heatmaps = [
+        {
+            "frame_index": 2,
+            "orig_frame_index": 20,
+            "timestamp_sec": 0.666,
+            "fake_score": scores[2],
+            "region": "jaw/mouth",
+            "crop_bbox": [10, 10, 100, 100],
+            "overlay_b64": png_b64,
+            "sha256": png_sha,
+        }
+    ]
+    artifact_hashes = {
+        "timeline_sha256": hashlib.sha256(json.dumps(timeline, sort_keys=True).encode("utf-8")).hexdigest(),
+        "heatmaps_sha256": hashlib.sha256(json.dumps(heatmaps, sort_keys=True).encode("utf-8")).hexdigest(),
+    }
+
+    vc_resp = {
+        "job_id": f"task5-clip-{clip_idx}",
+        "confidence": overall,
+        "raw_score": overall,
+        "model_version": "efficientnet-b0-df40-v1.0",
+        "evidence": {
+            "claim": "Blending artifacts around jaw/mouth in frames 0-40.",
+            "flags": ["high_fake_probability"] if overall >= 0.65 else ["authentic_frames"],
+            "frame_scores": scores,
+            "flagged_range": "frames 0-40" if overall >= 0.65 else None,
+            "dominant_region": "jaw/mouth",
+            "heatmaps": heatmaps,
+            "timeline": timeline,
+            "artifact_hashes": artifact_hashes,
+        },
+    }
+
+    raw_responses = {"video-classifier": vc_resp}
+    if disagree_mode == "syncnet_disagrees":
+        raw_responses["syncnet"] = {
+            "job_id": f"task5-clip-{clip_idx}",
+            "confidence": 0.88,
+            "raw_score": 0.88,
+            "model_version": "syncnet-v1.3",
+            "evidence": {"claim": "Lip movement desynchronized from audio.", "flags": ["av_desync"]},
+        }
+    elif disagree_mode == "rppg_disagrees":
+        raw_responses["rppg"] = {
+            "job_id": f"task5-clip-{clip_idx}",
+            "confidence": 0.84,
+            "raw_score": 0.84,
+            "model_version": "rppg-chrom-v1",
+            "evidence": {"claim": "No coherent pulse signal detected.", "flags": ["weak_bvp"]},
+        }
+
+    claims = wrap_video_detector_outputs(raw_responses)
+    vc_claim = next(c for c in claims if c.detector_id == "video-classifier")
+    assert vc_claim.evidence_artifacts is not None
+    assert vc_claim.evidence_artifacts["dominant_region"] == "jaw/mouth"
+    assert vc_claim.artifact_hashes == artifact_hashes
+    if overall >= 0.65:
+        assert "jaw/mouth" in vc_claim.claim
+
+    judge = JudgeAgent(mode="deterministic")
+    report = judge.judge_file(raw_responses=raw_responses, job_id=f"task5-clip-{clip_idx}")
+    assert report.verdict is not None
+
+    vault = SurveillanceEvidenceVault(vault_dir=tmp_path / f"vault_{clip_idx}", signing_key=b"test-key-32-bytes-long-secret-01")
+    rec = vault.store_verification(
+        job_id=f"task5-clip-{clip_idx}",
+        modality="video",
+        input_filename=f"clip_{clip_idx}.mp4",
+        input_bytes=b"fake-video-bytes",
+        verdict=report.verdict.final_verdict.value,
+        calibrated_score=report.verdict.calibrated_score,
+        detector_outputs=[{"detector": "video-classifier", **vc_resp}],
+        model_versions={"video-classifier": "efficientnet-b0-df40-v1.0"},
+        judge_transcript=report.model_dump(),
+    )
+    bundle_zip = vault.export_signed_bundle(rec.verification_id, tmp_path / f"bundle_{clip_idx}.zip")
+    res = verify_bundle(bundle_zip, signing_key=b"test-key-32-bytes-long-secret-01")
+    assert res.is_valid is True, res.error_reason
+
+    with zipfile.ZipFile(bundle_zip, "r") as zf:
+        assert "artifacts/heatmaps/frame_20.png" in zf.namelist()
+        assert "artifacts/timeline.json" in zf.namelist()

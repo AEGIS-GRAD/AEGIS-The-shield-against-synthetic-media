@@ -81,7 +81,7 @@
 
 ## 5. Residual Risks & Ongoing Tracking
 
-The final residual-risk register (R-01 to R-14) is in [`THREAT_MODEL_full.md` section 7.7](THREAT_MODEL_full.md); the Month 3 pen-test (77 vectors, 28 working attacks fixed) is in [`security/docs/month3_pentest_log.md`](../../security/docs/month3_pentest_log.md). The highest open risks are R-01 (service key in the browser), R-02 (detector auth gaps), R-04 (Ed25519 sealing not provisioned) and R-06 (adaptive adversarial ML).
+The final residual-risk register (R-01 to R-14) is in [`THREAT_MODEL_full.md` section 7.7](THREAT_MODEL_full.md); the Month 3 pen-test (77 vectors, 28 working attacks fixed) is in [`security/docs/week12/task01_month3_pentest_log.md`](../../security/docs/week12/task01_month3_pentest_log.md). The highest open risks are R-01 (service key in the browser), R-02 (detector auth gaps), R-04 (Ed25519 sealing not provisioned) and R-06 (adaptive adversarial ML).
 
 1. **Open-Domain Adversarial Perturbations (AML.T0015):** While multi-modal corroboration (audio + video + rPPG + text) prevents single-model evasion, white-box adaptive perturbations remain an active research challenge tracked as Partial/Residual.
 2. **C2PA Root Private Key Compromise:** Addressed via standard PKI key management practices; production deployment requires Hardware Security Modules (HSM) and automated certificate revocation (CRL/OCSP).

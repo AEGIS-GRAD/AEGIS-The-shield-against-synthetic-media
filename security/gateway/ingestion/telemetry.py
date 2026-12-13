@@ -37,6 +37,14 @@ try:
 except ImportError:
     HAS_PROMETHEUS = False
 
+try:
+    from .quarantine import quarantine_registry
+except ImportError:
+    try:
+        from quarantine import quarantine_registry
+    except ImportError:
+        from security.gateway.ingestion.quarantine import quarantine_registry
+
 logger = logging.getLogger("aegis.ingestion.telemetry")
 
 TELEMETRY_PORT = int(os.environ.get("AEGIS_TELEMETRY_PORT", "8444"))
@@ -100,6 +108,11 @@ else:
     metrics_app = None
 
 
+class QuarantineReleaseRequest(BaseModel):
+    operator_id: str = Field(default="soc-operator", min_length=1, max_length=128)
+    reason: str = Field(default="Manual SOC clearance", min_length=1, max_length=512)
+
+
 class AttackInjectRequest(BaseModel):
     attack_type: str = Field(
         default="prnu_splice",
@@ -121,6 +134,22 @@ class IngestionTelemetryHub:
         self._lock = asyncio.Lock()
         self.total_frames_processed = 0
         self.total_breaches_detected = 0
+        self.inference_state: Dict[str, Any] = {
+            "enabled": True,
+            "loaded": False,
+            "mode": "initializing",
+            "model_version": None,
+            "model_sha256": None,
+            "override_reason": None,
+            "self_test_passed": False,
+            "error": None,
+        }
+
+    def set_inference_state(self, state: Dict[str, Any]) -> None:
+        self.inference_state = dict(state)
+
+    def get_inference_state(self) -> Dict[str, Any]:
+        return dict(self.inference_state)
 
     async def broadcast(self, event: Dict[str, Any]):
         """Publish an event to all connected SSE clients and the history buffer."""
@@ -217,10 +246,13 @@ if HAS_PROMETHEUS and metrics_app is not None:
 async def health():
     profile = os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower()
     stats = telemetry_hub.get_stats()
+    inf_state = telemetry_hub.get_inference_state()
+    overall = "degraded" if inf_state.get("mode") == "failed" else "healthy"
     return {
-        "status": "healthy",
+        "status": overall,
         "service": "aegis-ingestion-telemetry",
         "profile": profile,
+        "live_inference": inf_state,
         **stats
     }
 
@@ -228,6 +260,71 @@ async def health():
 @telemetry_app.get("/telemetry/recent")
 async def recent_events():
     return JSONResponse(content=list(telemetry_hub.history))
+
+
+def _soc_authorized(token: Optional[str]) -> bool:
+    """Authorizes SOC-only quarantine inspection and manual release endpoints."""
+    if os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower() != "prod":
+        return True
+    expected = os.environ.get("AEGIS_SOC_TOKEN") or os.environ.get("INTERNAL_API_KEY", "")
+    return bool(expected) and bool(token) and hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8"))
+
+
+@telemetry_app.get("/live/frame/{camera_id}")
+async def public_live_frame(camera_id: str):
+    """
+    Attacker-facing / public live frame feed.
+    Strictly returns only frame pixels and display sequence/timestamp metadata —
+    NEVER exposes quarantine flags, triggers, or SOC incident details.
+    """
+    ctrl = quarantine_registry.get(camera_id)
+    if ctrl is None:
+        raise HTTPException(status_code=404, detail=f"No live feed for camera '{camera_id}'.")
+    frame = ctrl.next_public_frame()
+    if frame is None:
+        raise HTTPException(status_code=404, detail=f"No frames available for camera '{camera_id}'.")
+    return JSONResponse(content=frame.to_public_dict())
+
+
+@telemetry_app.get("/telemetry/quarantine")
+async def list_quarantine_states(x_soc_token: Optional[str] = Header(None, alias="X-SOC-Token")):
+    """SOC-only overview of quarantine states across all monitored cameras."""
+    if not _soc_authorized(x_soc_token):
+        raise HTTPException(status_code=403, detail="SOC authorization required.")
+    return JSONResponse(content={"cameras": quarantine_registry.list_soc_states()})
+
+
+@telemetry_app.get("/telemetry/quarantine/{camera_id}")
+async def get_camera_quarantine_state(
+    camera_id: str,
+    x_soc_token: Optional[str] = Header(None, alias="X-SOC-Token"),
+):
+    """SOC-only quarantine state detail for a single camera."""
+    if not _soc_authorized(x_soc_token):
+        raise HTTPException(status_code=403, detail="SOC authorization required.")
+    ctrl = quarantine_registry.get(camera_id)
+    if ctrl is None:
+        raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' has no registered quarantine controller.")
+    return JSONResponse(content=ctrl.get_soc_state())
+
+
+@telemetry_app.post("/telemetry/quarantine/{camera_id}/release")
+async def release_camera_quarantine(
+    camera_id: str,
+    body: QuarantineReleaseRequest,
+    x_soc_token: Optional[str] = Header(None, alias="X-SOC-Token"),
+):
+    """SOC-only manual release from QUARANTINED -> RELEASED."""
+    if not _soc_authorized(x_soc_token):
+        raise HTTPException(status_code=403, detail="SOC authorization required.")
+    ctrl = quarantine_registry.get(camera_id)
+    if ctrl is None:
+        raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' has no registered quarantine controller.")
+    try:
+        ctrl.release_manual(body.operator_id, reason=body.reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return JSONResponse(content=ctrl.get_soc_state())
 
 
 @telemetry_app.get("/telemetry/stream")
@@ -246,6 +343,7 @@ async def stream_telemetry(request: Request):
                 "event": "CONNECTED",
                 "timestamp": time.time(),
                 "profile": profile,
+                "live_inference": telemetry_hub.get_inference_state(),
                 "message": f"AEGIS Ingestion Telemetry attached. Active profile: {profile.upper()}."
             }
             yield f"data: {json.dumps(initial_payload)}\n\n"

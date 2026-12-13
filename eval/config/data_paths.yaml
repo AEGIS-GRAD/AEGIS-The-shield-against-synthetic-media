@@ -93,3 +93,141 @@ video_generalization:
   metrics:
     far_target: 0.01  # Fixed 1% False-Alarm Rate
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Task 7 (Month 4) - Hard-Negative Fine-Tuning Pools (Video, Image, Text)
+# Targets Month 3 documented failure regimes with strict leakage prevention.
+# Raw sources live OUTSIDE the repo; staged pools live under eval/data/hardneg/
+# (gitignored). Month 3 evaluation sets listed under protected_eval are READ-ONLY.
+# ─────────────────────────────────────────────────────────────────────────────
+hardneg:
+  staged_root: "eval/data/hardneg"
+  split_notes: "eval/data/hardneg/split_notes.md"
+  audit_json: "eval/data/hardneg/audit_report.json"
+  tracked_report: "eval/reports/hardneg_split_note.md"
+  tracked_audit_json: "eval/reports/hardneg_audit.json"
+  seed: 42
+  val_ratio: 0.15
+  near_dup:
+    image_dhash_max_hamming: 6
+    video_dhash_max_hamming: 8
+    text_ngram_size: 5
+    text_ngram_jaccard_max: 0.50
+
+  video:
+    output_dir: "eval/data/hardneg/video"
+    labels_csv: "eval/data/hardneg/video/labels.csv"
+    train_csv: "eval/data/hardneg/video/train.csv"
+    val_csv: "eval/data/hardneg/video/val.csv"
+    frames_labels_csv: "eval/data/hardneg/video/frames_labels.csv"
+    frames_train_csv: "eval/data/hardneg/video/frames_train.csv"
+    frames_val_csv: "eval/data/hardneg/video/frames_val.csv"
+    sources:
+      df40_wav2lip_root: "D:/datasets/DF40/wav2lip_train"
+      ffpp_c23_root: "D:/archive/FaceForensics++_C23"
+      celeb_df_v2_root: "D:/datasets/Celeb-DF-v2"
+      wild_deepfake_root: "D:/datasets/wild-deepfake"
+    transforms:
+      low_light_luminance_range: [15.0, 45.0]   # covers severe (<18) and marginal (18-50) zones
+      low_light_scale_factors: [0.14, 0.25]
+      short_clip_durations_s: [1.0, 2.0, 3.0]   # covers <2s and marginal 2-4s zones
+      extract_face_frames: true                  # export 1.3x-cropped 256x256 PNGs for finetune_efficientnet_df40.py
+      frames_per_clip: 4
+    quotas:
+      wav2lip_max: 200
+      low_light_real_max: 100
+      low_light_fake_max: 100
+      short_clip_real_max: 100
+      short_clip_fake_max: 100
+    blocked_eval_generators:
+      - "uniface"
+      - "VQGAN"
+    identity_isolated_retrain_generators:
+      - "wav2lip"
+    protected_eval:
+      manifests:
+        - "eval/manifests/manifest_ffpp_test.csv"
+        - "eval/manifests/manifest_celeb_df_v2.csv"
+        - "eval/manifests/manifest_wild_deepfake.csv"
+        - "eval/manifests/manifest_df40_lomo.csv"
+        - "eval/manifests/manifest_deepfake_eval_2024.csv"
+        - "eval/reports/multimodal_ablation_results.csv"
+        - "eval/datasets/hard_negatives/hard_negatives_manifest.csv"
+      dirs:
+        - "eval/data/video_subset"
+        - "eval/data/multimodal_ablation_set"
+        - "eval/fixtures/edge_cases"
+        - "eval/datasets/hard_negatives/videos"
+
+  image:
+    output_dir: "eval/data/hardneg/image"
+    labels_csv: "eval/data/hardneg/image/labels.csv"
+    train_csv: "eval/data/hardneg/image/train_labels.csv"
+    val_csv: "eval/data/hardneg/image/val_labels.csv"
+    train_folder: "eval/data/hardneg/image/train"
+    val_folder: "eval/data/hardneg/image/val"
+    sources:
+      openfake_train_root: "D:/datasets/OpenFake"
+      web_hardneg_root: "D:/datasets/web_hardneg_images"
+      matched_real_root: "D:/datasets/matched_real_photos"
+    transforms:
+      # Intentionally disjoint from robustness eval {90,60,40,25} and Task 4 eval {75,50}
+      # Applied identically to fakes AND matched real photos to prevent compression shortcuts.
+      jpeg_qualities: [30, 45, 65]
+      match_real_to_fake_ratio: 1.0
+      max_side: 1024
+    quotas:
+      web_fake_max: 300
+      matched_real_max: 300
+    blocked_eval_generators:
+      - "midjourney_eval_holdout"
+    protected_eval:
+      manifests:
+        - "eval/data/image_eval/manifest.csv"
+        - "eval/data/robustness/image_manifest.json"
+        - "eval/datasets/hard_negatives/hard_negatives_manifest.csv"
+      dirs:
+        - "eval/data/image_eval"
+        - "eval/data/robustness/images"
+        - "eval/datasets/hard_negatives/images"
+
+  text:
+    output_dir: "eval/data/hardneg/text"
+    labels_jsonl: "eval/data/hardneg/text/labels.jsonl"
+    train_jsonl: "eval/data/hardneg/text/train.jsonl"
+    val_jsonl: "eval/data/hardneg/text/val.jsonl"
+    sources:
+      mage_train_root: "D:/datasets/MAGE_train"
+      human_ood_genres_root: "D:/datasets/human_ood_genres"
+      non_native_esl_root: "D:/datasets/non_native_esl"
+      candidate_scores_csv: ""   # optional score CSV to prioritize high-FPR human samples (P >= 0.40)
+    filters:
+      min_words: 40              # respects desklib 40-word gate
+      max_words: 600
+      hard_fp_score_threshold: 0.40
+      target_genres:
+        - "academic"
+        - "technical"
+        - "legal_policy"
+        - "news"
+        - "forum_qa"
+        - "reviews"
+        - "creative"
+        - "non_native_esl"
+    quotas:
+      human_ood_max: 600
+      non_native_human_max: 300
+      ai_counterbalance_max: 300
+    blocked_eval_generators:
+      - "claude-sonnet-4-6"
+      - "gpt-4"
+      - "gpt-paraphraser"
+    protected_eval:
+      manifests:
+        - "eval/data/text/text_eval_manifest.jsonl"
+        - "eval/data/text_eval/manifest.jsonl"
+        - "eval/datasets/hard_negatives/hard_negatives_manifest.csv"
+        - "detectors/text-detector/data/datasets/heldout_test.jsonl"
+      dirs:
+        - "eval/data/robustness/text"
+        - "eval/datasets/hard_negatives/texts"
+

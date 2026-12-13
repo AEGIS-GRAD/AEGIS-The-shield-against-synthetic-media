@@ -303,6 +303,74 @@ def gradcam_to_base64(heatmap_uint8: np.ndarray) -> str:
     _, buf = cv2.imencode(".png", coloured)
     return base64.b64encode(buf.tobytes()).decode("utf-8")
 
+
+def select_topk_frames(
+    per_frame_scores: List[float],
+    k: int = 3,
+    min_score: float = 0.35,
+) -> List[int]:
+    """Selects up to `k` frame indices with highest fake_score >= `min_score`."""
+    candidates = [(i, float(s)) for i, s in enumerate(per_frame_scores) if float(s) >= min_score]
+    candidates.sort(key=lambda item: item[1], reverse=True)
+    return [i for i, _ in candidates[: max(0, k)]]
+
+
+def localize_cam_region(heatmap_uint8: np.ndarray) -> str:
+    """Maps a (224, 224) Grad-CAM activation map to an anatomical face zone."""
+    if heatmap_uint8 is None or heatmap_uint8.size == 0 or float(heatmap_uint8.max()) <= 0.0:
+        return "face region"
+    h = heatmap_uint8.shape[0]
+    top_end = max(1, h // 3)
+    mid_end = max(top_end + 1, (2 * h) // 3)
+    zones = {
+        "eyes/forehead": float(heatmap_uint8[:top_end, :].mean()),
+        "mid-face/cheeks": float(heatmap_uint8[top_end:mid_end, :].mean()),
+        "jaw/mouth": float(heatmap_uint8[mid_end:, :].mean()),
+    }
+    best_zone, best_val = max(zones.items(), key=lambda kv: kv[1])
+    if best_val <= 0.0:
+        return "face region"
+    return best_zone
+
+
+def render_original_res_overlay(
+    orig_frame_rgb: np.ndarray,
+    heatmap_uint8: np.ndarray,
+    crop_bbox: Tuple[int, int, int, int],
+    alpha: float = 0.45,
+) -> Tuple[str, str]:
+    """
+    Renders a Grad-CAM overlay onto the full original-resolution frame inside `crop_bbox`.
+    Returns (base64_png, sha256_hex_of_png_bytes).
+    """
+    import base64
+    import hashlib
+    import cv2
+
+    h_frame, w_frame = orig_frame_rgb.shape[:2]
+    x1, y1, x2, y2 = [int(v) for v in crop_bbox]
+    x1 = max(0, min(w_frame - 1, x1))
+    y1 = max(0, min(h_frame - 1, y1))
+    x2 = max(x1 + 1, min(w_frame, x2))
+    y2 = max(y1 + 1, min(h_frame, y2))
+
+    canvas_bgr = cv2.cvtColor(orig_frame_rgb, cv2.COLOR_RGB2BGR)
+    roi_w = x2 - x1
+    roi_h = y2 - y1
+    cam_resized = cv2.resize(heatmap_uint8, (roi_w, roi_h), interpolation=cv2.INTER_LINEAR)
+    cam_color = cv2.applyColorMap(cam_resized, cv2.COLORMAP_JET)
+
+    roi = canvas_bgr[y1:y2, x1:x2]
+    blended = cv2.addWeighted(cam_color, float(alpha), roi, float(1.0 - alpha), 0.0)
+    canvas_bgr[y1:y2, x1:x2] = blended
+    cv2.rectangle(canvas_bgr, (x1, y1), (x2 - 1, y2 - 1), (0, 215, 255), 2)
+
+    ok, buf = cv2.imencode(".png", canvas_bgr)
+    if not ok:
+        raise ValueError("Failed to encode original-resolution Grad-CAM overlay PNG.")
+    png_bytes = buf.tobytes()
+    return base64.b64encode(png_bytes).decode("utf-8"), hashlib.sha256(png_bytes).hexdigest()
+
 def aggregate_scores(frame_scores: List[float]) -> float:
     """Aggregates per-frame authenticity scores using mean pooling.
 

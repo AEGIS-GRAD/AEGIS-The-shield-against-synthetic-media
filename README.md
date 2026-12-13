@@ -31,7 +31,7 @@ AEGIS implements defense-in-depth across file verification, live surveillance st
 - **SecDevOps Hub & Documentation Index:** [`security/README.md`](security/README.md) and [`security/docs/README.md`](security/docs/README.md)
 - **Threat Model & §7.6 Acceptance Criteria:** [`shared/threat_model/THREAT_MODEL_full.md`](shared/threat_model/THREAT_MODEL_full.md)
 - **Strict Inter-Service mTLS Overlay:** [`docker-compose.mtls.yml`](docker-compose.mtls.yml)
-- **Required Security CI Gates:** [`ci-security-gates.yml`](.github/workflows/ci-security-gates.yml) & [`ci_branch_protection_guide.md`](security/docs/ci_branch_protection_guide.md)
+- **Required Security CI Gates:** [`ci-security-gates.yml`](.github/workflows/ci-security-gates.yml) & [`ci_branch_protection_guide.md`](security/docs/week12/task02_ci_branch_protection_guide.md)
 
 ## 🎯 Model Scope
 
