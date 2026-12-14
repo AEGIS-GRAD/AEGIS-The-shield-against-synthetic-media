@@ -24,6 +24,22 @@ Security Invariants
 4. **Explicit release rules:** Quarantine only exits to ``RELEASED`` via manual
    SOC clearance (``release_manual``) or—when enabled—after ``release_clean_frames``
    consecutive clean frames, resetting the counter to ``0`` on any anomaly.
+5. **Single loop consumer (Month 4 Task 1):** only ``next_public_frame()`` (the
+   attacker-facing ``/live/frame`` endpoint) advances the loop cursor, the
+   display sequence and the display clock. Ingestion-side calls
+   (``record_*``, ``trigger_quarantine``) only peek, so the public plane sees a
+   gap-free ``display_seq`` whether or not the camera keeps sending frames.
+6. **Consistent re-timestamping:** every public frame, live or looped, is stamped
+   from one gateway display clock that never goes backwards, never repeats and
+   never mixes in camera timestamps, so a switch into the loop does not show up
+   as a jump between camera time and gateway time.
+7. **Reconnects never release:** a camera session that starts while the camera
+   is quarantined (bridge reconnect, RTSP source restart, attacker reconnect)
+   pins the quarantine until a SOC operator releases it. Clean frames from a
+   fresh session cannot auto-release it.
+8. **Real-time SOC events:** every trigger, re-trigger, reconnect hold and
+   release is published to registered listeners (the SSE hub) as a lifecycle
+   event that carries the loop status.
 """
 
 from __future__ import annotations
@@ -37,7 +53,7 @@ import logging
 import os
 import threading
 import time
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 try:
     from security.stream_integrity.verified_ring_buffer import (
@@ -80,6 +96,18 @@ class AttackTrigger(str, Enum):
     HASH_CHAIN_BREAK = "HASH_CHAIN_BREAK"
     REPLAY = "REPLAY"
     DEEPFAKE_BREACH = "DEEPFAKE_BREACH"
+
+
+class QuarantineEvent(str, Enum):
+    """Lifecycle events published to the SOC plane (SSE) in real time."""
+
+    ENTERED = "QUARANTINE_ENTERED"
+    RETRIGGERED = "QUARANTINE_RETRIGGERED"
+    RECONNECT_HOLD = "QUARANTINE_RECONNECT_HOLD"
+    RELEASED = "QUARANTINE_RELEASED"
+
+
+QuarantineListener = Callable[[Dict[str, Any]], None]
 
 
 TRIGGER_TO_THREAT_CLASSIFICATION: Dict[AttackTrigger, str] = {
@@ -277,32 +305,184 @@ class StreamQuarantineController:
         self.alert_ids: List[str] = []
         self.transitions: List[StateTransition] = []
 
-    @property
-    def is_quarantined(self) -> bool:
-        with self._lock:
-            return self.state == QuarantineState.QUARANTINED
+        # Public display clock (gateway time only, strictly increasing).
+        self._last_display_ts_ms: int = 0
+        self._frames_served_in_loop: int = 0
+        self._last_dims: Tuple[Optional[int], Optional[int]] = (None, None)
 
-    def _next_loop_frame_locked(self) -> AttackerFacingFrame:
-        if not self._loop_snapshot:
-            standby = BufferedFrame(
-                sequence_number=0,
-                timestamp_ms=int(time.time() * 1000),
-                frame_bytes=STANDBY_SAFE_FRAME_BYTES,
-                frame_sha256=hashlib.sha256(STANDBY_SAFE_FRAME_BYTES).hexdigest(),
-                width=None,
-                height=None,
-            )
-            self._loop_snapshot = (standby,)
-        frame = self._loop_snapshot[self._loop_cursor % len(self._loop_snapshot)]
-        self._loop_cursor = (self._loop_cursor + 1) % len(self._loop_snapshot)
-        self._display_seq += 1
+        # Session tracking: a session that starts while quarantined pins the
+        # quarantine until manual SOC release (reconnects never release).
+        self._active_sessions: Dict[str, float] = {}
+        self.release_requires_soc: bool = False
+        self.reconnects_during_quarantine: int = 0
+
+        self._listeners: List[QuarantineListener] = []
+
+    # ------------------------------------------------------------------ events
+    def add_listener(self, listener: QuarantineListener) -> None:
+        with self._lock:
+            if listener not in self._listeners:
+                self._listeners.append(listener)
+
+    def _emit(self, event: Optional[Dict[str, Any]]) -> None:
+        """Delivers a lifecycle event to listeners. Never called while holding the lock."""
+        if not event:
+            return
+        with self._lock:
+            listeners = list(self._listeners)
+        for listener in listeners:
+            try:
+                listener(dict(event))
+            except Exception as exc:  # a broken listener must never affect quarantine
+                logger.warning("Quarantine listener failed for %s: %s", self.camera_id, exc)
+
+    def _loop_status_locked(self) -> Dict[str, Any]:
+        quarantined = self.state == QuarantineState.QUARANTINED
+        return {
+            "state": self.state.value,
+            "looping": quarantined,
+            "loop_buffer_size": len(self._loop_snapshot) if quarantined else 0,
+            "loop_cursor": self._loop_cursor if quarantined else 0,
+            "standby_frame": bool(
+                quarantined
+                and self._loop_snapshot
+                and self._loop_snapshot[0].frame_bytes == STANDBY_SAFE_FRAME_BYTES
+            ),
+            "frames_served_in_loop": self._frames_served_in_loop,
+            "display_seq": self._display_seq,
+            "consecutive_clean_frames": self.consecutive_clean_frames,
+            "release_clean_frames": self.release_clean_frames,
+            "auto_release_armed": bool(
+                quarantined and self.allow_auto_release and not self.release_requires_soc
+            ),
+            "release_requires_soc": self.release_requires_soc,
+            "active_sessions": len(self._active_sessions),
+        }
+
+    def get_loop_status(self) -> Dict[str, Any]:
+        """SOC-plane loop status (never exposed on the attacker-facing endpoint)."""
+        with self._lock:
+            return self._loop_status_locked()
+
+    def _lifecycle_event_locked(self, kind: QuarantineEvent, **fields: Any) -> Dict[str, Any]:
+        event = {
+            "event": kind.value,
+            "timestamp": time.time(),
+            "timestamp_utc": _utc_iso(),
+            "camera_id": self.camera_id,
+            "soc_only": True,
+            "quarantine_state": self.state.value,
+            "quarantined": self.state == QuarantineState.QUARANTINED,
+            "trigger_type": self.trigger_type.value if self.trigger_type else None,
+            "trigger_seq": self.trigger_seq,
+            "loop": self._loop_status_locked(),
+        }
+        event.update(fields)
+        return event
+
+    # ---------------------------------------------------------------- sessions
+    def begin_session(self, session_id: str) -> Dict[str, Any]:
+        """Registers a new camera session (connection) for this camera.
+
+        If the camera is already quarantined, this is a reconnect or restart
+        during an incident: the clean-frame counter is reset and auto-release
+        is disabled until a SOC operator clears the camera.
+        """
+        event = None
+        with self._lock:
+            self._active_sessions[str(session_id)] = time.time()
+            pinned = False
+            if self.state == QuarantineState.QUARANTINED:
+                pinned = True
+                self.reconnects_during_quarantine += 1
+                self.consecutive_clean_frames = 0
+                self.release_requires_soc = True
+                reason = (
+                    "Camera session started while quarantined (reconnect or restart); "
+                    "auto-release disabled until SOC clearance"
+                )
+                self.transitions.append(
+                    StateTransition(
+                        from_state=QuarantineState.QUARANTINED.value,
+                        to_state=QuarantineState.QUARANTINED.value,
+                        timestamp_utc=_utc_iso(),
+                        reason=reason,
+                        trigger_type=self.trigger_type.value if self.trigger_type else None,
+                        actor="session_reconnect",
+                        sequence_number=self.trigger_seq,
+                    )
+                )
+                event = self._lifecycle_event_locked(
+                    QuarantineEvent.RECONNECT_HOLD,
+                    from_state=QuarantineState.QUARANTINED.value,
+                    reason=reason,
+                    actor="session_reconnect",
+                    reconnects_during_quarantine=self.reconnects_during_quarantine,
+                )
+            result = {"quarantined": pinned, "release_requires_soc": self.release_requires_soc}
+        self._emit(event)
+        return result
+
+    def end_session(self, session_id: str) -> None:
+        with self._lock:
+            self._active_sessions.pop(str(session_id), None)
+
+    # ------------------------------------------------------------ public plane
+    def _next_display_ts_locked(self) -> int:
+        now_ms = int(time.time() * 1000)
+        if now_ms <= self._last_display_ts_ms:
+            now_ms = self._last_display_ts_ms + 1
+        self._last_display_ts_ms = now_ms
+        return now_ms
+
+    def _standby_frame_locked(self, timestamp_ms: Optional[int] = None) -> BufferedFrame:
+        width, height = self._last_dims
+        return BufferedFrame(
+            sequence_number=0,
+            timestamp_ms=int(timestamp_ms if timestamp_ms is not None else time.time() * 1000),
+            frame_bytes=STANDBY_SAFE_FRAME_BYTES,
+            frame_sha256=hashlib.sha256(STANDBY_SAFE_FRAME_BYTES).hexdigest(),
+            width=width,
+            height=height,
+        )
+
+    def _peek_frame_locked(self, frame: BufferedFrame) -> AttackerFacingFrame:
+        """Projection for ingestion-side callers: no cursor, sequence or clock movement."""
         return AttackerFacingFrame(
             camera_id=self.camera_id,
             frame_bytes=frame.frame_bytes,
             width=frame.width,
             height=frame.height,
             display_seq=self._display_seq,
-            display_timestamp_ms=int(time.time() * 1000),
+            display_timestamp_ms=self._last_display_ts_ms,
+        )
+
+    def _peek_loop_frame_locked(self) -> AttackerFacingFrame:
+        if not self._loop_snapshot:
+            self._loop_snapshot = (self._standby_frame_locked(),)
+        frame = self._loop_snapshot[self._loop_cursor % len(self._loop_snapshot)]
+        return self._peek_frame_locked(frame)
+
+    @property
+    def is_quarantined(self) -> bool:
+        with self._lock:
+            return self.state == QuarantineState.QUARANTINED
+
+    def _next_loop_frame_locked(self) -> AttackerFacingFrame:
+        """Consumes the next loop frame. Only ``next_public_frame`` may call this."""
+        if not self._loop_snapshot:
+            self._loop_snapshot = (self._standby_frame_locked(),)
+        frame = self._loop_snapshot[self._loop_cursor % len(self._loop_snapshot)]
+        self._loop_cursor = (self._loop_cursor + 1) % len(self._loop_snapshot)
+        self._display_seq += 1
+        self._frames_served_in_loop += 1
+        return AttackerFacingFrame(
+            camera_id=self.camera_id,
+            frame_bytes=frame.frame_bytes,
+            width=frame.width,
+            height=frame.height,
+            display_seq=self._display_seq,
+            display_timestamp_ms=self._next_display_ts_locked(),
         )
 
     def record_warmup_frame(
@@ -320,7 +500,7 @@ class StreamQuarantineController:
         """
         with self._lock:
             if self.state == QuarantineState.QUARANTINED:
-                return self._next_loop_frame_locked()
+                return self._peek_loop_frame_locked()
 
             raw = bytes(frame_bytes)
             buf_frame = BufferedFrame(
@@ -332,15 +512,9 @@ class StreamQuarantineController:
                 height=height,
             )
             self._warmup_fallback.append(buf_frame)
-            self._display_seq += 1
-            return AttackerFacingFrame(
-                camera_id=self.camera_id,
-                frame_bytes=buf_frame.frame_bytes,
-                width=buf_frame.width,
-                height=buf_frame.height,
-                display_seq=self._display_seq,
-                display_timestamp_ms=buf_frame.timestamp_ms,
-            )
+            if width is not None and height is not None:
+                self._last_dims = (width, height)
+            return self._peek_frame_locked(buf_frame)
 
     def record_authentic_frame(
         self,
@@ -360,13 +534,19 @@ class StreamQuarantineController:
         snapshot and NEVER leaked to the attacker-facing output; the frozen
         loop continues playing until release criteria are met.
         """
+        release_event = None
         with self._lock:
             if self.state == QuarantineState.QUARANTINED:
                 if verification is None or verification.all_checks_passed()[0]:
                     self.consecutive_clean_frames += 1
-                loop_frame = self._next_loop_frame_locked()
-                if self.allow_auto_release and self.consecutive_clean_frames >= self.release_clean_frames:
+                loop_frame = self._peek_loop_frame_locked()
+                if (
+                    self.allow_auto_release
+                    and not self.release_requires_soc
+                    and self.consecutive_clean_frames >= self.release_clean_frames
+                ):
                     prev_state = self.state.value
+                    reason = f"Auto-released after {self.release_clean_frames} consecutive clean frames"
                     self.state = QuarantineState.RELEASED
                     self.consecutive_clean_frames = 0
                     self._loop_snapshot = ()
@@ -376,13 +556,29 @@ class StreamQuarantineController:
                             from_state=prev_state,
                             to_state=self.state.value,
                             timestamp_utc=_utc_iso(),
-                            reason=f"Auto-released after {self.release_clean_frames} consecutive clean frames",
+                            reason=reason,
                             trigger_type=self.trigger_type.value if self.trigger_type else None,
                             actor="auto_clean_frames",
                             sequence_number=sequence_number,
                         )
                     )
-                return loop_frame
+                    release_event = self._lifecycle_event_locked(
+                        QuarantineEvent.RELEASED,
+                        from_state=prev_state,
+                        reason=reason,
+                        actor="auto_clean_frames",
+                        sequence_number=int(sequence_number),
+                    )
+            else:
+                loop_frame = None
+        if loop_frame is not None:
+            self._emit(release_event)
+            return loop_frame
+
+        with self._lock:
+            if self.state == QuarantineState.QUARANTINED:
+                # Re-quarantined between the two lock sections: never record this frame.
+                return self._peek_loop_frame_locked()
 
             raw = bytes(frame_bytes)
             frame_sha = hashlib.sha256(raw).hexdigest()
@@ -399,15 +595,9 @@ class StreamQuarantineController:
                 chain_hash=chain_hash or frame_sha,
                 verification=verification,
             )
-            self._display_seq += 1
-            return AttackerFacingFrame(
-                camera_id=self.camera_id,
-                frame_bytes=buf_frame.frame_bytes,
-                width=buf_frame.width,
-                height=buf_frame.height,
-                display_seq=self._display_seq,
-                display_timestamp_ms=buf_frame.timestamp_ms,
-            )
+            if width is not None and height is not None:
+                self._last_dims = (width, height)
+            return self._peek_frame_locked(buf_frame)
 
     def trigger_quarantine(
         self,
@@ -454,16 +644,11 @@ class StreamQuarantineController:
                 elif not tampered and self._warmup_fallback:
                     self._loop_snapshot = tuple(self._warmup_fallback)
                 else:
-                    standby = BufferedFrame(
-                        sequence_number=0,
-                        timestamp_ms=int(timestamp_ms),
-                        frame_bytes=STANDBY_SAFE_FRAME_BYTES,
-                        frame_sha256=hashlib.sha256(STANDBY_SAFE_FRAME_BYTES).hexdigest(),
-                        width=width,
-                        height=height,
-                    )
-                    self._loop_snapshot = (standby,)
+                    if width is not None and height is not None and self._last_dims == (None, None):
+                        self._last_dims = (width, height)
+                    self._loop_snapshot = (self._standby_frame_locked(int(timestamp_ms)),)
                 self._loop_cursor = 0
+                self._frames_served_in_loop = 0
                 self.state = QuarantineState.QUARANTINED
                 self.triggered_at_utc = _utc_iso()
                 self.trigger_type = trig
@@ -476,7 +661,7 @@ class StreamQuarantineController:
             ]
             loop_hashes = [f.frame_sha256 for f in self._loop_snapshot]
             loop_size = len(self._loop_snapshot)
-            attacker_frame = self._next_loop_frame_locked()
+            attacker_frame = self._peek_loop_frame_locked()
 
         # Perform forensic sealing and alert routing outside lock (avoid holding lock over I/O)
         narrative = detail or f"Stream quarantine triggered ({trig.value}) at sequence #{sequence_number}."
@@ -540,10 +725,21 @@ class StreamQuarantineController:
                 logger.warning("Quarantine alert routing failed for %s: %s", self.camera_id, exc)
 
         with self._lock:
-            if incident_id:
+            if incident_id and incident_id != "handled":
                 self.vault_incident_ids.append(incident_id)
             if alert_id:
                 self.alert_ids.append(alert_id)
+            lifecycle_event = self._lifecycle_event_locked(
+                QuarantineEvent.RETRIGGERED if already_quarantined else QuarantineEvent.ENTERED,
+                from_state=prev_state,
+                attack_trigger=trig.value,
+                threat_classification=threat_cls,
+                sequence_number=int(sequence_number),
+                incident_id=incident_id if incident_id != "handled" else None,
+                alert_id=alert_id,
+                malicious_frame_sha256=frame_sha,
+                detail=narrative,
+            )
             if not already_quarantined:
                 self.transitions.append(
                     StateTransition(
@@ -559,6 +755,7 @@ class StreamQuarantineController:
                     )
                 )
 
+        self._emit(lifecycle_event)
         return {
             "state": QuarantineState.QUARANTINED.value,
             "is_quarantined": True,
@@ -590,7 +787,7 @@ class StreamQuarantineController:
                 width=latest.width,
                 height=latest.height,
                 display_seq=self._display_seq,
-                display_timestamp_ms=latest.timestamp_ms,
+                display_timestamp_ms=self._next_display_ts_locked(),
             )
 
     def release_manual(self, operator_id: str, reason: str = "Manual SOC clearance") -> StateTransition:
@@ -605,6 +802,7 @@ class StreamQuarantineController:
             self._loop_snapshot = ()
             self._loop_cursor = 0
             self.consecutive_clean_frames = 0
+            self.release_requires_soc = False
             tr = StateTransition(
                 from_state=prev_state,
                 to_state=self.state.value,
@@ -615,7 +813,14 @@ class StreamQuarantineController:
                 sequence_number=self.trigger_seq,
             )
             self.transitions.append(tr)
-            return tr
+            release_event = self._lifecycle_event_locked(
+                QuarantineEvent.RELEASED,
+                from_state=prev_state,
+                reason=reason,
+                actor=operator_id or "soc_operator",
+            )
+        self._emit(release_event)
+        return tr
 
     def get_soc_state(self) -> Dict[str, Any]:
         """SOC-only diagnostic view of the camera's quarantine state machine."""
@@ -635,6 +840,9 @@ class StreamQuarantineController:
                 "consecutive_clean_frames": self.consecutive_clean_frames,
                 "release_clean_frames": self.release_clean_frames,
                 "allow_auto_release": self.allow_auto_release,
+                "release_requires_soc": self.release_requires_soc,
+                "reconnects_during_quarantine": self.reconnects_during_quarantine,
+                "loop": self._loop_status_locked(),
                 "vault_incident_ids": list(self.vault_incident_ids),
                 "alert_ids": list(self.alert_ids),
                 "transitions": [t.to_dict() for t in self.transitions],
@@ -647,6 +855,16 @@ class QuarantineRegistry:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._controllers: Dict[str, StreamQuarantineController] = {}
+        self._listeners: List[QuarantineListener] = []
+
+    def add_listener(self, listener: QuarantineListener) -> None:
+        """Attaches a lifecycle listener to every current and future controller."""
+        with self._lock:
+            if listener not in self._listeners:
+                self._listeners.append(listener)
+            controllers = list(self._controllers.values())
+        for ctrl in controllers:
+            ctrl.add_listener(listener)
 
     def get_or_create(
         self,
@@ -669,6 +887,8 @@ class QuarantineRegistry:
                     evidence_vault=evidence_vault,
                     alert_router=alert_router,
                 )
+                for listener in self._listeners:
+                    ctrl.add_listener(listener)
                 self._controllers[camera_id] = ctrl
             else:
                 if evidence_vault is not None and ctrl.evidence_vault is None:
@@ -684,6 +904,11 @@ class QuarantineRegistry:
     def list_soc_states(self) -> Dict[str, Dict[str, Any]]:
         with self._lock:
             return {cid: ctrl.get_soc_state() for cid, ctrl in self._controllers.items()}
+
+    def list_loop_statuses(self) -> Dict[str, Dict[str, Any]]:
+        with self._lock:
+            controllers = dict(self._controllers)
+        return {cid: ctrl.get_loop_status() for cid, ctrl in controllers.items()}
 
     def reset(self) -> None:
         with self._lock:

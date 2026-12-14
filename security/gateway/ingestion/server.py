@@ -98,6 +98,11 @@ MAX_STREAMS_PER_IP = int(os.environ.get("AEGIS_MAX_STREAMS_PER_IP", "5"))
 STREAM_IDLE_TIMEOUT = float(os.environ.get("AEGIS_STREAM_IDLE_TIMEOUT", "10.0"))
 MAX_STREAM_FPS = float(os.environ.get("AEGIS_MAX_STREAM_FPS", "60.0"))
 BURST_CAPACITY = float(os.environ.get("AEGIS_STREAM_BURST_CAPACITY", "30.0"))
+# Month 4 Task 1: the nominal camera frame rate the timestamp check expects. It was
+# hard-coded to 30 fps while the RTSP bridge streams at TARGET_FPS=10, so every
+# bridge frame after the first read as a timestamp jump and quarantined the feed.
+# Keep this equal to the bridge's TARGET_FPS (docker-compose sets both).
+STREAM_EXPECTED_FPS = float(os.environ.get("AEGIS_STREAM_EXPECTED_FPS", "30.0"))
 
 # PRNU Hardware Fingerprinting Parameters
 PRNU_PCE_THRESHOLD = float(os.environ.get("AEGIS_PRNU_PCE_THRESHOLD", "50.0"))
@@ -357,7 +362,7 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
     print(f"\n[+] SECURE CONNECTION: {camera_id} ({stream_id}) authenticated via mTLS.")
 
     # Initialize validators and DoS rate limiter for this stream
-    stream_validator = StreamValidator(fps=30)
+    stream_validator = StreamValidator(fps=STREAM_EXPECTED_FPS)
     # Session binding (Week 11 Task 6): fresh nonce -> session-bound chain genesis,
     # plus absolute-clock checks, so a recording from another session cannot replay.
     session_genesis_hash = None
@@ -392,6 +397,12 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
         evidence_vault=evidence_vault,
         alert_router=alert_router,
     )
+    # Month 4 Task 1: a session that starts while this camera is quarantined
+    # (bridge reconnect, RTSP source restart, attacker reconnect) pins the
+    # quarantine until SOC release; its clean frames can never auto-release it.
+    session_state = q_ctrl.begin_session(stream_id)
+    if session_state.get("quarantined"):
+        print(f"[!] QUARANTINE HOLD: {camera_id} reconnected ({stream_id}) while quarantined; SOC release required.")
     inference_stage = None
     inference_init_error = None
     if LIVE_INFERENCE_ENABLED:
@@ -999,6 +1010,7 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
     except Exception as e:
         print(f"[-] Connection error with {camera_id}: {e}")
     finally:
+        q_ctrl.end_session(stream_id)
         live_connections.pop(stream_id, None)
         if inference_stage is not None:
             inference_stage.close()

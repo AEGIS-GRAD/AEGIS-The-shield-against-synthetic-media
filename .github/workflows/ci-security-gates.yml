@@ -111,6 +111,7 @@ jobs:
             security/tests/test_live_inference_default.py \
             security/tests/test_verified_ring_buffer.py \
             security/tests/test_stream_quarantine.py \
+            security/tests/test_quarantine_e2e_sse.py \
             security/tests/test_failure_drills.py \
             security/tests/test_month3_pentest_live.py \
             -v -rs

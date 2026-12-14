@@ -496,6 +496,9 @@ services:
       - AEGIS_TELEMETRY_INJECT_TOKEN=${AEGIS_TELEMETRY_INJECT_TOKEN:-}
       - AEGIS_LIVE_INFERENCE=${AEGIS_LIVE_INFERENCE:-1}
       - AEGIS_LIVE_INFERENCE_OVERRIDE_REASON=${AEGIS_LIVE_INFERENCE_OVERRIDE_REASON:-}
+      # Month 4 Task 1: must equal rtsp_bridge TARGET_FPS, or every bridge frame
+      # fails the timestamp-interval check and quarantines the feed.
+      - AEGIS_STREAM_EXPECTED_FPS=${AEGIS_BRIDGE_FPS:-10}
     networks:
       - aegis_net
     healthcheck:
@@ -536,7 +539,7 @@ services:
       - INGESTION_HOST=aegis_ingestion
       - INGESTION_PORT=8443
       - CERT_DIR=/certs
-      - TARGET_FPS=10
+      - TARGET_FPS=${AEGIS_BRIDGE_FPS:-10}
     volumes:
       - ./security/transport/certs:/certs:ro
     tmpfs:

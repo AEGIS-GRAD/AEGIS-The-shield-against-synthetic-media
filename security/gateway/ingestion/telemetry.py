@@ -9,6 +9,11 @@ Key Endpoints:
   • GET /telemetry/health : Probes telemetry service status and client counts.
   • GET /telemetry/recent : Returns ring-buffer of the last 50 processed frames.
   • POST /telemetry/inject: Triggers attack streams for live advisor demonstrations.
+
+Month 4 Task 1: quarantine lifecycle events (QUARANTINE_ENTERED, _RETRIGGERED,
+_RECONNECT_HOLD, _RELEASED) are published on the same SSE stream in real time,
+from whichever thread changed the state, and every frame event carries the
+camera's loop status under ``quarantine_loop``.
 """
 
 import asyncio
@@ -21,6 +26,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Dict, List, Optional, Set
 
@@ -94,6 +100,16 @@ if HAS_PROMETHEUS:
         "aegis_alerts_dlq_size",
         "Current number of alerts waiting in Dead-Letter Queue",
     )
+    QUARANTINE_EVENTS_TOTAL = Counter(
+        "aegis_quarantine_events_total",
+        "Quarantine lifecycle events (entered, retriggered, reconnect hold, released)",
+        ["camera_id", "event"],
+    )
+    QUARANTINE_ACTIVE = Gauge(
+        "aegis_quarantine_active",
+        "1 while the camera's attacker-facing view is looping, else 0",
+        ["camera_id"],
+    )
     metrics_app = make_asgi_app()
 else:
     INGESTION_FRAMES_TOTAL = None
@@ -105,6 +121,8 @@ else:
     ALERTS_ROUTED_TOTAL = None
     ALERTS_DELIVERY_TOTAL = None
     ALERTS_DLQ_SIZE = None
+    QUARANTINE_EVENTS_TOTAL = None
+    QUARANTINE_ACTIVE = None
     metrics_app = None
 
 
@@ -130,10 +148,16 @@ class IngestionTelemetryHub:
     def __init__(self, max_history: int = 50):
         self.max_history = max_history
         self.history: collections.deque = collections.deque(maxlen=max_history)
+        # Quarantine lifecycle events are kept apart from frame events so they
+        # never count as processed frames and survive frame-history churn.
+        self.control_history: collections.deque = collections.deque(maxlen=max_history)
         self.subscribers: Set[asyncio.Queue] = set()
+        self._subscriber_loops: Dict[asyncio.Queue, asyncio.AbstractEventLoop] = {}
+        self._control_lock = threading.Lock()
         self._lock = asyncio.Lock()
         self.total_frames_processed = 0
         self.total_breaches_detected = 0
+        self.total_control_events = 0
         self.inference_state: Dict[str, Any] = {
             "enabled": True,
             "loaded": False,
@@ -179,6 +203,10 @@ class IngestionTelemetryHub:
                     except (ValueError, TypeError):
                         pass
 
+            ctrl = quarantine_registry.get(cam_id) if event.get("camera_id") else None
+            if ctrl is not None:
+                event.setdefault("quarantine_loop", ctrl.get_loop_status())
+
             self.history.append(event)
             dead_queues = []
             for queue in self.subscribers:
@@ -190,6 +218,49 @@ class IngestionTelemetryHub:
                     dead_queues.append(queue)
             for dead in dead_queues:
                 self.subscribers.discard(dead)
+                self._subscriber_loops.pop(dead, None)
+
+    @staticmethod
+    def _offer(queue: asyncio.Queue, event: Dict[str, Any]) -> None:
+        try:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(event)
+        except Exception:
+            pass
+
+    def publish_control(self, event: Dict[str, Any]) -> None:
+        """Thread-safe publication of a quarantine lifecycle event to every SSE client.
+
+        Called from the quarantine controller, which may run on a worker thread
+        (``asyncio.to_thread``) or on the event loop (SOC release endpoint).
+        """
+        event = dict(event)
+        event.setdefault("timestamp", time.time())
+        cam_id = str(event.get("camera_id", "unknown"))
+        with self._control_lock:
+            self.control_history.append(event)
+            self.total_control_events += 1
+            targets = list(self._subscriber_loops.items())
+        if HAS_PROMETHEUS and QUARANTINE_EVENTS_TOTAL is not None:
+            QUARANTINE_EVENTS_TOTAL.labels(camera_id=cam_id, event=str(event.get("event", "UNKNOWN"))).inc()
+            if QUARANTINE_ACTIVE is not None:
+                QUARANTINE_ACTIVE.labels(camera_id=cam_id).set(1 if event.get("quarantined") else 0)
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        for queue, loop in targets:
+            if loop is running:
+                self._offer(queue, event)
+                continue
+            try:
+                loop.call_soon_threadsafe(self._offer, queue, event)
+            except RuntimeError:
+                # Subscriber's loop is closed; forget it.
+                with self._control_lock:
+                    self._subscriber_loops.pop(queue, None)
+                self.subscribers.discard(queue)
 
     def broadcast_sync(self, event: Dict[str, Any]):
         """Synchronous wrapper for thread-safe event publishing."""
@@ -204,12 +275,16 @@ class IngestionTelemetryHub:
         queue: asyncio.Queue = asyncio.Queue(maxsize=100)
         async with self._lock:
             self.subscribers.add(queue)
+            with self._control_lock:
+                self._subscriber_loops[queue] = asyncio.get_running_loop()
         return queue
 
     async def unsubscribe(self, queue: asyncio.Queue):
         """Remove a disconnected client queue."""
         async with self._lock:
             self.subscribers.discard(queue)
+            with self._control_lock:
+                self._subscriber_loops.pop(queue, None)
 
     def get_stats(self) -> Dict[str, Any]:
         return {
@@ -217,11 +292,16 @@ class IngestionTelemetryHub:
             "buffered_events": len(self.history),
             "total_frames_processed": self.total_frames_processed,
             "total_breaches_detected": self.total_breaches_detected,
+            "total_quarantine_events": self.total_control_events,
         }
 
 
 # Global singleton hub
 telemetry_hub = IngestionTelemetryHub()
+
+# Month 4 Task 1: every quarantine controller (current and future) reports its
+# trigger, reconnect-hold and release transitions to the SSE hub in real time.
+quarantine_registry.add_listener(telemetry_hub.publish_control)
 
 # FastAPI application for telemetry and attack injection
 telemetry_app = FastAPI(
@@ -351,6 +431,17 @@ async def stream_telemetry(request: Request):
             # Stream recent historical events so UI populates immediately
             for past_event in list(telemetry_hub.history):
                 yield f"data: {json.dumps(past_event)}\n\n"
+            for past_event in list(telemetry_hub.control_history):
+                yield f"data: {json.dumps(past_event)}\n\n"
+            # Current loop status of every camera, so a reconnecting SOC UI
+            # shows which feeds are looping without waiting for the next event.
+            snapshot = {
+                "event": "QUARANTINE_SNAPSHOT",
+                "timestamp": time.time(),
+                "soc_only": True,
+                "cameras": quarantine_registry.list_loop_statuses(),
+            }
+            yield f"data: {json.dumps(snapshot)}\n\n"
 
             # Continuously stream real-time verification events
             while True:

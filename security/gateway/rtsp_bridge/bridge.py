@@ -4,6 +4,13 @@ AEGIS RTSP-to-mTLS-Ingestion Bridge Sidecar
 Reads live frames from an RTSP stream (e.g. MediaMTX simulated or physical IP camera),
 computes rolling SHA-256 cryptographic frame hash-chains, and pushes authenticated
 frames over mutual TLS (mTLS) to the AEGIS Live Ingestion Gateway (:8443).
+
+Month 4 Task 1: the chaining and wire format live in ``ChainedFrameEncoder`` and
+one connected session lives in ``stream_session``, so the end-to-end quarantine
+test drives this exact code over real mTLS without OpenCV or an RTSP source.
+Every reconnect (gateway cut, RTSP EOF, camera restart) starts a new session
+with a fresh genesis, sequence 1 and a timestamp clock that never goes back.
+The gateway keeps the camera quarantined across those reconnects.
 """
 
 from __future__ import annotations
@@ -16,8 +23,12 @@ import socket
 import ssl
 import time
 from pathlib import Path
+from typing import Callable, Optional
 
-import cv2
+try:  # OpenCV is only needed for the RTSP capture, not for the wire protocol.
+    import cv2
+except ImportError:  # pragma: no cover - the container image always ships it
+    cv2 = None
 
 logging.basicConfig(
     level=logging.INFO,
@@ -92,8 +103,93 @@ def negotiate_genesis(tls_sock: ssl.SSLSocket, timeout_s: float = 1.5) -> str:
     return GENESIS_HASH
 
 
-def open_rtsp_capture(rtsp_url: str) -> cv2.VideoCapture:
+class ChainedFrameEncoder:
+    """Rolling SHA-256 chain + JSON-lines payloads matching LiveHashChainValidator.
+
+    Timestamps are re-stamped from the bridge clock and kept strictly increasing,
+    also across sessions of the same bridge process, so a reconnect never sends
+    a timestamp the gateway could read as a replay.
+    """
+
+    def __init__(self, genesis: str = GENESIS_HASH, last_ts_ms: int = 0):
+        self.current_hash = genesis
+        self.seq = 1
+        self.last_ts_ms = int(last_ts_ms)
+
+    def start_session(self, genesis: str) -> None:
+        """New connection: fresh chain and sequence; the timestamp clock carries on."""
+        self.current_hash = genesis
+        self.seq = 1
+
+    def next_timestamp_ms(self, now_ms: Optional[int] = None) -> int:
+        ts = int(time.time() * 1000) if now_ms is None else int(now_ms)
+        if ts <= self.last_ts_ms:
+            ts = self.last_ts_ms + 1
+        self.last_ts_ms = ts
+        return ts
+
+    def encode(self, frame_bytes: bytes, width: int, height: int, now_ms: Optional[int] = None) -> bytes:
+        hasher = hashlib.sha256()
+        hasher.update(self.current_hash.encode("utf-8"))
+        hasher.update(frame_bytes)
+        self.current_hash = hasher.hexdigest()
+        payload = {
+            "sequence_number": self.seq,
+            "timestamp_ms": self.next_timestamp_ms(now_ms),
+            "frame_data": frame_bytes.hex(),
+            "hash": self.current_hash,
+            "width": width,
+            "height": height,
+        }
+        self.seq += 1
+        return (json.dumps(payload) + "\n").encode("utf-8")
+
+
+def stream_session(
+    tls_sock,
+    read_frame: Callable[[], Optional[bytes]],
+    width: int = FRAME_WIDTH,
+    height: int = FRAME_HEIGHT,
+    target_fps: float = TARGET_FPS,
+    encoder: Optional[ChainedFrameEncoder] = None,
+    max_frames: Optional[int] = None,
+) -> ChainedFrameEncoder:
+    """Runs one connected bridge session: session binding, then chained frames.
+
+    ``read_frame`` returns encoded frame bytes, or ``None`` at end of stream
+    (RTSP EOF), which ends the session so the caller reconnects. Pass the same
+    ``encoder`` for every session so its timestamp clock carries across
+    reconnects, even when a session ends with a socket error.
+    """
+    encoder = encoder or ChainedFrameEncoder()
+    encoder.start_session(negotiate_genesis(tls_sock))
+    frame_interval = 1.0 / max(1.0, target_fps) if target_fps > 0 else 0.0
+    sent = 0
+    while max_frames is None or sent < max_frames:
+        t_start = time.monotonic()
+        frame_bytes = read_frame()
+        if frame_bytes is None:
+            logger.warning("RTSP stream EOF or read error; reconnecting...")
+            break
+        tls_sock.sendall(encoder.encode(frame_bytes, width, height))
+        sent += 1
+        if (encoder.seq - 1) % 30 == 0:
+            logger.info(
+                "Streamed frame seq=%d (%d bytes) hash=%s...",
+                encoder.seq - 1,
+                len(frame_bytes),
+                encoder.current_hash[:12],
+            )
+        elapsed = time.monotonic() - t_start
+        if frame_interval and elapsed < frame_interval:
+            time.sleep(frame_interval - elapsed)
+    return encoder
+
+
+def open_rtsp_capture(rtsp_url: str):
     """Opens RTSP stream with retry until the camera feed is publishing."""
+    if cv2 is None:
+        raise RuntimeError("OpenCV (cv2) is required for RTSP capture")
     while True:
         cap = cv2.VideoCapture(rtsp_url, cv2.CAP_FFMPEG)
         if cap.isOpened():
@@ -106,9 +202,25 @@ def open_rtsp_capture(rtsp_url: str) -> cv2.VideoCapture:
         time.sleep(2.0)
 
 
+def make_capture_reader(cap) -> Callable[[], Optional[bytes]]:
+    """Wraps an OpenCV capture as a frame reader (PNG bytes, None at EOF)."""
+
+    def _read() -> Optional[bytes]:
+        while True:
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                return None
+            resized = cv2.resize(frame, (FRAME_WIDTH, FRAME_HEIGHT))
+            ok, encoded = cv2.imencode(".png", resized)
+            if ok:
+                return encoded.tobytes()
+
+    return _read
+
+
 def run_bridge() -> None:
     ca_crt, client_crt, client_key = wait_for_certs(CERT_DIR)
-    frame_interval = 1.0 / max(1.0, TARGET_FPS)
+    encoder = ChainedFrameEncoder()
 
     while True:
         cap = None
@@ -118,58 +230,7 @@ def run_bridge() -> None:
             tls_sock = connect_mtls_ingestion(
                 INGESTION_HOST, INGESTION_PORT, ca_crt, client_crt, client_key
             )
-
-            current_hash = negotiate_genesis(tls_sock)
-            seq = 1
-            last_ts_ms = int(time.time() * 1000)
-
-            while True:
-                t_start = time.monotonic()
-                ret, frame = cap.read()
-                if not ret or frame is None:
-                    logger.warning("RTSP stream EOF or read error; reconnecting...")
-                    break
-
-                resized = cv2.resize(frame, (FRAME_WIDTH, FRAME_HEIGHT))
-                ok, encoded = cv2.imencode(".png", resized)
-                if not ok:
-                    continue
-                frame_bytes = encoded.tobytes()
-
-                # Compute rolling SHA-256 hash chain matching LiveHashChainValidator
-                hasher = hashlib.sha256()
-                hasher.update(current_hash.encode("utf-8"))
-                hasher.update(frame_bytes)
-                current_hash = hasher.hexdigest()
-
-                now_ms = int(time.time() * 1000)
-                if now_ms <= last_ts_ms:
-                    now_ms = last_ts_ms + 1
-                last_ts_ms = now_ms
-
-                payload = {
-                    "sequence_number": seq,
-                    "timestamp_ms": now_ms,
-                    "frame_data": frame_bytes.hex(),
-                    "hash": current_hash,
-                    "width": FRAME_WIDTH,
-                    "height": FRAME_HEIGHT,
-                }
-                line = (json.dumps(payload) + "\n").encode("utf-8")
-                tls_sock.sendall(line)
-
-                if seq % 30 == 0:
-                    logger.info(
-                        "Streamed frame seq=%d (%d bytes) hash=%s...",
-                        seq,
-                        len(frame_bytes),
-                        current_hash[:12],
-                    )
-                seq += 1
-
-                elapsed = time.monotonic() - t_start
-                if elapsed < frame_interval:
-                    time.sleep(frame_interval - elapsed)
+            stream_session(tls_sock, make_capture_reader(cap), encoder=encoder)
 
         except Exception as exc:
             logger.warning("Bridge loop interrupted (%s); restarting in 3s...", exc)

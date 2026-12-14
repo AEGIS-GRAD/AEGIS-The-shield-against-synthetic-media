@@ -90,6 +90,8 @@ security/docs/
 │   ├── task02_verified_ring_buffer.md
 │   ├── task03_attack_triggered_stream_quarantine_and_n_frame_loop.md
 │   └── task05_court_admissible_report_bundles_and_offline_verifier.md
+├── week14/
+│   └── task01_quarantine_loop_end_to_end_rtsp_sse.md
 ├── runbooks/
 │   ├── RB-01_detector_down.md
 │   ├── RB-02_certificate_expiry.md
@@ -184,6 +186,7 @@ security/docs/
 | **W13·T2** | [Build the N-Frame Verified Ring Buffer](week13/task02_verified_ring_buffer.md) | Omar Alaa | `2026-12-12` | `61e22c7` | `security/stream_integrity/verified_ring_buffer.py` |
 | **W13·T3** | [Attack-Triggered Stream Quarantine & N-Frame Loop](week13/task03_attack_triggered_stream_quarantine_and_n_frame_loop.md) | Ahmed Hassanen | `2026-12-08..09` | `2af1704 / 383af00 PR #124` | `security/gateway/ingestion/quarantine.py` |
 | **W13·T5** | [Court-Admissible Report Bundles (v2.0) & Offline Verifier](week13/task05_court_admissible_report_bundles_and_offline_verifier.md) | Ahmed Hassanen | `2026-12-08` | `2af1704 PR #124` | `security/forensics/court_report.py` |
+| **W14·T1** | [N-Frame Quarantine Loop End to End with the RTSP Gateway & SSE](week14/task01_quarantine_loop_end_to_end_rtsp_sse.md) | Yassine Yasser | `2026-12-14` | `branch feat/m4-cyber-t1-quarantine-e2e-sse` | `security/tests/test_quarantine_e2e_sse.py` |
 
 ---
 
