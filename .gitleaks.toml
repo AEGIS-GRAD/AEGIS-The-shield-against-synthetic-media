@@ -17,6 +17,8 @@ regexes = [
   '''aegis-secret-key-change-in-prod''',
   # Fake credentials used only by the Week 12 pen-test / drill suites (never real keys).
   '''pt3-[A-Za-z0-9-]{4,64}''',
+  # Fake keys/tokens used only by the Week 13 Task 4 default-secrets refusal tests (never real keys).
+  '''t4-[a-z-]{4,64}''',
   # MCP demo tokens: published in mcp/mcp_security.py on purpose and refused in prod (PT3-M01).
   '''aegis-mcp-(admin|analyst|auditor|arbitrator|tenant-b)-token''',
   # Verifier enum constant, not a credential.

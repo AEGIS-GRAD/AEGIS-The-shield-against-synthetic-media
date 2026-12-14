@@ -6,6 +6,7 @@ plus live surveillance alerts.
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -137,7 +138,7 @@ def test_five_modalities_and_live_alert_offline_verification(tmp_path: Path):
         assert bundle_zip.exists()
 
         # Verify offline via Python API
-        ok, msg = verify_bundle(bundle_zip)
+        ok, msg = verify_bundle(bundle_zip, signing_key=vault.signing_key)
         assert ok, f"Offline verify failed for {spec['modality']}: {msg}"
 
         # Verify offline via standalone CLI script
@@ -145,6 +146,7 @@ def test_five_modalities_and_live_alert_offline_verification(tmp_path: Path):
             [sys.executable, str(verify_script), str(bundle_zip)],
             capture_output=True,
             text=True,
+            env={**os.environ, "AEGIS_VAULT_SIGNING_KEY": vault.signing_key.decode("utf-8")},
         )
         assert proc.returncode == 0, f"CLI verify failed for {spec['modality']}: {proc.stdout}\n{proc.stderr}"
         assert "[PASS]" in proc.stdout
@@ -164,7 +166,7 @@ def test_five_modalities_and_live_alert_offline_verification(tmp_path: Path):
         inc.incident_id,
         output_zip_path=tmp_path / "exports" / "live_alert_bundle.zip",
     )
-    ok_live, msg_live = verify_bundle(live_bundle)
+    ok_live, msg_live = verify_bundle(live_bundle, signing_key=vault.signing_key)
     assert ok_live, f"Offline verify failed for live alert: {msg_live}"
 
     # 3. Entire mixed vault ledger integrity audit must pass
@@ -200,6 +202,6 @@ def test_tampered_bundle_rejected_offline(tmp_path: Path):
     ev_data["verdict"] = "AUTHENTIC"
     ev_path.write_text(json.dumps(ev_data, indent=2), encoding="utf-8")
 
-    ok, msg = verify_bundle(extracted)
+    ok, msg = verify_bundle(extracted, signing_key=vault.signing_key)
     assert not ok
     assert "[FAIL]" in msg

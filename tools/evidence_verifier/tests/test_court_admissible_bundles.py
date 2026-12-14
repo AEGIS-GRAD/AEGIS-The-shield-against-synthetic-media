@@ -113,7 +113,9 @@ def court_fixture(tmp_path: Path):
     keyring = SigningKeyring(tmp_path / "keys", passphrase=b"court-test-pass")
     tsa = CourtTimestampAuthority()
     sealer = EvidenceSealer(keyring, node_id="aegis-court-node-01", tsa=tsa)
-    vault = UnifiedEvidenceVault(vault_dir=tmp_path / "vault", sealer=sealer)
+    # No default key any more (Task 4): sign with the explicit public dev key, the one the
+    # re-signing attacker below knows, and hand the same key to the verifier.
+    vault = UnifiedEvidenceVault(vault_dir=tmp_path / "vault", signing_key=DEFAULT_SIGNING_KEY, sealer=sealer)
 
     trusted_keys_path = tmp_path / "published" / "trusted_keys.json"
     keyring.export_trusted(trusted_keys_path)
@@ -263,6 +265,7 @@ def test_genuine_court_bundle_contains_all_artifacts_and_passes_offline_cli(cour
 
     res = aegis_verify.verify_bundle(
         bundle_zip,
+        signing_key=DEFAULT_SIGNING_KEY,
         trusted_keys_path=trusted_keys,
         tsa_cert_paths=[tsa_cert],
         require_authenticity=True,
@@ -272,6 +275,7 @@ def test_genuine_court_bundle_contains_all_artifacts_and_passes_offline_cli(cour
     assert res.is_valid is True, res.error_reason
     assert res.failed_artifacts == []
     assert res.summary.court_bundle_version == "2.0"
+    assert res.summary.hmac_key_id == aegis_verify.PUBLIC_DEV_KEY_ID
     assert res.summary.has_rfc3161_timestamp is True
     assert res.summary.authenticity == aegis_verify.AUTH_ESTABLISHED
     check_names = {c.name for c in res.checks}
@@ -282,6 +286,7 @@ def test_genuine_court_bundle_contains_all_artifacts_and_passes_offline_cli(cour
             sys.executable,
             str(_CLI_PATH),
             str(bundle_zip),
+            "--key", DEFAULT_SIGNING_KEY.decode("utf-8"),
             "--trusted-keys", trusted_keys,
             "--tsa-cert", tsa_cert,
             "--require-authenticity",
@@ -310,7 +315,7 @@ def test_tamper_edited_narrative_pinpoints_exact_artifact(court_fixture):
         tmp / "tampered_narrative_json.zip",
         lambda f: f.__setitem__("artifacts/narrative.json", f["artifacts/narrative.json"].replace(b"SYNTHETIC", b"AUTHENTIC")),
     )
-    res1 = aegis_verify.verify_bundle(tampered_1, require_court_bundle=True)
+    res1 = aegis_verify.verify_bundle(tampered_1, signing_key=DEFAULT_SIGNING_KEY, require_court_bundle=True)
     assert res1.is_valid is False
     assert "artifacts/narrative.json" in res1.failed_artifacts
 
@@ -320,7 +325,7 @@ def test_tamper_edited_narrative_pinpoints_exact_artifact(court_fixture):
         tmp / "tampered_report_html.zip",
         lambda f: f.__setitem__("report.html", f["report.html"].replace(b"DF40 spatial artifacts", b"totally clean frames")),
     )
-    res2 = aegis_verify.verify_bundle(tampered_2, require_court_bundle=True)
+    res2 = aegis_verify.verify_bundle(tampered_2, signing_key=DEFAULT_SIGNING_KEY, require_court_bundle=True)
     assert res2.is_valid is False
     assert "report.html" in res2.failed_artifacts
 
@@ -333,7 +338,7 @@ def test_tamper_edited_narrative_pinpoints_exact_artifact(court_fixture):
         _recompute_v2_hashes_and_sig(f)
 
     tampered_3 = _rewrite_zip(src, tmp / "tampered_narrative_resigned.zip", _resign_narrative)
-    res3 = aegis_verify.verify_bundle(tampered_3, require_court_bundle=True)
+    res3 = aegis_verify.verify_bundle(tampered_3, signing_key=DEFAULT_SIGNING_KEY, require_court_bundle=True)
     assert res3.is_valid is False
     assert "artifacts/narrative.json" in res3.failed_artifacts
 
@@ -348,7 +353,7 @@ def test_tamper_swapped_overlay_pinpoints_heatmap_file(court_fixture):
         tmp / "tampered_overlay_direct.zip",
         lambda f: f.__setitem__("artifacts/heatmaps/frame_0.png", _PNG_B),
     )
-    res1 = aegis_verify.verify_bundle(tampered_1, require_court_bundle=True)
+    res1 = aegis_verify.verify_bundle(tampered_1, signing_key=DEFAULT_SIGNING_KEY, require_court_bundle=True)
     assert res1.is_valid is False
     assert "artifacts/heatmaps/frame_0.png" in res1.failed_artifacts
 
@@ -358,7 +363,7 @@ def test_tamper_swapped_overlay_pinpoints_heatmap_file(court_fixture):
         _recompute_v2_hashes_and_sig(f)
 
     tampered_2 = _rewrite_zip(src, tmp / "tampered_overlay_resigned.zip", _resign_overlay)
-    res2 = aegis_verify.verify_bundle(tampered_2, require_court_bundle=True)
+    res2 = aegis_verify.verify_bundle(tampered_2, signing_key=DEFAULT_SIGNING_KEY, require_court_bundle=True)
     assert res2.is_valid is False
     assert "artifacts/heatmaps/frame_0.png" in res2.failed_artifacts
 
@@ -375,7 +380,7 @@ def test_tamper_dropped_record_and_dropped_artifact_pinpointed(court_fixture):
         _recompute_v2_hashes_and_sig(f)
 
     tampered_1 = _rewrite_zip(src, tmp / "tampered_dropped_ledger_record.zip", _drop_middle_ledger_record)
-    res1 = aegis_verify.verify_bundle(tampered_1, require_court_bundle=True)
+    res1 = aegis_verify.verify_bundle(tampered_1, signing_key=DEFAULT_SIGNING_KEY, require_court_bundle=True)
     assert res1.is_valid is False
     assert any("ledger_excerpt.jsonl" in a for a in res1.failed_artifacts)
 
@@ -387,7 +392,7 @@ def test_tamper_dropped_record_and_dropped_artifact_pinpointed(court_fixture):
         _recompute_v2_hashes_and_sig(f)
 
     tampered_2 = _rewrite_zip(src, tmp / "tampered_truncated_tail.zip", _truncate_tail)
-    res2 = aegis_verify.verify_bundle(tampered_2, require_court_bundle=True)
+    res2 = aegis_verify.verify_bundle(tampered_2, signing_key=DEFAULT_SIGNING_KEY, require_court_bundle=True)
     assert res2.is_valid is False
     assert any("ledger_excerpt.jsonl" in a for a in res2.failed_artifacts)
 
@@ -397,7 +402,7 @@ def test_tamper_dropped_record_and_dropped_artifact_pinpointed(court_fixture):
         tmp / "tampered_dropped_timeline.zip",
         lambda f: f.pop("artifacts/timeline.json", None),
     )
-    res3 = aegis_verify.verify_bundle(tampered_3, require_court_bundle=True)
+    res3 = aegis_verify.verify_bundle(tampered_3, signing_key=DEFAULT_SIGNING_KEY, require_court_bundle=True)
     assert res3.is_valid is False
     assert "artifacts/timeline.json" in res3.failed_artifacts
 
@@ -418,7 +423,7 @@ def test_tamper_altered_timestamp_pinpointed(court_fixture, tmp_path: Path):
         f["timestamp.tsr"] = bytes(raw)
 
     tampered_1 = _rewrite_zip(src, tmp / "tampered_tsr_bytes.zip", _mutate_tsr)
-    res1 = aegis_verify.verify_bundle(tampered_1, require_timestamp=True)
+    res1 = aegis_verify.verify_bundle(tampered_1, signing_key=DEFAULT_SIGNING_KEY, require_timestamp=True)
     assert res1.is_valid is False
     assert "timestamp.tsr" in res1.failed_artifacts
 
@@ -431,7 +436,7 @@ def test_tamper_altered_timestamp_pinpointed(court_fixture, tmp_path: Path):
         f["timestamp.json"] = json.dumps(doc, indent=2, sort_keys=True).encode("utf-8")
 
     tampered_1b = _rewrite_zip(src, tmp / "tampered_tsr_and_meta.zip", _mutate_tsr_and_meta)
-    res1b = aegis_verify.verify_bundle(tampered_1b, require_timestamp=True)
+    res1b = aegis_verify.verify_bundle(tampered_1b, signing_key=DEFAULT_SIGNING_KEY, require_timestamp=True)
     assert res1b.is_valid is False
     assert "timestamp.tsr" in res1b.failed_artifacts
     assert "messageDigest" in (res1b.error_reason or "")
@@ -443,7 +448,7 @@ def test_tamper_altered_timestamp_pinpointed(court_fixture, tmp_path: Path):
         f["timestamp.json"] = json.dumps(doc, indent=2, sort_keys=True).encode("utf-8")
 
     tampered_2 = _rewrite_zip(src, tmp / "tampered_ts_json.zip", _edit_ts_json)
-    res2 = aegis_verify.verify_bundle(tampered_2, require_timestamp=True)
+    res2 = aegis_verify.verify_bundle(tampered_2, signing_key=DEFAULT_SIGNING_KEY, require_timestamp=True)
     assert res2.is_valid is False
     assert "timestamp.json" in res2.failed_artifacts
 
@@ -451,7 +456,7 @@ def test_tamper_altered_timestamp_pinpointed(court_fixture, tmp_path: Path):
     rogue_tsa = CourtTimestampAuthority()
     rogue_pem = tmp_path / "rogue_tsa.pem"
     rogue_pem.write_bytes(rogue_tsa.cert.public_bytes(serialization.Encoding.PEM))
-    res3 = aegis_verify.verify_bundle(src, tsa_cert_paths=[str(rogue_pem)], require_timestamp=True)
+    res3 = aegis_verify.verify_bundle(src, signing_key=DEFAULT_SIGNING_KEY, tsa_cert_paths=[str(rogue_pem)], require_timestamp=True)
     assert res3.is_valid is False
     assert "timestamp.tsr" in res3.failed_artifacts
 
@@ -495,7 +500,7 @@ def test_tamper_altered_timestamp_pinpointed(court_fixture, tmp_path: Path):
         f["timestamp.json"] = json.dumps(ts_doc, indent=2, sort_keys=True).encode("utf-8")
 
     tampered_4 = _rewrite_zip(src, tmp / "tampered_backdated_ts.zip", _backdate_created)
-    res4 = aegis_verify.verify_bundle(tampered_4, require_timestamp=True)
+    res4 = aegis_verify.verify_bundle(tampered_4, signing_key=DEFAULT_SIGNING_KEY, require_timestamp=True)
     assert res4.is_valid is False
     assert "timestamp.tsr" in res4.failed_artifacts
     assert "differs from claimed created_at_utc" in (res4.error_reason or "")
@@ -506,6 +511,7 @@ def test_pure_stdlib_rfc3161_verification_works_without_asn1crypto(court_fixture
     monkeypatch.setitem(sys.modules, "security.forensics.timestamping", None)
     res = aegis_verify.verify_bundle(
         court_fixture["bundle_zip"],
+        signing_key=DEFAULT_SIGNING_KEY,
         require_court_bundle=True,
         require_timestamp=True,
     )
