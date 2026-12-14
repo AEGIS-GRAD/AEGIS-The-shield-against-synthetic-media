@@ -81,9 +81,24 @@ class Gateway:
                 time.sleep(0.25)
         raise RuntimeError("gateway did not start")
 
-    def valid_frames(self, local_port: int) -> int:
-        """Frames from one client connection that passed every gateway check."""
+    def valid_frames(self, local_port: int, wait_s: float = 0.0) -> int:
+        """Frames from one client connection that passed every gateway check.
+
+        The gateway buffers its metrics file and flushes a stream's rows when that
+        connection's handler finishes. A session cut while a frame is still in the
+        window model (Video Swin-Tiny runs on every 16th frame and takes seconds on a
+        CI runner) is flushed only after that frame completes, so callers that expect
+        rows from a cut session pass ``wait_s`` to poll until they appear.
+        """
         time.sleep(0.6)
+        deadline = time.time() + wait_s
+        while True:
+            n = self._count_valid(local_port)
+            if n or time.time() >= deadline:
+                return n
+            time.sleep(0.25)
+
+    def _count_valid(self, local_port: int) -> int:
         n = 0
         if self.metrics.exists():
             for line in self.metrics.read_text().splitlines():
@@ -271,7 +286,7 @@ def test_revocation_severs_an_already_open_session(ca, legacy_gw):
     ca.write_crl(path=legacy_gw.crl)
     t.join(timeout=15)
     s.close()
-    accepted = legacy_gw.valid_frames(s.local_port)
+    accepted = legacy_gw.valid_frames(s.local_port, wait_s=20)
     assert 10 < accepted < 120, f"session should be cut shortly after revocation (accepted {accepted}/150)"
 
 
