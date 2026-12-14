@@ -89,11 +89,11 @@ Python 3.11 with the CI install steps (`requirements.txt`, `engine/requirements.
 | Suite | Result |
 |---|---|
 | `pytest tools/evidence_verifier/tests/` (court bundles, verifier unit tests, tamper matrix) | 54 passed, 1 skipped (Markdown writer, opt-in) |
-| `pytest security/gateway/validator/tests/ security/tests/ debate/tests/test_video_claim_wrapper.py` | 459 passed |
+| `pytest security/gateway/validator/tests/ security/tests/ debate/tests/test_video_claim_wrapper.py` | 497 passed (after merging main with PR `#128`) |
 | `pytest --collect-only -q` (root) | 884 collected, no errors |
 
 ## Residual Risk
 - With the **public development key** and no `--trusted-keys` / `--tsa-cert`, a bundle can be re-minted from scratch; the verifier reports `authenticity: NOT_ESTABLISHED` (PT3-E04). Courts must use `--require-authenticity`.
 - `report.pdf` is covered by the hash chain, the HMAC and the RFC 3161 token, but its text is not re-parsed; an insider re-signed PDF edit is named as `timestamp.tsr`.
 - An insider who rewrites `evidence.json` itself (and the ledger excerpt) is caught by the RFC 3161 token and the Ed25519 seal, which name `timestamp.tsr` / `seal.json`; the verifier cannot tell which field was edited.
-- When PR `#128` (per-install vault keys) merges, its key-ID mismatch branch should also set `failed_artifacts=["bundle_signature.sig"]` so the wrong-key row keeps naming the artifact.
+- PR `#128` (per-install vault keys) is merged. Its two key-ID refusals (deployment key not supplied, key-ID mismatch) now also set `failed_artifacts=["bundle_signature.sig"]`, so both wrong-key rows still name the artifact after the merge.
