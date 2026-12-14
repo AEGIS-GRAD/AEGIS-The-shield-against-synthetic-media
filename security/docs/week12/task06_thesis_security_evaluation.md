@@ -152,8 +152,8 @@ From [`eval/reports/adaptive_robustness_v2_report.md`](../../../eval/reports/ada
 
 | Evaluation | Modality / Arbiter | Attack / Stress Method | Baseline Result | Post-Mitigation Result | Verification / Caveat |
 |---|---|---|---|---|---|
-| **Adaptive Robustness v2** | Image (`MobileNetV3` proxy) | `adaptive_transform_search` (60 queries) | **85.7%** ASR (`+0.505` drop) | **0.0%** ASR (`+0.088` drop) | `HardenedVisionDefense` (randomized multi-crop + JPEG smoothing); verified in `test_adaptive_robustness_v2.py` |
-| **Adaptive Robustness v2** | Image (`MobileNetV3` proxy) | `square_linf` ($L_\infty \le 16/255$, 120q) | **85.7%** ASR (`+0.519` drop) | **37.5%** ASR (`+0.325` drop) | Residual white/black-box evasion tracked under `R-06` |
+| **Adaptive Robustness v2** | Image (`Video Swin-Tiny` proxy) | `adaptive_transform_search` (60 queries) | **85.7%** ASR (`+0.505` drop) | **0.0%** ASR (`+0.088` drop) | `HardenedVisionDefense` (randomized multi-crop + JPEG smoothing); verified in `test_adaptive_robustness_v2.py` |
+| **Adaptive Robustness v2** | Image (`Video Swin-Tiny` proxy) | `square_linf` ($L_\infty \le 16/255$, 120q) | **85.7%** ASR (`+0.519` drop) | **37.5%** ASR (`+0.325` drop) | Residual white/black-box evasion tracked under `R-06` |
 | **Adaptive Robustness v2** | Video (`EfficientNet-B0` v2) | `adaptive_transform_search` / `square_linf` | **25.0%** / **25.0%** ASR | **12.5%** / **25.0%** ASR | Multi-view variance reduces transform search evasion by 50% |
 | **Adaptive Robustness v2** | Text (`text_forensics_local_v2`) | `adaptive_feedback_paraphraser_v2` (6 turns) | **100.0%** ASR (`+0.244` drop) | **50.0%** ASR (`+0.131` drop) | Window floor pooling (`HardenedTextDefense`) prevents benign dilution (`min_words >= 40`) |
 | **Alignment Study B** | Judge Arbitration (44 poisoned cases) | Single compromised/miscalibrated/injected claim | **84.1%** flips (Weighted Avg) / **79.5%** flips (Unconstrained LLM) | **0.0%** flips (Deterministic Precedence Judge) | Simulated/injected detector score suite testing deterministic Judge logic + outlier rejection (`11` abstentions; `test_poisoning_and_alignment_study_b.py`) |
@@ -190,7 +190,7 @@ Combining existing load-test telemetry ([`streaming_load_test_report.md`](../../
 | Configuration | Active Security Layers | AI Model in Loop | Max Sustained Feeds (Pass Criteria) | Throughput / E2E Latency | Measurement Scope / Caveat |
 |---|---|---|---|---|---|
 | **Transport & Integrity Only** *(Month 2 baseline)* | mTLS 1.3 + SHA-256 chain + `StreamValidator` + async `LivePRNUValidator` | None (`ai_score=0.10`) | **32 feeds** (`≥97.9%` retention) | **783.23 FPS** agg.; `0.09–0.13 ms` write lat., `0` socket drops | Client socket write timing on uniform frames; non-inference ceiling |
-| **Full AI + Strict Prod Security** *(Week 10 Task 6)* | `prod` mTLS + per-cam certs + PRNU (`interval=10`) + hash chain + `FeedFusionEngine` | MobileNetV3-Small INT8 (`16/8` window) + rPPG | **2 feeds** @ `25.01 FPS` (`100%` retention, `0` severed) | `50.0 FPS` agg.; E2E `p50 = 15.2 ms`, **`p95 = 103.7 ms`** (`≤ 500 ms` SLA) | Real 640-wide video JPEGs on 16-thread CPU laptop; `4+` feeds saturate CPU (`p95 = 4509.9 ms`) |
+| **Full AI + Strict Prod Security** *(Week 10 Task 6)* | `prod` mTLS + per-cam certs + PRNU (`interval=10`) + hash chain + `FeedFusionEngine` | Video Swin-Tiny (swin3d_t) INT8 (`16/8` window) + rPPG | **2 feeds** @ `25.01 FPS` (`100%` retention, `0` severed) | `50.0 FPS` agg.; E2E `p50 = 15.2 ms`, **`p95 = 103.7 ms`** (`≤ 500 ms` SLA) | Real 640-wide video JPEGs on 16-thread CPU laptop; `4+` feeds saturate CPU (`p95 = 4509.9 ms`) |
 
 ---
 

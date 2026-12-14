@@ -37,7 +37,7 @@ const WARN_THRESHOLD = 0.45;
 const HISTORY_WINDOW = 60;
 
 const DETECTOR_CFG = [
-  { key: "video", label: "Frame Classifier", model: "MobileNetV3 Edge", color: "#06b6d4", Icon: Film, base: 0.12, variance: 0.18 },
+  { key: "video", label: "Spatiotemporal Classifier", model: "Video Swin-Tiny", color: "#06b6d4", Icon: Film, base: 0.12, variance: 0.18 },
   { key: "rppg", label: "rPPG Pulse", model: "Forehead CHROM", color: "#f43f5e", Icon: Activity, base: 0.10, variance: 0.14 },
   { key: "aasist", label: "AASIST Audio", model: "GraphAttn", color: "#a855f7", Icon: Mic, base: 0.08, variance: 0.12 },
   { key: "syncnet", label: "SyncNet A-V", model: "TwoStream-CNN", color: "#14b8a6", Icon: Video, base: 0.09, variance: 0.16 },
@@ -441,7 +441,7 @@ export default function SurveillanceMonitor({ embedded = false }) {
         if (d.score !== null && d.score !== undefined) {
           const s = Number(d.score);
           const rScore = d.rppg_score !== null && d.rppg_score !== undefined ? Number(d.rppg_score) : s;
-          const vScore = d.mobilenet_score !== null && d.mobilenet_score !== undefined ? Number(d.mobilenet_score) : 0.08;
+          const vScore = d.swin3d_score !== null && d.swin3d_score !== undefined ? Number(d.swin3d_score) : 0.08;
           setScores(prev => ({
             ...prev,
             WEBCAM: s,
@@ -551,7 +551,7 @@ export default function SurveillanceMonitor({ embedded = false }) {
                   ],
                 },
                 aiSignals: {
-                  mobilenet_score: scoresRef.current[selected] || 0.45,
+                  swin3d_score: scoresRef.current[selected] || 0.45,
                   rppg_score: detScoresRef.current.rppg || 0.38,
                   hr_bpm: webcamDataRef.current.hr_bpm || 74,
                   syncnet_score: detScoresRef.current.syncnet || 0.32,
@@ -643,7 +643,7 @@ export default function SurveillanceMonitor({ embedded = false }) {
                   : [],
               },
               aiSignals: {
-                mobilenet_score: now,
+                swin3d_score: now,
                 rppg_score: detScoresRef.current.rppg || 0.72,
                 hr_bpm: webcamDataRef.current.hr_bpm || 82,
                 syncnet_score: detScoresRef.current.syncnet || 0.65,
@@ -676,8 +676,8 @@ export default function SurveillanceMonitor({ embedded = false }) {
           if (selected === "WEBCAM" && webcamActive) {
             if (d.key === "rppg" && webcamDataRef.current.rppg_score !== null && webcamDataRef.current.rppg_score !== undefined) {
               next["rppg"] = Number(webcamDataRef.current.rppg_score);
-            } else if (d.key === "video" && webcamDataRef.current.mobilenet_score !== null && webcamDataRef.current.mobilenet_score !== undefined) {
-              next["video"] = Number(webcamDataRef.current.mobilenet_score);
+            } else if (d.key === "video" && webcamDataRef.current.swin3d_score !== null && webcamDataRef.current.swin3d_score !== undefined) {
+              next["video"] = Number(webcamDataRef.current.swin3d_score);
             } else {
               const isInj = injecting && selected === injectCam;
               next[d.key] = nextScore(prev[d.key], d.base + mainScore * 0.3, d.variance, isInj);
@@ -983,7 +983,7 @@ export default function SurveillanceMonitor({ embedded = false }) {
                               anomalies: injecting ? ["Hardware PRNU PCE 17.6 < 50.0 baseline", "Frame hash mismatch at segment start"] : [],
                             },
                             aiSignals: {
-                              mobilenet_score: selScore,
+                              swin3d_score: selScore,
                               rppg_score: detScores.rppg || 0.72,
                               hr_bpm: webcamData.hr_bpm || 82,
                               syncnet_score: detScores.syncnet || 0.65,

@@ -119,7 +119,7 @@ To calibrate any new video checkpoint dropped into the system, execute:
 python eval/scripts/calibrate.py --modality video --checkpoint path/to/new_checkpoint.pth --method all
 
 # Save custom calibrator output and inspect reliability curves:
-python eval/scripts/calibrate.py --modality video --checkpoint engine/edge_model/mobilenetv3_small_ffpp.pth
+python eval/scripts/calibrate.py --modality video --checkpoint engine/edge_model/checkpoints/swin3d_surveillance/best.pt
 ```
 
 *Report generated automatically by `eval/scripts/calibrate.py`.*

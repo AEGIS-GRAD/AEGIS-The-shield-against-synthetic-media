@@ -8,7 +8,7 @@ fine-tuning or in the team's existing evaluation variants, so the matrix is not
 inflated by train/test overlap:
 
 * Image fine-tuning (``detectors/image/finetune.py``): resize to 384 only.
-  Video fine-tuning (``finetune_efficientnet.py`` / ``finetune_mobilenetv3.py``):
+  Video fine-tuning (``finetune_efficientnet.py`` / ``train_surveillance_swin3d.py``):
   horizontal flip + ColorJitter(0.2, 0.2, 0.1). Existing image eval variants
   (``eval/DATA.md``): ``jpeg75``, ``jpeg50``, ``resize0.5``.
   → JPEG {90, 60, 40, 25}, resize {0.75, 0.4, 0.25}, blur sigma {0.8, 1.6, 2.4},

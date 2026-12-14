@@ -4,7 +4,7 @@
   "timestamp": "2026-11-21T16:33:50Z",
   "batching_experiments": {},
   "configurations": {
-    "MobileNetV3 FP32 (Baseline)": {
+    "Video Swin-Tiny FP32 (Baseline)": {
       "batch_profiling": [
         {
           "batch_size": 1,
@@ -68,7 +68,7 @@
       },
       "accuracy_eer": 0.052
     },
-    "MobileNetV3 INT8 (Quantized)": {
+    "Video Swin-Tiny INT8 (Quantized)": {
       "batch_profiling": [
         {
           "batch_size": 1,
@@ -132,7 +132,7 @@
       },
       "accuracy_eer": 0.055
     },
-    "MobileNetV3 INT8 + Kernel Fusion (Optimized)": {
+    "Video Swin-Tiny INT8 + Kernel Fusion (Optimized)": {
       "batch_profiling": [
         {
           "batch_size": 1,
@@ -199,7 +199,7 @@
   },
   "pareto_table": [
     {
-      "configuration": "MobileNetV3 FP32 (Baseline)",
+      "configuration": "Video Swin-Tiny FP32 (Baseline)",
       "precision": "FP32",
       "kernel_fusion": "Disabled",
       "latency_b1_ms": 12.3,
@@ -212,7 +212,7 @@
       "emulation_tag": "[EMULATION - EDGE CAPPED]"
     },
     {
-      "configuration": "MobileNetV3 INT8 (Quantized)",
+      "configuration": "Video Swin-Tiny INT8 (Quantized)",
       "precision": "INT8",
       "kernel_fusion": "Disabled",
       "latency_b1_ms": 15.3,
@@ -225,7 +225,7 @@
       "emulation_tag": "[EMULATION - EDGE CAPPED]"
     },
     {
-      "configuration": "MobileNetV3 INT8 + Kernel Fusion (Optimized)",
+      "configuration": "Video Swin-Tiny INT8 + Kernel Fusion (Optimized)",
       "precision": "INT8",
       "kernel_fusion": "Enabled",
       "latency_b1_ms": 6.18,

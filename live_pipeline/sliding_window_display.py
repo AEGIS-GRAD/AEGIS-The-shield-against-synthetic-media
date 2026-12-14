@@ -1,7 +1,7 @@
 """
 Task 3 — Live-Feed Pipeline with Face Detection + Real-Time Overlay
 Reads a video (or webcam index), detects faces per frame with MTCNN,
-feeds the largest face into the Week 1 sliding-window MobileNetV3 detector,
+feeds frames into the sliding-window Video Swin-Tiny surveillance detector,
 and overlays bounding boxes + rolling anomaly score on the displayed video.
 
 Usage examples:

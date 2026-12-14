@@ -45,7 +45,7 @@ export default function LiveAlertDetailModal({ alert, onClose, onAcknowledge }) 
       anomalies: ["Timestamp regression (-240ms)", "Sequence gap (seq jumped 104 -> 108)"],
     },
     aiSignals = {
-      mobilenet_score: 0.82,
+      swin3d_score: 0.82,
       rppg_score: 0.68,
       hr_bpm: 88,
       syncnet_score: 0.74,
@@ -59,7 +59,7 @@ export default function LiveAlertDetailModal({ alert, onClose, onAcknowledge }) 
     verdict === "INTEGRITY_UNKNOWN"
       ? `Cryptographic feed integrity violation detected at frame #${frameNum}. Hardware PRNU PCE (${integritySignals.prnu_pce || 18.4}) dropped below enrolled baseline threshold (${integritySignals.prnu_threshold || 50.0}), indicating physical sensor mismatch or spliced footage. Per AEGIS Forensic Protocol, integrity failures overrule AI facial appearance.`
       : verdict === "SYNTHETIC"
-      ? `AI detector ensemble reached critical consensus (score: ${(score * 100).toFixed(1)}%). MobileNetV3 identified high-frequency boundary blending artifacts, and physiological rPPG analysis detected disrupted dermal pulse regularity at frame #${frameNum}.`
+      ? `AI detector ensemble reached critical consensus (score: ${(score * 100).toFixed(1)}%). Video Swin-Tiny identified spatiotemporal surveillance tampering artifacts, and physiological rPPG analysis detected disrupted dermal pulse regularity at frame #${frameNum}.`
       : "Borderline anomaly indicators surfaced across sliding window; human supervisor inspection recommended."
   );
 
@@ -82,7 +82,7 @@ export default function LiveAlertDetailModal({ alert, onClose, onAcknowledge }) 
   };
 
   const isIntegrityBad = integritySignals.hash_chain_ok === false || integritySignals.prnu_ok === false || (integritySignals.anomalies && integritySignals.anomalies.length > 0);
-  const isAiBad = aiSignals.mobilenet_score >= 0.65 || aiSignals.rppg_score >= 0.65;
+  const isAiBad = aiSignals.swin3d_score >= 0.65 || aiSignals.rppg_score >= 0.65;
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
@@ -253,18 +253,18 @@ export default function LiveAlertDetailModal({ alert, onClose, onAcknowledge }) 
               </div>
 
               <div className="space-y-2 text-xs font-mono">
-                {/* MobileNetV3 Edge Detector */}
+                {/* Video Swin-Tiny Edge Detector */}
                 <div className="p-2 rounded bg-slate-950/60 border border-slate-800/80 space-y-1">
                   <div className="flex justify-between items-center">
-                    <span className="text-slate-300">MobileNetV3 Edge Model:</span>
-                    <span className={`font-bold ${aiSignals.mobilenet_score >= 0.65 ? "text-red-400" : "text-emerald-400"}`}>
-                      {(aiSignals.mobilenet_score * 100).toFixed(1)}%
+                    <span className="text-slate-300">Video Swin-Tiny Edge Model:</span>
+                    <span className={`font-bold ${aiSignals.swin3d_score >= 0.65 ? "text-red-400" : "text-emerald-400"}`}>
+                      {(aiSignals.swin3d_score * 100).toFixed(1)}%
                     </span>
                   </div>
                   <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
                     <div
-                      className={`h-full ${aiSignals.mobilenet_score >= 0.65 ? "bg-red-500" : "bg-emerald-500"}`}
-                      style={{ width: `${Math.min(100, aiSignals.mobilenet_score * 100)}%` }}
+                      className={`h-full ${aiSignals.swin3d_score >= 0.65 ? "bg-red-500" : "bg-emerald-500"}`}
+                      style={{ width: `${Math.min(100, aiSignals.swin3d_score * 100)}%` }}
                     />
                   </div>
                 </div>

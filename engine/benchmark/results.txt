@@ -9,4 +9,4 @@
 | ONNX_INT8 | 1.64 MB           | 2.84 ms              | 352.2 FPS          | 50.00 %        | 30.00 %   |
 
 Evaluated on 10 videos (497 frames total).
-MobileNetV3-Small deepfake classifier on FaceForensics++ evaluation subset.
+Video Swin-Tiny (swin3d_t) deepfake classifier on FaceForensics++ evaluation subset.

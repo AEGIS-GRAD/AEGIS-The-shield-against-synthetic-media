@@ -4,7 +4,7 @@ Live Surveillance Pipeline for AEGIS
 End-to-end streaming integration of:
 1. Video Frame Ingestion (OpenCV / numpy arrays)
 2. Streaming StreamValidator (Sequence number & Timestamp drift / regression checks)
-3. Rolling-Window Deepfake Detection (MobileNetV3 Edge Model: ONNX INT8, ONNX FP32, or PyTorch)
+3. Rolling-Window Surveillance Tamper Detection (Video Swin-Tiny Edge Model: ONNX INT8, ONNX FP32, or PyTorch)
 4. Feed-Integrity Fusion (FeedFusionEngine)
 5. Structured Alert Emission with Evidence Justifications
 """
@@ -27,7 +27,7 @@ from security.stream_integrity.stream_validator import Anomaly, StreamValidator
 
 logger = logging.getLogger(__name__)
 
-# Normalization parameters matching standard MobileNetV3 edge model input
+# Normalization parameters matching standard Video Swin-Tiny edge model input
 MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 INPUT_SIZE = 224
@@ -96,7 +96,7 @@ class LiveSurveillancePipeline:
     Wires together:
     - Frame buffering & pre-processing
     - StreamValidator for transport / sequence integrity
-    - SlidingWindowDetector (MobileNetV3 INT8/FP32/PyTorch)
+    - SlidingWindowDetector (Video Swin-Tiny INT8/FP32/PyTorch)
     - FeedFusionEngine for combined AI-plus-integrity decision making
     """
 

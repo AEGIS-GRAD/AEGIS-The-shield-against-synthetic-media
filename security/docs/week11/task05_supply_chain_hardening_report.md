@@ -40,9 +40,9 @@ Canonical manifest: [`security/supply_chain/weights_sha256.json`](../../supply_c
 | `detectors/video-classifier/models/efficientnet_b0_ffpp_finetuned.pth` | Tracked in git | `weights_only=True` + SHA-256 | `5622d78b079927a84a86f8d8545ac76e11130e6d3cbaf7c517ac90e2740f271a` |
 | `detectors/video-classifier/models/efficientnet_b0_ffpp_c23.pth` | `Xicor9/efficientnet-b0-ffpp-c23` @ `21aebf2d1c8a7ba85eb61734884c50c877c38ea3` | `weights_only=True` + SHA-256 | `2a7963b787ece2594a79160f20e53d6bc621f6bfe34ee21d139efa81bcb70c84` |
 | `detectors/video-classifier/models/efficientnet_b0_ffpp_ckpt_ep10.pth` | Tracked training resume checkpoint | `weights_only=True` + `safe_globals([WindowsPath, PosixPath])` | `b193f32b4bd4b492bce6b4fe72fe39d2e24608315e368f08987bb64cbf1b586e` |
-| `engine/edge_model/mobilenetv3_small_ffpp.pth` | Tracked in git | `weights_only=True` + SHA-256 | `789ae9b3345d6dfb606fd711a6df3d9af22a787e15f97a9a4fb8fa614f31c176` |
-| `engine/edge_model/mobilenetv3_small_fp32.onnx` | Tracked in git | ONNX static graph | `7a4de0d4d28f186fbdce7ec7d6f89b5be08ff4e28ff922d5fbbfa7e457711bd4` |
-| `engine/edge_model/mobilenetv3_small_int8.onnx` | Tracked in git | ONNX static INT8 graph | `ba3d6dcf922586150aadb7ada993619f419a0161e87eacbe602f52eff0a54420` |
+| `engine/edge_model/checkpoints/swin3d_surveillance/best.pt` | Tracked in git | `weights_only=True` + SHA-256 | `789ae9b3345d6dfb606fd711a6df3d9af22a787e15f97a9a4fb8fa614f31c176` |
+| `engine/edge_model/swin3d_t_surveillance_fp32.onnx` | Tracked in git | ONNX static graph | `7a4de0d4d28f186fbdce7ec7d6f89b5be08ff4e28ff922d5fbbfa7e457711bd4` |
+| `engine/edge_model/swin3d_t_surveillance_int8.onnx` | Tracked in git | ONNX static INT8 graph | `ba3d6dcf922586150aadb7ada993619f419a0161e87eacbe602f52eff0a54420` |
 
 ---
 

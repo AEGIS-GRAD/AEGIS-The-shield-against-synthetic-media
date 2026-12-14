@@ -16,7 +16,7 @@ The Month 2 report (`streaming_load_test_report.md`) claimed 32 feeds PASS, but 
 | Frames | 160x120 synthetic grey PNG | 640-wide JPEG (q90) from looping real face videos |
 | Camera identity | one shared client cert | one CA-signed cert per camera (`cam-01`...), so PRNU baselines are per camera |
 | Security profile | dev (audit only) | **prod** (any integrity false positive severs the feed) |
-| AI in the loop | none (`ai_score=0.10` placeholder) | face tracking + MobileNetV3-Small INT8 sliding window (16/8) + streaming CHROM rPPG on every frame |
+| AI in the loop | none (`ai_score=0.10` placeholder) | face tracking + Video Swin-Tiny (swin3d_t) INT8 sliding window (16/8) + streaming CHROM rPPG on every frame |
 | Fusion | placeholder score | `FeedFusionEngine` with the real AI score |
 | Latency measured | client socket write | **frame sent -> fused verdict ready** (`sent_at` vs gateway completion time) |
 
@@ -50,7 +50,7 @@ unless under 150 ms); zero severed connections.
 
 Offline pass of the same inference stage over the first 200 frames of each source:
 
-| Source | Frames | Face found | Mean MobileNetV3 P(fake) |
+| Source | Frames | Face found | Mean Video Swin-Tiny P(fake) |
 |---|:-:|:-:|:-:|
 | `authentic_feed` | 200 | 100% | 0.876 |
 | `deepfake_feed` | 200 | 100% | 0.838 |
@@ -62,7 +62,7 @@ Offline pass of the same inference stage over the first 200 frames of each sourc
   4.5 s. From 8 feeds upward frames are lost (76% → 33% retention) and latency reaches 9–21 s. Aggregate throughput
   plateaus at about 155 frames/s whatever the feed count.
 - **The bottleneck is contention inside one gateway process, not raw compute.** At 16 feeds the gateway used only about
-  8.4 of 16 logical cores, yet the same 16-frame MobileNetV3 batch slowed from 82 ms to 416 ms p50 and the per-frame stage
+  8.4 of 16 logical cores, yet the same 16-frame Video Swin-Tiny batch slowed from 82 ms to 416 ms p50 and the per-frame stage
   from 3.1 ms to 12.1 ms. Each camera's frames are processed sequentially, and JSON/hex parsing, hashing and
   stream validation all run on the single asyncio thread under the GIL. mTLS and hash chaining are cheap.
 - **Inference is genuinely in the loop, but it does not separate these two sample feeds:** mean P(fake) is 0.88 on

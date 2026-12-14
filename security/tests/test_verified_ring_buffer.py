@@ -51,7 +51,7 @@ def _ok_verification(
     content_score: float = 0.08,
     prnu_pce: float = 92.5,
     combined_score: float = 0.06,
-    model_version: str = "mobilenetv3_small_int8_v1",
+    model_version: str = "video-swin-tiny-surveillance-int8",
 ) -> FrameVerificationResult:
     return FrameVerificationResult(
         hash_chain_ok=True,

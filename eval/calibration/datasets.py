@@ -6,7 +6,7 @@ for:
   1. Audio (ASVspoof 2019 LA Countermeasure - AASIST detector)
   2. Image (Wang et al. CNN-Detection / DIRE image deepfake detector)
   3. Text (Binoculars perplexity-ratio LLM text detector)
-  4. Video (FaceForensics++ c23 - EfficientNet-B0 / MobileNetV3 video classifier)
+  4. Video (FaceForensics++ c23 / DF40 - EfficientNet-B0 video classifier; live: Video Swin-Tiny)
 
 Modularly designed so that any new checkpoint path can be passed and calibrated.
 """

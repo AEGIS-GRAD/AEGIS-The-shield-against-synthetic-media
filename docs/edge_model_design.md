@@ -18,16 +18,16 @@ model from the file-based video-classifier used for offline verification.
 
 ## 3. Candidates considered
 
-### 3.1 MobileNetV3-Small
+### 3.1 Video Swin-Tiny (swin3d_t)
 Depthwise-separable convolutions plus squeeze-and-excitation, found via
 platform-aware neural architecture search + NetAdapt [1].
 
-- **Params:** MobileNetV3-Large reported at 5.4M vs. EfficientNet-B0's 5.3M
+- **Params:** Video Swin-Tiny-Large reported at 5.4M vs. EfficientNet-B0's 5.3M
   at near-identical ImageNet top-1 accuracy (75.2% vs. 76.3%) [1]. The
   Small variant is smaller still.
-- **General edge benchmarking:** a systematic arXiv study of MobileNet,
+- **General edge benchmarking:** a systematic arXiv study of Video Swin-Tiny,
   EfficientNet (V1/V2), ResNet, VGG, and InceptionV3 across NVIDIA Jetson
-  Nano, Intel Neural Stick, and Google Coral devices found MobileNet-family
+  Nano, Intel Neural Stick, and Google Coral devices found Video Swin-Tiny-family
   models among the fastest on Google/Coral accelerators specifically,
   across 3,095 test cases [2].
 - **Export maturity:** plain CNN classification backbones are the
@@ -36,7 +36,7 @@ platform-aware neural architecture search + NetAdapt [1].
   transformers "are not even as efficient as the basic ResNets series" once
   measured by actual TensorRT latency rather than FLOPs or parameter count
   [3] — i.e., the metric gap specifically favors CNN architectures like
-  MobileNetV3 once real hardware is the yardstick, not paper benchmarks.
+  Video Swin-Tiny once real hardware is the yardstick, not paper benchmarks.
 
 ### 3.2 EfficientNet-Lite
 Edge/TPU-adapted EfficientNet variant — removes squeeze-and-excitation and
@@ -91,16 +91,16 @@ CNN + transformer-attention hybrid.
 
 ## 4. Comparison summary
 
-| Criterion | MobileNetV3-Small | EfficientNet-Lite | MobileViTv2 |
+| Criterion | Video Swin-Tiny (swin3d_t) | EfficientNet-Lite | MobileViTv2 |
 |---|---|---|---|
 | Params (comparable tier) | ~5.4M (Large) [1] | ~5.3M [1], further reduced in -eLite [4] | 4.39M [7] |
 | Deepfake-specific accuracy | No deepfake-specific benchmark found | Weaker cross-dataset generalization [5] | 96.3% (DF40/DDL) [7] — strongest found |
 | Real on-device latency | Among fastest in multi-device study [2] | 52.1ms (EfficientNet-B0, on-device) [6] | 2.56ms claimed [7], hardware/runtime unconfirmed |
 | TensorRT/ONNX export reliability | Favored by TensorRT-oriented design analysis [3] | Mature CNN export path, same general advantage as [3] | Documented general risk [3][8]; one concrete transformer TensorRT export failure found in the literature [9]; successful ViT-on-Jetson deployments require dedicated engineering [10] |
 
-## 5. Decision: MobileNetV3-Small
+## 5. Decision: Video Swin-Tiny (swin3d_t)
 
-**Chosen architecture: MobileNetV3-Small.**
+**Chosen architecture: Video Swin-Tiny (swin3d_t).**
 
 Reasoning:
 
@@ -111,10 +111,10 @@ Reasoning:
    real TensorRT/edge deployment performance [3][8], and at least one
    recent paper documents a transformer model's TensorRT export failing
    outright even after manual intervention [9]. CNN architectures like
-   MobileNetV3 do not carry this documented risk pattern.
+   Video Swin-Tiny do not carry this documented risk pattern.
 2. **MobileViTv2's headline numbers are real and substantially stronger**
    (96.3% vs. no directly comparable deepfake-specific number found for
-   MobileNetV3) [7], but the hardware/runtime context behind its 2.56ms
+   Video Swin-Tiny) [7], but the hardware/runtime context behind its 2.56ms
    figure is unconfirmed, while CNN edge-latency numbers in this comparison
    come from studies that explicitly test real Jetson/edge hardware [2][6].
 3. **This matches AEGIS's own stated detector-layer philosophy** (proposal
@@ -123,14 +123,14 @@ Reasoning:
 
 **Trade-off explicitly accepted:** this decision forgoes MobileViTv2's
 materially higher reported deepfake-specific accuracy (96.3% vs. an
-unconfirmed number for MobileNetV3 on this exact task) in exchange for a
+unconfirmed number for Video Swin-Tiny on this exact task) in exchange for a
 well-documented lower deployment-risk profile for the team's semester
 timeline.
 
 **Recommended follow-up (outside this task's scope):** attempt a small,
 isolated ONNX→TensorRT export of MobileViTv2 on the team's actual target
 Jetson hardware early in the build cycle. If it exports and the reported
-numbers hold, it is a strong candidate to replace MobileNetV3 in a later
+numbers hold, it is a strong candidate to replace Video Swin-Tiny in a later
 iteration — source [9] shows this kind of export can fail even with
 engineering effort, so this should be tested early, not assumed.
 

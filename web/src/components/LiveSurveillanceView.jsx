@@ -601,7 +601,7 @@ export default function LiveSurveillanceView() {
                                 : [],
                             },
                             aiSignals: {
-                              mobilenet_score: emaScore,
+                              swin3d_score: emaScore,
                               rppg_score: selectedCam.simulatedType === "deepfake" ? 0.78 : 0.12,
                               hr_bpm: selectedCam.simulatedType === "deepfake" ? 54 : 72,
                               syncnet_score: 0.15,
@@ -650,7 +650,7 @@ export default function LiveSurveillanceView() {
                                 : [],
                             },
                             aiSignals: {
-                              mobilenet_score: emaScore,
+                              swin3d_score: emaScore,
                               rppg_score: selectedCam.simulatedType === "deepfake" ? 0.78 : 0.12,
                               hr_bpm: selectedCam.simulatedType === "deepfake" ? 54 : 72,
                               syncnet_score: 0.15,

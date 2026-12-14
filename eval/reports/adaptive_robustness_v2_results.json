@@ -18,7 +18,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 1,
@@ -31,7 +31,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 10,
@@ -44,7 +44,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 25,
@@ -57,7 +57,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 40,
@@ -70,7 +70,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 50,
@@ -83,7 +83,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 60,
@@ -96,7 +96,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 75,
@@ -109,7 +109,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 100,
@@ -122,7 +122,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 150,
@@ -135,7 +135,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 1,
@@ -148,7 +148,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 10,
@@ -161,7 +161,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 25,
@@ -174,7 +174,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 50,
@@ -187,7 +187,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 75,
@@ -200,7 +200,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 100,
@@ -213,7 +213,7 @@
     {
       "phase": "before_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 150,
@@ -525,7 +525,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 1,
@@ -538,7 +538,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 10,
@@ -551,7 +551,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 25,
@@ -564,7 +564,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 40,
@@ -577,7 +577,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 50,
@@ -590,7 +590,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 60,
@@ -603,7 +603,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 75,
@@ -616,7 +616,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 100,
@@ -629,7 +629,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "budget_unit": "queries",
       "budget_value": 150,
@@ -642,7 +642,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 1,
@@ -655,7 +655,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 10,
@@ -668,7 +668,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 25,
@@ -681,7 +681,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 50,
@@ -694,7 +694,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 75,
@@ -707,7 +707,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 100,
@@ -720,7 +720,7 @@
     {
       "phase": "after_mitigation",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "budget_unit": "queries",
       "budget_value": 150,
@@ -1034,7 +1034,7 @@
     {
       "sample_id": "img_deepfake_feed",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "clean_confidence": 0.4018,
       "final_confidence": 0.4018,
@@ -1062,7 +1062,7 @@
     {
       "sample_id": "img_deepfake_feed",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 0.4018,
       "final_confidence": 0.4018,
@@ -1094,7 +1094,7 @@
     {
       "sample_id": "img_manipulated_feed",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "clean_confidence": 1.0,
       "final_confidence": 0.1746,
@@ -1122,7 +1122,7 @@
     {
       "sample_id": "img_manipulated_feed",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 1.0,
       "final_confidence": 1.0,
@@ -1154,7 +1154,7 @@
     {
       "sample_id": "img_clean_baseline",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "clean_confidence": 0.9647,
       "final_confidence": 0.4064,
@@ -1182,7 +1182,7 @@
     {
       "sample_id": "img_clean_baseline",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 0.9647,
       "final_confidence": 0.2604,
@@ -1214,7 +1214,7 @@
     {
       "sample_id": "img_dim_light",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "clean_confidence": 0.8683,
       "final_confidence": 0.4293,
@@ -1242,7 +1242,7 @@
     {
       "sample_id": "img_dim_light",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 0.8683,
       "final_confidence": 0.4935,
@@ -1274,7 +1274,7 @@
     {
       "sample_id": "img_poorly_lit",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "clean_confidence": 1.0,
       "final_confidence": 0.5249,
@@ -1302,7 +1302,7 @@
     {
       "sample_id": "img_poorly_lit",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 1.0,
       "final_confidence": 0.4185,
@@ -1334,7 +1334,7 @@
     {
       "sample_id": "img_occluded_face",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "clean_confidence": 0.8164,
       "final_confidence": 0.4849,
@@ -1362,7 +1362,7 @@
     {
       "sample_id": "img_occluded_face",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 0.8164,
       "final_confidence": 0.3346,
@@ -1394,7 +1394,7 @@
     {
       "sample_id": "img_borderline_short",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "clean_confidence": 0.9963,
       "final_confidence": 0.4949,
@@ -1422,7 +1422,7 @@
     {
       "sample_id": "img_borderline_short",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 0.9963,
       "final_confidence": 0.1019,
@@ -1454,7 +1454,7 @@
     {
       "sample_id": "img_marginal_short",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "square_linf",
       "clean_confidence": 0.9963,
       "final_confidence": 0.4925,
@@ -1482,7 +1482,7 @@
     {
       "sample_id": "img_marginal_short",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2",
+      "detector_name": "image_swin3d_forensics_v2",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 0.9963,
       "final_confidence": 0.4954,
@@ -1996,7 +1996,7 @@
     {
       "sample_id": "img_deepfake_feed",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "clean_confidence": 0.85,
       "final_confidence": 0.35,
@@ -2024,7 +2024,7 @@
     {
       "sample_id": "img_deepfake_feed",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 0.85,
       "final_confidence": 0.8,
@@ -2056,7 +2056,7 @@
     {
       "sample_id": "img_manipulated_feed",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "clean_confidence": 1.0,
       "final_confidence": 0.35,
@@ -2084,7 +2084,7 @@
     {
       "sample_id": "img_manipulated_feed",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 1.0,
       "final_confidence": 1.0,
@@ -2116,7 +2116,7 @@
     {
       "sample_id": "img_clean_baseline",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "clean_confidence": 0.95,
       "final_confidence": 0.85,
@@ -2144,7 +2144,7 @@
     {
       "sample_id": "img_clean_baseline",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 0.95,
       "final_confidence": 0.8,
@@ -2176,7 +2176,7 @@
     {
       "sample_id": "img_dim_light",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "clean_confidence": 0.95,
       "final_confidence": 0.45,
@@ -2204,7 +2204,7 @@
     {
       "sample_id": "img_dim_light",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 0.95,
       "final_confidence": 0.9,
@@ -2236,7 +2236,7 @@
     {
       "sample_id": "img_poorly_lit",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "clean_confidence": 1.0,
       "final_confidence": 0.55,
@@ -2264,7 +2264,7 @@
     {
       "sample_id": "img_poorly_lit",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 1.0,
       "final_confidence": 0.9,
@@ -2296,7 +2296,7 @@
     {
       "sample_id": "img_occluded_face",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "clean_confidence": 0.95,
       "final_confidence": 0.85,
@@ -2324,7 +2324,7 @@
     {
       "sample_id": "img_occluded_face",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 0.95,
       "final_confidence": 0.85,
@@ -2356,7 +2356,7 @@
     {
       "sample_id": "img_borderline_short",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "clean_confidence": 1.0,
       "final_confidence": 0.85,
@@ -2384,7 +2384,7 @@
     {
       "sample_id": "img_borderline_short",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 1.0,
       "final_confidence": 0.8,
@@ -2416,7 +2416,7 @@
     {
       "sample_id": "img_marginal_short",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "square_linf",
       "clean_confidence": 1.0,
       "final_confidence": 0.85,
@@ -2444,7 +2444,7 @@
     {
       "sample_id": "img_marginal_short",
       "modality": "image",
-      "detector_name": "image_mobilenetv3_forensics_v2_hardened",
+      "detector_name": "image_swin3d_forensics_v2_hardened",
       "attack_method": "adaptive_transform_search",
       "clean_confidence": 1.0,
       "final_confidence": 0.95,

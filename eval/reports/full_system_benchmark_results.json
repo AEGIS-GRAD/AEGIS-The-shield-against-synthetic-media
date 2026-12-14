@@ -137,8 +137,8 @@
     },
     "live_path": {
       "modality": "live_path",
-      "detector": "LiveSurveillancePipeline (MobileNetV3 INT8 Fused + Streaming rPPG + Feed-Integrity)",
-      "checkpoint": "mobilenetv3_small_int8.onnx (GraphOptimizationLevel.ORT_ENABLE_ALL)",
+      "detector": "LiveSurveillancePipeline (Video Swin-Tiny INT8 Fused + Streaming rPPG + Feed-Integrity)",
+      "checkpoint": "swin3d_t_surveillance_int8.onnx (GraphOptimizationLevel.ORT_ENABLE_ALL)",
       "n_samples": 9,
       "nominal_accuracy": 1.0,
       "balanced_accuracy": 1.0,

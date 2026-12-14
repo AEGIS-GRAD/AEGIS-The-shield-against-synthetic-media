@@ -53,7 +53,7 @@ network as of the current sprint is:
 | `detector_syncnet` | `aegis_detector_syncnet` | `8004` | SyncNet audio-visual sync detector |
 | `mediamtx` | `aegis_mediamtx` | `8554` (RTSP), `1935` (RTMP), `8888` (HLS) | Live camera stream relay |
 | `wazuh_agent` | `aegis_wazuh_agent` | *(internal only)* | SIEM log collection / rule matching |
-| `engine` | `aegis_engine` | *(internal only)* | Edge model inference (MobileNetV3-Small) |
+| `engine` | `aegis_engine` | *(internal only)* | Edge model inference (Video Swin-Tiny (swin3d_t)) |
 | `prometheus` *(telemetry profile)* | `aegis_prometheus` | `9090` | Metrics scraping |
 | `grafana` *(telemetry profile)* | `aegis_grafana` | `3001` | Metrics dashboard |
 

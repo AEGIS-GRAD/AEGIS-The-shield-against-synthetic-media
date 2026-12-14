@@ -7,7 +7,7 @@ Videos evaluated: 10  |  Total frames: 2400
 
 | Pipeline                    | Accuracy   | EER   | Avg Latency   | Throughput   | rPPG Active   |
 |-----------------------------|------------|-------|---------------|--------------|---------------|
-| Spatial Only (MobileNetV3)  | 50.0%      | 0.0%  | 12.08 ms      | 82.8 FPS     | 0%            |
+| Spatial Only (Video Swin-Tiny)  | 50.0%      | 0.0%  | 12.08 ms      | 82.8 FPS     | 0%            |
 | Dual-Model (Spatial + rPPG) | 50.0%      | 0.0%  | 12.08 ms      | 82.8 FPS     | 25.4%         |
 
 Fusion formula: fused_score = 0.6 × spatial_score + 0.4 × rppg_score

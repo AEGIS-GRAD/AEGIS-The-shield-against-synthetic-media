@@ -4,13 +4,13 @@ AEGIS Task 3 — Live Webcam & Video Analysis Service
 1. Live Webcam Pipeline:
    - Face detection via MTCNN (fallback: Haar cascade)
    - Forehead skin ROI extraction (completely avoids eyeglasses & monitor reflections)
-   - Real-time MobileNetV3-Small Deepfake Classifier inference on face crops
+   - Real-time Video Swin-Tiny (swin3d_t) spatiotemporal surveillance inference
    - Streaming rPPG cardiac pulse recovery (CHROM/POS sliding window)
    - Realistic physiological heart rate evaluation (70-80 BPM = Authentic, not Fake)
    - SSE at /stream & live video HUD at /video_feed
 
 2. Offline Video Analysis (Real Model Pipeline):
-   - POST /analyze_video: Runs real fine-tuned EfficientNet-B0 & MobileNetV3 on uploaded media
+   - POST /analyze_video: Runs real fine-tuned EfficientNet-B0 (DF40) on uploaded media
    - Saves real face crop thumbnail to web/public/thumbnails/{job_id}.jpg
    - Saves real job verdict to web/.jobs/jobs.json for instant display in /reports/{job_id}
 """
@@ -41,7 +41,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 # Repository Root Resolution
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
-MOBILENET_PATH = REPO_ROOT / "engine" / "edge_model" / "mobilenetv3_small_ffpp.pth"
+SWIN3D_PATH = REPO_ROOT / "engine" / "edge_model" / "swin3d_t_surveillance_int8.onnx"
 _PRIMARY_EFFICIENTNET = REPO_ROOT / "detectors" / "video-classifier" / "models" / "efficientnet_b0_df40_finetuned.pth"
 _LEGACY_EFFICIENTNET = REPO_ROOT / "detectors" / "video-classifier" / "models" / "ffpp_legacy_baseline" / "efficientnet_b0_ffpp_finetuned.pth"
 EFFICIENTNET_PATH = _PRIMARY_EFFICIENTNET if _PRIMARY_EFFICIENTNET.exists() else _LEGACY_EFFICIENTNET
@@ -149,11 +149,11 @@ def extract_forehead_roi(frame_bgr: np.ndarray, box: tuple) -> Optional[Tuple[np
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# 2. Deep Learning Models Loader (MobileNetV3 & EfficientNet-B0)
+# 2. Deep Learning Models Loader (Video Swin-Tiny & EfficientNet-B0)
 # ──────────────────────────────────────────────────────────────────────────────
-_mobilenet_model = None
+_swin3d_detector = None
 _efficientnet_model = None
-_MOBILENET_SHA256 = "789ae9b3345d6dfb606fd711a6df3d9af22a787e15f97a9a4fb8fa614f31c176"
+_SWIN3D_SHA256 = "8ce56a5ff111c6a8f4feeddd9f8b4f34467307b9a44734a4d98f8e3fd40e277b"
 _EFFICIENTNET_SHA256 = "5622d78b079927a84a86f8d8545ac76e11130e6d3cbaf7c517ac90e2740f271a"
 
 
@@ -167,31 +167,22 @@ def _verify_sha256(path: Path, expected: str) -> None:
         raise RuntimeError(f"Checksum mismatch for {path}: expected {expected}, got {actual}")
 
 
-def get_mobilenet_model():
-    global _mobilenet_model
-    if _mobilenet_model is not None:
-        return _mobilenet_model
+def get_swin3d_detector():
+    global _swin3d_detector
+    if _swin3d_detector is not None:
+        return _swin3d_detector
     try:
-        m = tv_models.mobilenet_v3_small(weights=None)
-        in_feat = m.classifier[3].in_features
-        m.classifier[3] = nn.Linear(in_feat, 2)
-        if MOBILENET_PATH.exists():
-            _verify_sha256(MOBILENET_PATH, _MOBILENET_SHA256)
-            st = torch.load(MOBILENET_PATH, map_location="cpu", weights_only=True)
-            if isinstance(st, dict) and "state_dict" in st:
-                st = st["state_dict"]
-            elif isinstance(st, dict) and "model" in st:
-                st = st["model"]
-            cleaned = {(k[7:] if k.startswith("module.") else k): v for k, v in st.items()}
-            m.load_state_dict(cleaned)
-            print(f"[INFO] MobileNetV3-Small loaded from {MOBILENET_PATH}")
+        from engine.edge_model.sliding_window import SlidingWindowDetector
+
+        if SWIN3D_PATH.exists():
+            _verify_sha256(SWIN3D_PATH, _SWIN3D_SHA256)
+            _swin3d_detector = SlidingWindowDetector(backend="onnx_int8", window_size=16, stride=8)
+            print(f"[INFO] Video Swin-Tiny (INT8 ONNX) loaded from {SWIN3D_PATH}")
         else:
-            print(f"[WARN] MobileNet checkpoint not found at {MOBILENET_PATH}")
-        m.eval()
-        _mobilenet_model = m
+            print(f"[WARN] Video Swin-Tiny ONNX model not found at {SWIN3D_PATH}")
     except Exception as e:
-        print(f"[WARN] Failed to load MobileNet: {e}")
-    return _mobilenet_model
+        print(f"[WARN] Failed to load Video Swin-Tiny: {e}")
+    return _swin3d_detector
 
 
 def get_efficientnet_model():
@@ -272,7 +263,7 @@ class WebcamPipeline:
             "combined_score": None,
             "integrity_score": 0.0,
             "integrity_ok": True,
-            "mobilenet_score": None,
+            "swin3d_score": None,
             "rppg_score": None,
             "hr_bpm": None,
             "snr_db": None,
@@ -316,11 +307,13 @@ class WebcamPipeline:
             self.latest_result["camera_online"] = True
             self.latest_result["reason"] = "warming up"
 
-        mobilenet = get_mobilenet_model()
+        swin3d = get_swin3d_detector()
         start_time = time.time()
         last_face_box = None
         last_forehead_box = None
-        cur_mobilenet_score = 0.08
+        cur_swin3d_score = 0.08
+        _mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        _std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
         frame_idx = 0
         fps_calc_start = time.time()
         fps_frames = 0
@@ -350,13 +343,16 @@ class WebcamPipeline:
 
                 face_found = last_face_box is not None
 
+                # 1. Push full-scene frame into Video Swin-Tiny sliding window (160x160)
+                if swin3d is not None:
+                    rgb160 = cv2.cvtColor(cv2.resize(frame, (160, 160)), cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+                    chw160 = ((rgb160 - _mean) / _std).transpose(2, 0, 1)
+                    s_out = swin3d.push_frame(chw160)
+                    if s_out is not None:
+                        cur_swin3d_score = float(s_out)
+
                 if face_found:
                     x1, y1, x2, y2 = last_face_box
-                    face_crop = frame[y1:y2, x1:x2]
-
-                    # 1. Run MobileNetV3 on the face crop every 4 frames
-                    if frame_idx % 4 == 1 and mobilenet is not None and face_crop.size > 0:
-                        cur_mobilenet_score = predict_face_tensor(mobilenet, face_crop)
 
                     # 2. Extract FOREHEAD skin ROI (completely avoids eyeglasses glare)
                     forehead_res = extract_forehead_roi(frame, last_face_box)
@@ -383,8 +379,8 @@ class WebcamPipeline:
                 else:
                     calibrated_rppg_score = 0.10  # default warming up
 
-                # 4. Combine MobileNet visual classifier & rPPG physiological pulse into content anomaly
-                ai_content_score = float(round(0.65 * cur_mobilenet_score + 0.35 * calibrated_rppg_score, 4))
+                # 4. Combine Video Swin-Tiny spatiotemporal classifier & rPPG physiological pulse
+                ai_content_score = float(round(0.65 * cur_swin3d_score + 0.35 * calibrated_rppg_score, 4))
 
                 # Fuse with feed integrity (local webcam device feed integrity is intact)
                 fusion_res = self.fusion_engine.fuse(
@@ -405,7 +401,7 @@ class WebcamPipeline:
                     "combined_score": combined_score,
                     "integrity_score": fusion_res.integrity_score,
                     "integrity_ok": fusion_res.integrity_ok,
-                    "mobilenet_score": float(round(cur_mobilenet_score, 4)),
+                    "swin3d_score": float(round(cur_swin3d_score, 4)),
                     "rppg_score": calibrated_rppg_score,
                     "hr_bpm": hr_val,
                     "snr_db": snr_val,
@@ -441,9 +437,9 @@ class WebcamPipeline:
                 auth_pct = (1.0 - combined_score) * 100.0
                 hud_status = "WARMING UP..." if not res.ready else f"{verdict} ({auth_pct:.0f}% Auth)"
                 hr_txt = f"{hr_val:.0f} BPM" if hr_val else "--"
-                mob_txt = f"MobileNet: {(cur_mobilenet_score*100):.1f}%"
+                swin_txt = f"Swin3D: {(cur_swin3d_score*100):.1f}%"
 
-                cv2.putText(vis_frame, f"AEGIS FUSED | {hud_status} | {mob_txt} | HR: {hr_txt}", (12, 24),
+                cv2.putText(vis_frame, f"AEGIS FUSED | {hud_status} | {swin_txt} | HR: {hr_txt}", (12, 24),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 1, cv2.LINE_AA)
 
                 ok_enc, jpeg = cv2.imencode(".jpg", vis_frame, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
@@ -472,7 +468,7 @@ pipeline = WebcamPipeline()
 # ──────────────────────────────────────────────────────────────────────────────
 app = FastAPI(
     title="AEGIS Live Webcam & Video Analysis Service",
-    description="Live sliding-window rPPG + MobileNetV3 surveillance and real video classifier pipeline",
+    description="Live sliding-window rPPG + Video Swin-Tiny surveillance and real video classifier pipeline",
     version="2.0.0"
 )
 
@@ -488,7 +484,7 @@ app.add_middleware(
 @app.on_event("startup")
 def startup_event():
     # Warm up models
-    get_mobilenet_model()
+    get_swin3d_detector()
     get_efficientnet_model()
     THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
     JOBS_DIR.mkdir(parents=True, exist_ok=True)
@@ -506,7 +502,7 @@ def health():
         return {
             "status": "healthy",
             "service": "aegis-unified-service",
-            "mobilenet_ready": _mobilenet_model is not None,
+            "swin3d_ready": _swin3d_detector is not None,
             "efficientnet_ready": _efficientnet_model is not None,
             "camera_online": pipeline.latest_result.get("camera_online", False),
             "camera_src": pipeline.camera_src,
@@ -563,7 +559,7 @@ async def stream():
 # ──────────────────────────────────────────────────────────────────────────────
 @app.post("/analyze_video")
 async def analyze_video(file: UploadFile = File(...)):
-    """Receives a real uploaded video/audio file, runs EfficientNet-B0 and MobileNetV3,
+    """Receives a real uploaded video/audio file, runs EfficientNet-B0 (DF40),
     extracts the actual face thumbnail, writes to jobs.json, and returns the real report."""
     print(f"[AnalyzeVideo] Processing uploaded file: {file.filename}")
     job_id = f"AEG-{int(time.time() * 1000) % 10000:04d}"
@@ -589,7 +585,6 @@ async def analyze_video(file: UploadFile = File(...)):
         face_boxes = []
 
         eff_model = get_efficientnet_model()
-        mob_model = get_mobilenet_model()
 
         frame_scores = []
 
@@ -612,12 +607,8 @@ async def analyze_video(file: UploadFile = File(...)):
                                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 220, 100), 1)
                         best_face_thumbnail = vis
 
-                    # Score with fine-tuned EfficientNet-B0
-                    p_eff = predict_face_tensor(eff_model, face_crop)
-                    # Score with MobileNetV3-Small
-                    p_mob = predict_face_tensor(mob_model, face_crop)
-                    # Ensemble score for this frame
-                    p_frame = float(0.6 * p_eff + 0.4 * p_mob)
+                    # Score with fine-tuned EfficientNet-B0 (DF40)
+                    p_frame = float(predict_face_tensor(eff_model, face_crop))
                     frame_scores.append(p_frame)
 
         cap.release()
@@ -664,7 +655,7 @@ async def analyze_video(file: UploadFile = File(...)):
                     "max_p": round(max_p, 3),
                     "confidence": confidence,
                     "frames_scored": len(frame_scores),
-                    "model": "EfficientNet-B0 + MobileNetV3-Small (Fine-tuned FF++)",
+                    "model": "EfficientNet-B0 (Fine-tuned DF40)",
                 },
                 "rppg": {
                     "p_synthetic": round(0.12 if verdict == "authentic" else 0.78, 2),
@@ -729,7 +720,7 @@ if __name__ == "__main__":
     print(f"================================================================")
     print(f"  AEGIS Live Webcam & Video Analysis Service on port {args.port}")
     print(f"  Camera source   : {args.camera}")
-    print(f"  MobileNet model : {MOBILENET_PATH}")
+    print(f"  Video Swin-Tiny : {SWIN3D_PATH}")
     print(f"  EfficientNet    : {EFFICIENTNET_PATH}")
     print(f"  SSE stream      : http://localhost:{args.port}/stream")
     print(f"  MJPEG feed      : http://localhost:{args.port}/video_feed")

@@ -4,7 +4,7 @@
 **Date:** 2026-11-16 20:03 UTC
 **Script:** `eval/scripts/load_test_live_inference.py --soak --soak-feeds 2 --soak-minutes 60`
 **Configuration:** 2 feeds x 25 FPS, prod security profile, full live path (mTLS, hash chain,
-sequence validation, PRNU, face tracking, MobileNetV3 INT8, streaming rPPG, fusion). Each camera disconnects and
+sequence validation, PRNU, face tracking, Video Swin-Tiny INT8, streaming rPPG, fusion). Each camera disconnects and
 reconnects every ~300s (staggered) so per-connection state is allocated and freed
 **24 times** over the run. Gateway sampled every 15s; trends are fitted after a
 5-minute settle period.

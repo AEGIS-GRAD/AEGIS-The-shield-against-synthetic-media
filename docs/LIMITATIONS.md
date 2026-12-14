@@ -297,7 +297,7 @@ The three guardrails implemented in Week 3 (duration, luminance, occlusion) exis
 - [ ] **Eliminate Temporal Blind Spots during Gap Resets (M2-L2)** — Implement graceful interpolation or state carry-over for face-tracking interruptions. *Partial, see Section 9.*
 - [ ] **Streaming rPPG Face ROI & Luminance Guardrails (M2-L3)** — Port MTCNN bounding-box and minimum luminance checks into `detectors/rppg/streaming/`. *Partial, see Section 9.*
 - [ ] **Calibrate Streaming rPPG Logistic Mapping (M2-L4)** — Fit `snr_midpoint_db` and `snr_slope` against empirical benchmark distributions.
-- [ ] **Wire Streaming rPPG into Live Surveillance Pipeline (M2-L5)** — Integrate multi-modal physiological verification alongside MobileNetV3 in `live_pipeline/`. *Partial, see Section 9.*
+- [ ] **Wire Streaming rPPG into Live Surveillance Pipeline (M2-L5)** — Integrate multi-modal physiological verification alongside Video Swin-Tiny in `live_pipeline/`. *Partial, see Section 9.*
 - [x] **Calibrate Feed-Integrity Fusion Weights (M2-L6)** — Resolved in Month 3 (Task 4): Redesigned fusion into tiers (`security/fusion/feed_fusion.py`). Tier 1 enforces hard alerts on broken hash chain, sequence gaps, or PRNU failure; Tier 2 decouples clean-stream AI scores from 0.5 dilution; and anti-flapping hysteresis prevents flapping on clean streams. Validated with `capability_manifests/fusion.json` and surveillance benchmark re-run.
 - [ ] **Remove Placeholder Evidence Fallbacks in SIEM Alerts (M2-L7)** — Replace empty-string SHA-256 and dummy camera IP with authentic forensic hardware bindings.
 - [ ] **Fix Sliding Window Anomaly Attribution (M2-L8)** — Attribute stream anomalies across all overlapping temporal windows in `live_pipeline.py`.
@@ -366,9 +366,9 @@ The three guardrails implemented in Week 3 (duration, luminance, occlusion) exis
 | Attribute | Detail |
 |---|---|
 | **Failure mode** | Live surveillance pipeline operates strictly on single-frame 2D spatial features, lacking physiological cross-verification. |
-| **Root cause** | `live_pipeline/live_pipeline.py` wires `SlidingWindowDetector` (MobileNetV3) into `FeedFusionEngine`, but does not integrate or instantiate `StreamingRPPG`. |
+| **Root cause** | `live_pipeline/live_pipeline.py` wires `SlidingWindowDetector` (Video Swin-Tiny) into `FeedFusionEngine`, but does not integrate or instantiate `StreamingRPPG`. |
 | **Observed behaviour** | Deepfakes preserving structural boundaries but destroying temporal cardiac continuity evade physiological detection in the live stream. |
-| **Current mitigation** | Spatial MobileNetV3 edge model INT8 inference is active. |
+| **Current mitigation** | Spatial Video Swin-Tiny edge model INT8 inference is active. |
 | **Residual risk** | The live surveillance path is monomodal regarding AI detection, contradicting AEGIS's multi-modal architecture. |
 | **Debate-layer / System implication** | Milestone presentations must clearly document that Month 2 surveillance AI evaluation reflects spatial CNN features only. |
 | **Evidence** | [live_pipeline/live_pipeline.py:L24-L27, L123-L136](../live_pipeline/live_pipeline.py#L24-L27). |
@@ -485,12 +485,12 @@ The three guardrails implemented in Week 3 (duration, luminance, occlusion) exis
 | Attribute | Detail |
 |---|---|
 | **Failure mode** | "32 feeds PASS" load test validates network socket I/O but excludes neural network computational saturation. |
-| **Root cause** | `eval/scripts/load_test_streaming_pipeline.py` measures client `sendall()` latency and gateway socket concurrency. The AI sliding window detector (MobileNetV3) was not instantiated in the load test loop. |
+| **Root cause** | `eval/scripts/load_test_streaming_pipeline.py` measures client `sendall()` latency and gateway socket concurrency. The AI sliding window detector (Video Swin-Tiny) was not instantiated in the load test loop. |
 | **Observed behaviour** | Sub-millisecond latency (0.18 ms P95) is reported for 32 feeds, while actual edge model inference takes 48–55 ms per window. |
 | **Current mitigation** | Validates gateway asyncio connection management and DoS resilience. |
 | **Residual risk** | Live deployment assuming 32 concurrent feeds will suffer catastrophic GPU/CPU starvation once neural inference is enabled. |
 | **Debate-layer / System implication** | Re-run multi-feed load tests with edge neural inference actively processing every sliding window. |
-| **Status (Week 10 Task 6)** | Re-run with MobileNetV3 INT8 + streaming rPPG + fusion in the gateway loop (`AEGIS_LIVE_INFERENCE=1`): limit **2 feeds @ 25 FPS**, 4 feeds backlog (p95 4.5 s), 8+ feeds drop frames. Report: [live_inference_load_test_report.md](../eval/reports/live_inference_load_test_report.md). |
+| **Status (Week 10 Task 6)** | Re-run with Video Swin-Tiny INT8 + streaming rPPG + fusion in the gateway loop (`AEGIS_LIVE_INFERENCE=1`): limit **2 feeds @ 25 FPS**, 4 feeds backlog (p95 4.5 s), 8+ feeds drop frames. Report: [live_inference_load_test_report.md](../eval/reports/live_inference_load_test_report.md). |
 | **Evidence** | [eval/reports/streaming_load_test_report.md:L51-L54](../eval/reports/streaming_load_test_report.md#L51-L54). |
 
 ---
@@ -595,7 +595,7 @@ Tests re-run for this table (Windows, Python 3.13): streaming rPPG limitation te
 | AASIST | Under 1 s; codec and re-encoding mismatch; unfitted calibration (M3-L2). | VAD returns `not_applicable` for non-speech. Short-clip minimum is a manifest rule. |
 | Image (Community Forensics) | Out-of-distribution web images; JPEG, noise, blur and downscaling; missing EXIF on authentic images. | Under 40% detection on the web set with no abstention rule for it. |
 | Text (desklib) | Under 40 words; 40–149 words weaker; human-text false positives; homoglyphs; code; mixed human/AI documents. | `not_applicable` under 40 words; attenuation to 149; `chunk_disagreement` flag. |
-| Live edge model (MobileNetV3) | Did not separate the authentic and deepfake sample feeds; falls back to the full frame when no face is found. | None. Disabled by default in the gateway. |
+| Live edge model (Video Swin-Tiny) | Did not separate the authentic and deepfake sample feeds; falls back to the full frame when no face is found. | None. Disabled by default in the gateway. |
 | Feed fusion | Integrity tier relies on flags from its caller; the offline benchmark supplies them by scenario name. | Integrity failure always gives `INTEGRITY_UNKNOWN`. |
 | Judge | High non-decisive rate on uncalibrated video scores; not re-evaluated on clean fixtures. | Abstains. |
 | Bundle fusion | One fake modality can be averaged away (M3-L16). | Agreement field reports `disagree`; the verdict does not change. |

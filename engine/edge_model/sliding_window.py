@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import List, Optional, Union, Tuple
+from typing import Dict, List, Optional, Union
 
+import cv2
 import numpy as np
 import torch
 
@@ -14,35 +15,28 @@ except ImportError:
     ort = None
     HAS_ORT = False
 
-from engine.edge_model.build_edge_model import get_mobilenet_v3_small_model
-from engine.edge_model.export_onnx import FP32_ONNX_PATH, INT8_ONNX_PATH
+from engine.edge_model.build_edge_model import SURVEILLANCE_CLASSES, get_video_swin_tiny_model
+from engine.edge_model.export_onnx import CLIP_LEN, FRAME_SIZE, FP32_ONNX_PATH, INT8_ONNX_PATH
 
 logger = logging.getLogger(__name__)
 
 
 class SlidingWindowDetector:
-    """Live surveillance rolling-window deepfake detector using MobileNetV3-Small edge model.
+    """Live surveillance rolling-window tampering detector using Video Swin-Tiny (`swin3d_t`).
 
-    Supports PyTorch FP32, ONNX FP32, and ONNX INT8 quantized backends.
+    Operates on 16-frame full-scene windows (1, 3, 16, 160, 160) to detect temporal
+    surveillance tampering (deletion, insertion, duplication) as well as scene-level anomalies.
+    Supports PyTorch FP32/FP16, ONNX FP32, and ONNX INT8 backends.
     """
 
     def __init__(
         self,
         backend: str = "onnx_int8",
-        window_size: int = 16,
+        window_size: int = CLIP_LEN,
         stride: int = 8,
         custom_model_path: Optional[Union[str, Path]] = None,
         device: str = "cpu",
     ):
-        """Initializes rolling-window detector.
-
-        Args:
-            backend: One of 'pytorch', 'onnx_fp32', or 'onnx_int8'.
-            window_size: Number of frames in rolling temporal window (e.g. 16).
-            stride: Step size (frames) before emitting next window prediction (e.g. 8).
-            custom_model_path: Optional path to override default model checkpoint/ONNX file.
-            device: Target device ('cpu', 'cuda').
-        """
         self.backend = backend.lower()
         self.window_size = window_size
         self.stride = stride
@@ -50,7 +44,7 @@ class SlidingWindowDetector:
         self.buffer: List[np.ndarray] = []
 
         if self.backend == "pytorch":
-            self.model = get_mobilenet_v3_small_model(checkpoint_path=custom_model_path, device=device)
+            self.model = get_video_swin_tiny_model(checkpoint_path=custom_model_path, device=device)
             self.model.eval()
             self.ort_session = None
         elif self.backend in ("onnx_fp32", "onnx_int8"):
@@ -59,9 +53,14 @@ class SlidingWindowDetector:
             default_path = INT8_ONNX_PATH if self.backend == "onnx_int8" else FP32_ONNX_PATH
             onnx_path = Path(custom_model_path or default_path)
             if not onnx_path.exists():
-                raise FileNotFoundError(f"ONNX model file not found at {onnx_path}. Run export_onnx module first.")
-            
-            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if device == "cuda" else ["CPUExecutionProvider"]
+                raise FileNotFoundError(
+                    f"Video Swin-Tiny ONNX model not found at {onnx_path}. Run engine.edge_model.export_onnx first."
+                )
+            providers = (
+                ["CUDAExecutionProvider", "CPUExecutionProvider"]
+                if device == "cuda"
+                else ["CPUExecutionProvider"]
+            )
             self.ort_session = ort.InferenceSession(str(onnx_path), providers=providers)
             self.input_name = self.ort_session.get_inputs()[0].name
             self.output_name = self.ort_session.get_outputs()[0].name
@@ -69,76 +68,80 @@ class SlidingWindowDetector:
         else:
             raise ValueError(f"Unknown backend '{backend}'. Supported: 'pytorch', 'onnx_fp32', 'onnx_int8'.")
 
-        logger.info(f"Initialized SlidingWindowDetector (backend={self.backend}, window_size={window_size}, stride={stride})")
+        logger.info(
+            "Initialized Video Swin-Tiny SlidingWindowDetector (backend=%s, window_size=%d, stride=%d)",
+            self.backend,
+            window_size,
+            stride,
+        )
 
-    def _predict_batch_array(self, batch_np: np.ndarray) -> np.ndarray:
-        """Executes inference on a batch of normalized frames (B, 3, 224, 224).
-
-        Returns:
-            NumPy array of shape (B,) containing fake probability scores [0.0, 1.0].
-        """
-        if self.backend == "pytorch":
-            tensor_input = torch.from_numpy(batch_np).to(self.device)
-            with torch.no_grad():
-                logits = self.model(tensor_input)
-                probs = torch.softmax(logits, dim=1)
-                fake_probs = probs[:, 1].cpu().numpy()
-            return fake_probs
-        else:
-            # ONNX Runtime inference
-            outputs = self.ort_session.run([self.output_name], {self.input_name: batch_np})[0]
-            # Manual softmax over logits output shape (B, 2)
-            exp_logits = np.exp(outputs - np.max(outputs, axis=1, keepdims=True))
-            probs = exp_logits / np.sum(exp_logits, axis=1, keepdims=True)
-            return probs[:, 1]
-
-    def predict_window(self, frames: List[Union[torch.Tensor, np.ndarray]]) -> float:
-        """Emits aggregated fake probability score across a list of window frames.
-
-        Args:
-            frames: List of preprocessed frame tensors/arrays (shape 3, 224, 224).
-
-        Returns:
-            Window fake probability score [0.0, 1.0].
-        """
-        if not frames:
-            return 0.5
-
-        # Format frames as (B, 3, 224, 224) numpy array
-        np_frames = []
+    def _prepare_clip_tensor(self, frames: List[Union[torch.Tensor, np.ndarray]]) -> np.ndarray:
+        """Converts a list of frames (3, H, W) into (1, 3, T=16, 160, 160) float32."""
+        np_frames: List[np.ndarray] = []
         for f in frames:
             if isinstance(f, torch.Tensor):
                 f = f.detach().cpu().numpy()
             if f.ndim == 3:
-                np_frames.append(f)
+                # Resize spatial dims to (FRAME_SIZE, FRAME_SIZE) if needed
+                if f.shape[0] == 3 and (f.shape[1] != FRAME_SIZE or f.shape[2] != FRAME_SIZE):
+                    hwc = np.transpose(f, (1, 2, 0))
+                    hwc = cv2.resize(hwc, (FRAME_SIZE, FRAME_SIZE), interpolation=cv2.INTER_AREA)
+                    f = np.transpose(hwc, (2, 0, 1))
+                np_frames.append(f.astype(np.float32))
 
         if not np_frames:
-            return 0.5
+            return np.zeros((1, 3, CLIP_LEN, FRAME_SIZE, FRAME_SIZE), dtype=np.float32)
 
-        batch_np = np.stack(np_frames, axis=0).astype(np.float32)
-        frame_scores = self._predict_batch_array(batch_np)
-        return float(np.mean(frame_scores))
+        if len(np_frames) != CLIP_LEN:
+            idxs = np.linspace(0, len(np_frames) - 1, num=CLIP_LEN).round().astype(int)
+            np_frames = [np_frames[i] for i in idxs]
 
-    def push_frame(self, frame: Union[torch.Tensor, np.ndarray]) -> Optional[float]:
-        """Pushes single frame to buffer and returns rolling window verdict when window fills.
+        # Stack (T, 3, H, W) -> transpose to (1, 3, T, H, W)
+        thwc = np.stack(np_frames, axis=0)
+        cthw = np.transpose(thwc, (1, 0, 2, 3))
+        return np.expand_dims(cthw, axis=0).astype(np.float32)
 
-        Args:
-            frame: Single preprocessed frame tensor/array (3, 224, 224).
+    def _predict_clip_probs(self, clip_bcthw: np.ndarray) -> np.ndarray:
+        """Runs Video Swin-Tiny on (B, 3, 16, 160, 160) -> (B, 4) class probabilities."""
+        if self.backend == "pytorch":
+            tensor_input = torch.from_numpy(clip_bcthw).to(self.device)
+            with torch.no_grad():
+                logits = self.model(tensor_input)
+                probs = torch.softmax(logits, dim=1).cpu().numpy()
+            return probs
+        outputs = self.ort_session.run([self.output_name], {self.input_name: clip_bcthw})[0]
+        exp_logits = np.exp(outputs - np.max(outputs, axis=1, keepdims=True))
+        return exp_logits / np.sum(exp_logits, axis=1, keepdims=True)
 
-        Returns:
-            Float score [0.0, 1.0] if window is full and prediction triggered, else None.
-        """
-        if isinstance(frame, torch.Tensor):
-            frame = frame.detach().cpu().numpy()
+    def predict_window_details(self, frames: List[Union[torch.Tensor, np.ndarray]]) -> Dict[str, Union[float, str, Dict[str, float]]]:
+        """Returns tampering probability P(tampered) = 1 - P(original), predicted class, and class probs."""
+        if not frames:
+            return {"tamper_score": 0.5, "predicted_class": "original", "class_probs": {}}
+        clip = self._prepare_clip_tensor(frames)
+        probs = self._predict_clip_probs(clip)[0]
+        class_probs = {
+            SURVEILLANCE_CLASSES[i]: round(float(probs[i]), 4)
+            for i in range(min(len(SURVEILLANCE_CLASSES), len(probs)))
+        }
+        tamper_score = float(max(0.0, min(1.0, 1.0 - float(probs[0]))))
+        pred_cls = SURVEILLANCE_CLASSES[int(np.argmax(probs))]
+        return {
+            "tamper_score": tamper_score,
+            "predicted_class": pred_cls,
+            "class_probs": class_probs,
+        }
 
-        self.buffer.append(frame)
+    def predict_window(self, frames: List[Union[torch.Tensor, np.ndarray]]) -> float:
+        """Emits tampering probability [0.0, 1.0] across a 16-frame rolling window."""
+        return float(self.predict_window_details(frames)["tamper_score"])
 
+    def push_frame(self, frame_tensor: Union[torch.Tensor, np.ndarray]) -> Optional[float]:
+        """Pushes one preprocessed frame into the rolling buffer and scores every `stride` frames."""
+        if isinstance(frame_tensor, torch.Tensor):
+            frame_tensor = frame_tensor.detach().cpu().numpy()
+        self.buffer.append(frame_tensor)
         if len(self.buffer) >= self.window_size:
-            window_frames = self.buffer[: self.window_size]
-            score = self.predict_window(window_frames)
-
-            # Advance buffer by stride
+            score = self.predict_window(self.buffer[: self.window_size])
             self.buffer = self.buffer[self.stride :]
             return score
-
         return None

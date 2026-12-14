@@ -2,8 +2,8 @@
 """Live dual-model surveillance pipeline.
 
 Fuses:
-  1. SlidingWindowDetector (MobileNetV3-Small edge CNN) — spatial / frame-level
-  2. StreamingRppgDetector (CHROM rolling window) — physiological / temporal
+  1. SlidingWindowDetector (Video Swin-Tiny / swin3d_t) — full-scene spatiotemporal tampering
+  2. StreamingRppgDetector (CHROM rolling window) — physiological / temporal (when face is present)
 
 Failure modes addressed: M2-L1, M2-L2, M2-L3 (see streaming_rppg.py).
 """
@@ -17,9 +17,20 @@ import numpy as np
 
 from engine.edge_model.sliding_window import SlidingWindowDetector
 from engine.edge_model.streaming_rppg import StreamingRppgDetector
-from shared.video_preprocessing import preprocess_face_frame
+
+_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+_FRAME_SIZE = 160
 
 logger = logging.getLogger(__name__)
+
+
+def _preprocess_surveillance_frame(frame_bgr: np.ndarray) -> np.ndarray:
+    """Resize full-scene BGR frame to (3, 160, 160) float32 ImageNet-normalized tensor."""
+    rgb = cv2.cvtColor(cv2.resize(frame_bgr, (_FRAME_SIZE, _FRAME_SIZE)), cv2.COLOR_BGR2RGB)
+    chw = rgb.astype(np.float32) / 255.0
+    chw = (chw - _IMAGENET_MEAN) / _IMAGENET_STD
+    return chw.transpose(2, 0, 1)
 
 
 class LiveSurveillancePipeline:
@@ -80,14 +91,9 @@ class LiveSurveillancePipeline:
         )
 
         # ----------------------------------------------------------------
-        # 2 & 3. Shared 1.3x face crop + resize/normalize -> Spatial classifier
+        # 2 & 3. Full-scene resize/normalize -> Video Swin-Tiny spatiotemporal classifier
         # ----------------------------------------------------------------
-        normed = preprocess_face_frame(
-            frame_bgr,
-            input_format="BGR",
-            face_box=face_box if face_detected else None,
-            return_tensor=False,
-        )
+        normed = _preprocess_surveillance_frame(frame_bgr)
         spatial_score_raw = self.spatial.push_frame(normed)
         spatial_score: float = spatial_score_raw if spatial_score_raw is not None else 0.5
 
@@ -95,9 +101,13 @@ class LiveSurveillancePipeline:
         # 4. Streaming rPPG (M2-L1 / M2-L2 / M2-L3 guardrails inside)
         # ----------------------------------------------------------------
         mean_rgb: Optional[np.ndarray] = None
-        if face_detected and crop.size > 0:
-            face_rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-            mean_rgb = face_rgb.reshape(-1, 3).mean(axis=0).astype(np.float32)
+        if face_detected and face_box is not None:
+            x1, y1 = max(0, face_box[0]), max(0, face_box[1])
+            x2, y2 = min(w, face_box[2]), min(h, face_box[3])
+            crop = frame_bgr[y1:y2, x1:x2]
+            if crop.size > 0:
+                face_rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+                mean_rgb = face_rgb.reshape(-1, 3).mean(axis=0).astype(np.float32)
 
         rppg_result = self.rppg.process_frame(mean_rgb, face_detected=face_detected)
         rppg_score: Optional[float] = rppg_result.get("score")

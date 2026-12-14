@@ -109,7 +109,7 @@ const presetReports: Record<string, any> = {
     ],
     is_demo: true,
     results: {
-      video: { p_synthetic: 0.12, confidence: 0.88, frames_scored: 30, model: "MobileNetV3" },
+      video: { p_synthetic: 0.12, confidence: 0.88, frames_scored: 30, model: "Video Swin-Tiny" },
       rppg: { p_synthetic: 0.15, confidence: 0.85, hr_bpm: 70, quality: 0.82 },
     },
     frame_scores: Array(32).fill(0.14),

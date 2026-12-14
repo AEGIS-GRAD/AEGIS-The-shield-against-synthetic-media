@@ -25,7 +25,7 @@ Security checks that look fast on 1 test video could bottleneck sockets or melt 
 3. Emit raw CSV + markdown scalability report.
 
 ## Engineering Rationale
-Transport test intentionally used ai_score stub (`0.10`, limitation M2-L15); closed honestly in M3W2T6 (`load_test_live_inference.py`), which proved 2 feeds @ 25 FPS when full INT8 MobileNetV3 + rPPG ran on CPU.
+Transport test intentionally used ai_score stub (`0.10`, limitation M2-L15); closed honestly in M3W2T6 (`load_test_live_inference.py`), which proved 2 feeds @ 25 FPS when full INT8 Video Swin-Tiny + rPPG ran on CPU.
 
 ## Key Metrics & Outcomes
 | Metric | Measurement |

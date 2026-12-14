@@ -179,17 +179,17 @@ class HTTPDetectorTarget(AdaptiveTarget):
 
 
 class LocalImageFrameTarget(AdaptiveTarget):
-    """Local AEGIS image target combining MobileNetV3-Small FF++ CNN + FFT/EXIF checks."""
+    """Local AEGIS image target combining Video Swin-Tiny surveillance backbone + FFT/EXIF checks."""
 
     def __init__(self, checkpoint_path: Optional[Path] = None) -> None:
         super().__init__()
-        self.name = "image_mobilenetv3_forensics_v2"
+        self.name = "image_swin3d_forensics_v2"
         self.modality = "image"
-        self.model_version = "mobilenetv3_small_ffpp+fft+exif"
+        self.model_version = "swin3d_t_surveillance+fft+exif"
 
-        from engine.edge_model.build_edge_model import get_mobilenet_v3_small_model
+        from engine.edge_model.build_edge_model import get_video_swin_tiny_model
 
-        self._model = get_mobilenet_v3_small_model(checkpoint_path=checkpoint_path, device="cpu")
+        self._model = get_video_swin_tiny_model(checkpoint_path=checkpoint_path, device="cpu")
         self._model.eval()
         self._freq_mod = _load_module(
             "aegis_rv2_freq", REPO_ROOT / "detectors" / "image" / "evidence" / "frequency_check.py"
@@ -204,11 +204,12 @@ class LocalImageFrameTarget(AdaptiveTarget):
         freq_res = self._freq_mod.check_frequency(pil_img)
         exif_res = self._exif_mod.check_exif(pil_img)
 
-        tensor = _frames_to_imagenet_tensor([rgb], size=(224, 224))
+        tensor = _frames_to_imagenet_tensor([rgb], size=(160, 160))
+        clip = tensor.unsqueeze(2).repeat(1, 1, 16, 1, 1)
         with torch.inference_mode():
-            logits = self._model(tensor)
+            logits = self._model(clip)
             probs = torch.softmax(logits, dim=1)
-            cnn_prob = float(probs[0, 1].item())
+            cnn_prob = float(1.0 - probs[0, 0].item())
 
         fft_bump = 0.04 if freq_res.get("flag") else 0.0
         conf = float(max(0.0, min(1.0, cnn_prob + fft_bump)))

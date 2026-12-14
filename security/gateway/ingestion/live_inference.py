@@ -7,10 +7,10 @@ Until now the ingestion gateway fused feed-integrity signals with a hard-coded
 only. This module puts the real AI models into the per-frame loop:
 
     decoded frame
-      -> face localisation      (OpenCV Haar cascade, re-detected every N frames)
-      -> MobileNetV3-Small edge (INT8 ONNX, sliding window 16 / stride 8)
-      -> streaming rPPG         (CHROM rolling buffer, engine/edge_model)
-      -> combined AI score      (0.6 spatial + 0.4 rPPG, same as engine/live_pipeline.py)
+      -> full-scene spatiotemporal window (160x160, sliding window 16 / stride 8)
+      -> Video Swin-Tiny (swin3d_t) edge  (INT8 ONNX, 4-class surveillance tamper)
+      -> optional face localisation + streaming rPPG (CHROM rolling buffer)
+      -> combined AI score      (0.6 spatiotemporal + 0.4 rPPG when face is valid)
 
 The combined AI score is what the gateway now passes to ``FeedFusionEngine``.
 
@@ -21,7 +21,7 @@ Design notes
   ``LiveInferenceStage`` that holds only per-feed state (window buffer, face
   tracker, rPPG buffer), so state is released when the connection closes.
 * The ONNX window runner mirrors ``engine/edge_model/sliding_window.py``
-  (softmax over the two logits, mean of the per-frame fake probabilities)
+  (softmax over the 4 surveillance logits, ``P(tampered) = 1.0 - P(original)``)
   without importing torch, which keeps the gateway image lean.
 * ``process()`` is synchronous and CPU-bound. The gateway calls it through
   ``asyncio.to_thread`` so feeds are processed in parallel across cores
@@ -29,7 +29,7 @@ Design notes
 
 Enable in the gateway with ``AEGIS_LIVE_INFERENCE=1``. Optional knobs:
 
-    AEGIS_EDGE_MODEL_PATH        ONNX file (default: INT8 MobileNetV3-Small)
+    AEGIS_EDGE_MODEL_PATH        ONNX file (default: INT8 Video Swin-Tiny)
     AEGIS_EDGE_ORT_THREADS       intra-op threads per inference call (default 1)
     AEGIS_FACE_REDETECT_EVERY    run the face detector every N frames (default 5)
     AEGIS_LIVE_FPS               nominal camera FPS for the rPPG window (default 25)
@@ -51,8 +51,10 @@ import numpy as np
 logger = logging.getLogger("aegis.ingestion.live_inference")
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_EDGE_MODEL = _REPO_ROOT / "engine" / "edge_model" / "mobilenetv3_small_int8.onnx"
-DEFAULT_EDGE_ARTIFACT_KEY = "engine/edge_model/mobilenetv3_small_int8.onnx"
+DEFAULT_EDGE_MODEL = _REPO_ROOT / "engine" / "edge_model" / "swin3d_t_surveillance_int8.onnx"
+DEFAULT_EDGE_ARTIFACT_KEY = "engine/edge_model/swin3d_t_surveillance_int8.onnx"
+EDGE_CLIP_LEN = 16
+EDGE_FRAME_SIZE = 160
 
 _TRUTHY = {"1", "true", "yes", "on"}
 _FALSY = {"0", "false", "no", "off"}
@@ -177,7 +179,7 @@ def run_startup_self_test(
     if model_path is not None:
         SharedEdgeModel.reset_shared()
     model = SharedEdgeModel.get(model_path=target_path)
-    dummy_batch = np.zeros((1, 3, 224, 224), dtype=np.float32)
+    dummy_batch = np.zeros((1, 3, EDGE_CLIP_LEN, EDGE_FRAME_SIZE, EDGE_FRAME_SIZE), dtype=np.float32)
     probs = model.predict_fake_probs(dummy_batch)
     if probs.shape != (1,) or not np.isfinite(probs[0]) or not (0.0 <= float(probs[0]) <= 1.0):
         raise RuntimeError(f"Edge model self-test returned invalid probability array: {probs!r}")
@@ -213,7 +215,7 @@ def run_startup_self_test(
 # Shared edge model (one ONNX session per process)
 # ─────────────────────────────────────────────────────────────────────────────
 class SharedEdgeModel:
-    """Process-wide MobileNetV3-Small ONNX session shared by all feeds."""
+    """Process-wide Video Swin-Tiny (swin3d_t) ONNX session shared by all feeds."""
 
     _instance: Optional["SharedEdgeModel"] = None
     _instance_lock = threading.Lock()
@@ -233,7 +235,7 @@ class SharedEdgeModel:
         self.session = ort.InferenceSession(str(self.model_path), sess_options=opts, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
         self.output_name = self.session.get_outputs()[0].name
-        self.model_version = f"mobilenetv3-small-ffpp-{self.model_path.stem.rsplit('_', 1)[-1]}"
+        self.model_version = f"video-swin-tiny-surveillance-{self.model_path.stem.rsplit('_', 1)[-1]}"
         logger.info("Edge model loaded: %s (intra_op_threads=%d)", self.model_path.name, opts.intra_op_num_threads)
 
     @classmethod
@@ -249,21 +251,23 @@ class SharedEdgeModel:
             cls._instance = None
 
     def predict_fake_probs(self, batch: np.ndarray) -> np.ndarray:
-        """batch: (B, 3, 224, 224) float32 -> (B,) P(fake)."""
+        """batch: (B, 3, T, H, W) float32 -> (B,) P(tampered) = 1.0 - P(original)."""
         logits = self.session.run([self.output_name], {self.input_name: batch})[0]
         exp = np.exp(logits - np.max(logits, axis=1, keepdims=True))
         probs = exp / np.sum(exp, axis=1, keepdims=True)
-        return probs[:, 1]
+        if probs.shape[1] >= 2:
+            return 1.0 - probs[:, 0]
+        return probs[:, 0]
 
 
-def preprocess_for_classifier(bgr_crop: np.ndarray) -> np.ndarray:
-    """Resize + ImageNet-normalise a BGR crop -> (3, 224, 224) float32.
+def preprocess_for_classifier(bgr_frame: np.ndarray) -> np.ndarray:
+    """Resize + ImageNet-normalise a full-scene BGR frame -> (3, 160, 160) float32.
 
-    Identical to ``engine/live_pipeline.py::_preprocess_frame_for_classifier``.
+    Identical to ``engine/edge_model/train_surveillance_swin3d.py``.
     """
     import cv2
 
-    rgb = cv2.cvtColor(cv2.resize(bgr_crop, (224, 224)), cv2.COLOR_BGR2RGB)
+    rgb = cv2.cvtColor(cv2.resize(bgr_frame, (EDGE_FRAME_SIZE, EDGE_FRAME_SIZE)), cv2.COLOR_BGR2RGB)
     chw = rgb.astype(np.float32) / 255.0
     chw = (chw - _IMAGENET_MEAN) / _IMAGENET_STD
     return chw.transpose(2, 0, 1)
@@ -426,19 +430,20 @@ class LiveInferenceStage:
             else:
                 face_detected = False
 
-        normed = preprocess_for_classifier(crop)
+        # Video Swin-Tiny operates on full-scene surveillance frames (not face crops).
+        normed = preprocess_for_classifier(frame)
         t_pre = time.perf_counter()
 
-        # Sliding-window spatial inference (window 16, stride 8).
+        # Sliding-window spatiotemporal inference (window 16, stride 8 -> (1, 3, T, H, W)).
         self._buffer.append(normed)
         window_ran = False
         model_ms = 0.0
         if len(self._buffer) >= self.window_size:
-            batch = np.stack(self._buffer[: self.window_size], axis=0).astype(np.float32, copy=False)
+            clip = np.stack(self._buffer[: self.window_size], axis=1)[None, ...].astype(np.float32, copy=False)
             tm0 = time.perf_counter()
-            probs = self.model.predict_fake_probs(batch)
+            probs = self.model.predict_fake_probs(clip)
             model_ms = (time.perf_counter() - tm0) * 1000.0
-            self._last_spatial = float(np.mean(probs))
+            self._last_spatial = float(probs[0])
             self._buffer = self._buffer[self.stride:]
             window_ran = True
             self.windows_inferred += 1

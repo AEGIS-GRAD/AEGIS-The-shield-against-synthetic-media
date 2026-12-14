@@ -9,7 +9,7 @@ Runs comprehensive benchmarking across all modalities and the live surveillance 
   3. Image: ViT-Small (Community Forensics baseline)
   4. Text: DeBERTa-v3 synthetic text detector
   5. Forensic Evidence Bundles: Role 7 court-admissible bundle verifier
-  6. Live Surveillance Path: Streaming rPPG + edge MobileNetV3 + stream integrity
+  6. Live Surveillance Path: Streaming rPPG + edge Video Swin-Tiny + stream integrity
 
 Calculates across every modality:
   - Accuracy: Nominal (tau=0.5) and Strict Forensic (tau=0.65 with [0.35, 0.65] abstention band)
@@ -461,7 +461,7 @@ def evaluate_live_path_modality() -> Dict[str, Any]:
 
     # Ingest INT8 + Kernel Fusion profile
     configs = edge_data.get("configurations", {})
-    fused_cfg = configs.get("MobileNetV3 INT8 + Kernel Fusion (Optimized)", {})
+    fused_cfg = configs.get("Video Swin-Tiny INT8 + Kernel Fusion (Optimized)", {})
     pipe_prof = fused_cfg.get("pipeline_profiling", {})
 
     window_lat_ms = pipe_prof.get("mean_window_latency_ms", 217.34)
@@ -478,8 +478,8 @@ def evaluate_live_path_modality() -> Dict[str, Any]:
 
     return {
         "modality": "live_path",
-        "detector": "LiveSurveillancePipeline (MobileNetV3 INT8 Fused + Streaming rPPG + Feed-Integrity)",
-        "checkpoint": "mobilenetv3_small_int8.onnx (GraphOptimizationLevel.ORT_ENABLE_ALL)",
+        "detector": "LiveSurveillancePipeline (Video Swin-Tiny INT8 Fused + Streaming rPPG + Feed-Integrity)",
+        "checkpoint": "swin3d_t_surveillance_int8.onnx (GraphOptimizationLevel.ORT_ENABLE_ALL)",
         "n_samples": n_scenarios,
         "nominal_accuracy": round(accuracy, 4),
         "balanced_accuracy": round(accuracy, 4),
