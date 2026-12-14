@@ -56,7 +56,8 @@
   "calibration": {
     "modality": "image",
     "preferred_method": "temperature",
-    "checkpoint": "eval/calibration/checkpoints/image_temperature_calibrator.json"
+    "version": "2.0.0",
+    "checkpoint": "eval/calibration/checkpoints/v2/image_temperature_v2.0.0.json"
   },
   "condition_reliability": {
     "nominal": {

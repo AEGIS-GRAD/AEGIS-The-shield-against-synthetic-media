@@ -22,6 +22,15 @@ from scipy.special import expit, logit
 from sklearn.isotonic import IsotonicRegression
 
 
+ISOTONIC_MIN_SAMPLES = 150
+CALIBRATOR_SCHEMA_VERSION = "2.0"
+
+
+def is_isotonic_eligible(n_samples: int, min_samples: int = ISOTONIC_MIN_SAMPLES) -> bool:
+    """Returns True when sample count is large enough for non-parametric isotonic calibration."""
+    return int(n_samples) >= int(min_samples)
+
+
 def _ensure_numpy(x: Any) -> np.ndarray:
     """Converts input array-like to a 1D float64 numpy array."""
     arr = np.asarray(x, dtype=np.float64)
@@ -44,8 +53,15 @@ def _safe_logit(probs: np.ndarray, eps: float = 1e-7) -> np.ndarray:
 class BaseCalibrator(ABC):
     """Abstract base class for probability calibrators."""
 
-    def __init__(self, name: str):
+    def __init__(
+        self,
+        name: str,
+        calibrator_version: str = "2.0.0",
+        schema_version: str = CALIBRATOR_SCHEMA_VERSION,
+    ):
         self.name = name
+        self.calibrator_version: str = str(calibrator_version)
+        self.schema_version: str = str(schema_version)
         self.is_fitted: bool = False
         self.metadata: Dict[str, Any] = {}
 
@@ -143,11 +159,11 @@ class PlattCalibrator(BaseCalibrator):
         self.a = float(res.x[0])
         self.b = float(res.x[1])
         self.is_fitted = True
-        self.metadata = {
+        self.metadata.update({
             "loss": float(res.fun),
             "converged": bool(res.success),
             "num_samples": len(s),
-        }
+        })
         return self
 
     def predict_proba(self, scores: Any) -> np.ndarray:
@@ -161,6 +177,8 @@ class PlattCalibrator(BaseCalibrator):
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "schema_version": self.schema_version,
+            "calibrator_version": self.calibrator_version,
             "calibrator_type": "platt",
             "name": self.name,
             "a": self.a,
@@ -177,6 +195,8 @@ class PlattCalibrator(BaseCalibrator):
             b=data.get("b", 0.0),
             input_is_probability=data.get("input_is_probability", True),
         )
+        inst.schema_version = str(data.get("schema_version", "1.0"))
+        inst.calibrator_version = str(data.get("calibrator_version", "1.0.0"))
         inst.is_fitted = data.get("is_fitted", True)
         inst.metadata = data.get("metadata", {})
         return inst
@@ -223,11 +243,11 @@ class TemperatureCalibrator(BaseCalibrator):
         res = minimize_scalar(_nll, bounds=(0.01, 50.0), method="bounded")
         self.temperature = float(res.x)
         self.is_fitted = True
-        self.metadata = {
+        self.metadata.update({
             "loss": float(res.fun),
             "converged": bool(res.success),
             "num_samples": len(s),
-        }
+        })
         return self
 
     def predict_proba(self, scores: Any) -> np.ndarray:
@@ -242,6 +262,8 @@ class TemperatureCalibrator(BaseCalibrator):
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "schema_version": self.schema_version,
+            "calibrator_version": self.calibrator_version,
             "calibrator_type": "temperature",
             "name": self.name,
             "temperature": self.temperature,
@@ -256,6 +278,8 @@ class TemperatureCalibrator(BaseCalibrator):
             temperature=data.get("temperature", 1.0),
             input_is_probability=data.get("input_is_probability", True),
         )
+        inst.schema_version = str(data.get("schema_version", "1.0"))
+        inst.calibrator_version = str(data.get("calibrator_version", "1.0.0"))
         inst.is_fitted = data.get("is_fitted", True)
         inst.metadata = data.get("metadata", {})
         return inst
@@ -291,10 +315,10 @@ class IsotonicCalibrator(BaseCalibrator):
             self._x_thresholds = [float(x) for x in self._regressor.X_thresholds_]
             self._y_thresholds = [float(y_val) for y_val in self._regressor.y_thresholds_]
 
-        self.metadata = {
+        self.metadata.update({
             "num_samples": len(s),
             "num_thresholds": len(self._x_thresholds) if self._x_thresholds else 0,
-        }
+        })
         return self
 
     def predict_proba(self, scores: Any) -> np.ndarray:
@@ -314,6 +338,8 @@ class IsotonicCalibrator(BaseCalibrator):
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "schema_version": self.schema_version,
+            "calibrator_version": self.calibrator_version,
             "calibrator_type": "isotonic",
             "name": self.name,
             "x_thresholds": self._x_thresholds,
@@ -325,6 +351,8 @@ class IsotonicCalibrator(BaseCalibrator):
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "IsotonicCalibrator":
         inst = cls()
+        inst.schema_version = str(data.get("schema_version", "1.0"))
+        inst.calibrator_version = str(data.get("calibrator_version", "1.0.0"))
         inst._x_thresholds = data.get("x_thresholds")
         inst._y_thresholds = data.get("y_thresholds")
         inst.is_fitted = data.get("is_fitted", True)

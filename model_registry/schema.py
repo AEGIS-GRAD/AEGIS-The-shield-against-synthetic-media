@@ -69,6 +69,22 @@ ENTRY_SCHEMA: Dict[str, Any] = {
                 "sha256": {"type": "string", "pattern": _SHA256_PATTERN},
                 "calibrator_type": {"type": "string", "minLength": 1},
                 "preferred_method": {"type": "string", "minLength": 1},
+                "version": {"type": "string", "minLength": 1},
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "heldout_real",
+                        "real_eval",
+                        "empirical_heldout",
+                        "synthetic_placeholder",
+                        "legacy",
+                    ],
+                },
+                "checkpoint_sha256": {"type": ["string", "null"], "pattern": _SHA256_PATTERN},
+                "uncalibrated_ece": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
+                "calibrated_ece": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
+                "n_samples": {"type": ["integer", "null"], "minimum": 1},
+                "fitted_at": {"type": ["string", "null"]},
                 "signal_calibration_path": {"type": ["string", "null"]},
                 "signal_calibration_sha256": {
                     "type": ["string", "null"],
@@ -143,6 +159,41 @@ HISTORY_EVENT_SCHEMA: Dict[str, Any] = {
     },
 }
 
+CALIBRATOR_RECORD_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "required": [
+        "calibrator_id",
+        "detector_name",
+        "modality",
+        "version",
+        "method",
+        "path",
+        "sha256",
+        "source",
+    ],
+    "additionalProperties": True,
+    "properties": {
+        "calibrator_id": {"type": "string", "minLength": 3},
+        "detector_name": {"type": "string", "minLength": 1},
+        "modality": {"type": "string", "enum": ["video", "audio", "image", "text"]},
+        "version": {"type": "string", "minLength": 1},
+        "method": {"type": "string", "minLength": 1},
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": _SHA256_PATTERN},
+        "source": {
+            "type": "string",
+            "enum": ["heldout_real", "real_eval", "empirical_heldout", "synthetic_placeholder", "legacy"],
+        },
+        "checkpoint_sha256": {"type": ["string", "null"], "pattern": _SHA256_PATTERN},
+        "registry_entry_id": {"type": ["string", "null"]},
+        "n_samples": {"type": ["integer", "null"], "minimum": 1},
+        "eval_protocol": {"type": ["string", "null"]},
+        "uncalibrated_ece": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
+        "calibrated_ece": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
+        "fitted_at": {"type": ["string", "null"]},
+    },
+}
+
 REGISTRY_SCHEMA: Dict[str, Any] = {
     "type": "object",
     "required": [
@@ -163,6 +214,10 @@ REGISTRY_SCHEMA: Dict[str, Any] = {
         "entries": {
             "type": "object",
             "additionalProperties": ENTRY_SCHEMA,
+        },
+        "calibrators": {
+            "type": "object",
+            "additionalProperties": CALIBRATOR_RECORD_SCHEMA,
         },
         "promotion_history": {
             "type": "array",
@@ -203,3 +258,11 @@ def validate_entry_data(entry: Dict[str, Any]) -> None:
         jsonschema.validate(instance=entry, schema=ENTRY_SCHEMA)
     except jsonschema.ValidationError as exc:
         raise RegistryValidationError(f"Registry entry validation failed: {exc.message}") from exc
+
+
+def validate_calibrator_record(record: Dict[str, Any]) -> None:
+    """Validates a versioned calibrator catalog record against CALIBRATOR_RECORD_SCHEMA."""
+    try:
+        jsonschema.validate(instance=record, schema=CALIBRATOR_RECORD_SCHEMA)
+    except jsonschema.ValidationError as exc:
+        raise RegistryValidationError(f"Calibrator record validation failed: {exc.message}") from exc

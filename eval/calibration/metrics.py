@@ -11,6 +11,18 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 
 
+def compute_nll(probs: Any, labels: Any, eps: float = 1e-12) -> float:
+    """Computes binary cross-entropy / negative log-likelihood on probabilities and labels."""
+    p = np.asarray(probs, dtype=np.float64).ravel()
+    y = np.asarray(labels, dtype=np.float64).ravel()
+    if len(p) != len(y):
+        raise ValueError(f"Lengths differ: probs ({len(p)}) vs labels ({len(y)})")
+    if len(p) == 0:
+        return 0.0
+    p_c = np.clip(p, eps, 1.0 - eps)
+    return float(-np.mean(y * np.log(p_c) + (1.0 - y) * np.log(1.0 - p_c)))
+
+
 def compute_ece(
     probs: Any,
     labels: Any,
@@ -48,6 +60,7 @@ def compute_ece(
             "ece": 0.0,
             "mce": 0.0,
             "brier_score": 0.0,
+            "nll": 0.0,
             "bin_edges": [],
             "bin_accuracies": [],
             "bin_confidences": [],
@@ -55,8 +68,9 @@ def compute_ece(
             "total_samples": 0,
         }
 
-    # Brier score: MSE
+    # Brier score: MSE & NLL
     brier = float(np.mean((p - y) ** 2))
+    nll = compute_nll(p, y)
 
     bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
     bin_accuracies: List[float] = []
@@ -95,6 +109,7 @@ def compute_ece(
         "ece": round(float(ece), 4),
         "mce": round(float(mce), 4),
         "brier_score": round(float(brier), 4),
+        "nll": round(float(nll), 4),
         "bin_edges": [round(float(b), 3) for b in bin_edges],
         "bin_accuracies": [round(a, 4) if not np.isnan(a) else None for a in bin_accuracies],
         "bin_confidences": [round(c, 4) if not np.isnan(c) else None for c in bin_confidences],
@@ -121,4 +136,52 @@ def compute_calibration_comparison(
         "after": after_metrics,
         "ece_reduction": round(float(ece_reduction), 4),
         "ece_reduction_pct": round(float(pct_reduction), 2),
+    }
+
+
+def evaluate_calibrator_oof(
+    method: str,
+    scores: Any,
+    labels: Any,
+    n_splits: int = 5,
+    n_bins: int = 10,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """
+    Evaluates a calibration method strictly out-of-fold using StratifiedKFold CV.
+
+    Each fold fits a fresh calibrator on the training folds and predicts on the
+    held-out fold so before/after ECE, MCE, Brier, and NLL are unbiased.
+    """
+    from sklearn.model_selection import StratifiedKFold
+    from eval.calibration.calibrators import get_calibrator
+
+    s = np.asarray(scores, dtype=np.float64).ravel()
+    y = np.asarray(labels, dtype=np.int32).ravel()
+    if len(s) != len(y):
+        raise ValueError(f"Lengths differ: scores ({len(s)}) vs labels ({len(y)})")
+
+    _, counts = np.unique(y, return_counts=True)
+    if len(counts) < 2:
+        raise ValueError("Both classes (0 and 1) are required for stratified out-of-fold evaluation.")
+    min_class_count = int(np.min(counts))
+    effective_splits = min(int(n_splits), min_class_count)
+    if effective_splits < 2:
+        raise ValueError(
+            f"Need at least 2 samples per class for OOF evaluation, got min class count {min_class_count}."
+        )
+
+    skf = StratifiedKFold(n_splits=effective_splits, shuffle=True, random_state=seed)
+    oof_probs = np.zeros_like(s, dtype=np.float64)
+    for train_idx, val_idx in skf.split(s, y):
+        fold_cal = get_calibrator(method)
+        fold_cal.fit(s[train_idx], y[train_idx])
+        oof_probs[val_idx] = fold_cal.predict_proba(s[val_idx])
+
+    comparison = compute_calibration_comparison(s, oof_probs, y, n_bins=n_bins)
+    return {
+        "oof_probs": oof_probs,
+        "comparison": comparison,
+        "n_splits_used": effective_splits,
+        "eval_protocol": f"{effective_splits}-fold_stratified_oof",
     }
