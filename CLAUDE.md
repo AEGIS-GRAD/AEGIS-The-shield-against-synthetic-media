@@ -80,6 +80,7 @@ Each detector service follows the same shape (see `detectors/aasist/app.py` as t
 
 ```bash
 cp .env.example .env   # set INTERNAL_API_KEY (prod profile answers 503 to the placeholder value)
+python -m security.forensics.secret_policy init --env-file .env   # fills vault signing key, MCP tokens, API keys; prod refuses to boot without them
 docker compose up -d   # spins up aegis_net: gateway, orchestrator, all detectors, prometheus/grafana
 docker compose ps
 docker compose down

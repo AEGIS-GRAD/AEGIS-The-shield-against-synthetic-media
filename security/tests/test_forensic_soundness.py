@@ -57,7 +57,11 @@ class Node:
         self.keyring = SigningKeyring(root / "keys", passphrase=b"test-passphrase")
         self.tsa = tsa or LocalTimestampAuthority()
         self.sealer = EvidenceSealer(self.keyring, node_id=node_id, tsa=self.tsa)
-        self.vault = UnifiedEvidenceVault(vault_dir=root / "vault", sealer=self.sealer)
+        # Worst case for the legacy HMAC layer: the node signs with the key that used to be
+        # public. These tests prove Ed25519 seals still catch the attacks (Month 4 Task 4
+        # removed the implicit default, so it is passed explicitly here).
+        self.vault = UnifiedEvidenceVault(vault_dir=root / "vault", sealer=self.sealer,
+                                          signing_key=DEFAULT_SIGNING_KEY)
         self.published_keys = self.keyring.export_trusted(root / "published" / "trusted_keys.json")
         self.tsa_cert_path = root / "published" / "tsa.pem"
         from cryptography.hazmat.primitives import serialization
@@ -273,7 +277,7 @@ def test_attack_replay_bundle_from_other_node_rejected(node, tmp_path):
 
 
 def test_attack_replay_unsealed_legacy_bundle_rejected(node, tmp_path):
-    legacy = UnifiedEvidenceVault(vault_dir=tmp_path / "legacy")
+    legacy = UnifiedEvidenceVault(vault_dir=tmp_path / "legacy", signing_key=DEFAULT_SIGNING_KEY)
     r = _populate(legacy, 1)[0]
     bundle = legacy.export_signed_bundle(r.verification_id, tmp_path / "legacy.zip")
     assert verify_bundle(bundle)[0]
@@ -437,7 +441,8 @@ def test_published_keyring_contains_no_private_material(node):
 # Concurrency — two writers must not fork the chain
 # ─────────────────────────────────────────────────────────────────────────────
 def test_concurrent_writers_on_same_vault_do_not_fork_chain(node):
-    second = UnifiedEvidenceVault(vault_dir=node.vault.vault_dir, sealer=node.sealer)  # e.g. alert router
+    second = UnifiedEvidenceVault(vault_dir=node.vault.vault_dir, sealer=node.sealer,  # e.g. alert router
+                                  signing_key=node.vault.signing_key)  # same deployment, same key
 
     def writer(v, tag):
         for i in range(15):

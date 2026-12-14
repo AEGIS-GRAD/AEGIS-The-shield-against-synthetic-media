@@ -228,6 +228,8 @@ def test_http_endpoints_isolate_attacker_plane_from_soc_state(tmp_path: Path, mo
     quarantine_registry.reset()
     monkeypatch.setenv("AEGIS_SECURITY_PROFILE", "prod")
     monkeypatch.setenv("AEGIS_SOC_TOKEN", "soc-secret-token-xyz")
+    # Prod has no default vault key any more (Month 4 Task 4); a deployment supplies one.
+    monkeypatch.setenv("AEGIS_VAULT_SIGNING_KEY", "quarantine-prod-vault-signing-key-" + "k" * 24)
 
     vault = UnifiedEvidenceVault(vault_dir=tmp_path / "vault")
     mock_dest = MockAlertDestination()

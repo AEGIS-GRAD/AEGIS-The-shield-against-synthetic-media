@@ -30,6 +30,7 @@ from security.gateway.ingestion.live_inference import (  # noqa: E402
     parse_live_inference_env,
     run_startup_self_test,
 )
+from security.tests.gateway_env import gateway_env  # noqa: E402
 from security.transport.generate_certs import generate_all_service_certs  # noqa: E402
 from security.transport.session_binding import client_genesis, read_session_hello  # noqa: E402
 
@@ -95,7 +96,7 @@ def test_server_exits_loudly_when_model_missing_or_override_unaudited(tmp_path: 
     if not (CERT_DIR / "server.crt").exists():
         generate_all_service_certs(str(CERT_DIR))
 
-    base_env = os.environ.copy()
+    base_env = gateway_env()
     base_env.pop("AEGIS_LIVE_INFERENCE", None)
     base_env["AEGIS_INGESTION_PORT"] = str(_free_port())
     base_env["AEGIS_DISABLE_TELEMETRY"] = "1"
@@ -139,7 +140,7 @@ def _boot_server(tmp_path: Path, extra_env: dict[str, str]):
     metrics_path = tmp_path / f"metrics_{ing_port}.jsonl"
     log_fh = open(tmp_path / f"srv_{ing_port}.log", "w", encoding="utf-8")
 
-    env = os.environ.copy()
+    env = gateway_env()
     env.pop("AEGIS_LIVE_INFERENCE", None)
     env.pop("AEGIS_LIVE_INFERENCE_OVERRIDE_REASON", None)
     env.update({

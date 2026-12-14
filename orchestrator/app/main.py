@@ -176,6 +176,7 @@ def _enforce_upload_policy(filename: Optional[str], fileobj, size: int, modality
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting AEGIS Orchestrator service... Database initializing.")
+    _vault_secret_startup_check()
     init_db()
     configured_mode = get_configured_planner_mode()
     # Initialize circuit breaker gauges in Prometheus
@@ -216,6 +217,27 @@ def health():
 
 
 _evidence_vault_instance = None
+
+
+def _vault_secret_startup_check() -> None:
+    """Month 4 Task 4 (M3-L18): refuse to start in prod with a default/missing/weak
+    evidence-vault signing key, instead of silently signing forgeable evidence or
+    disabling the vault at first use."""
+    if os.environ.get("AEGIS_SECURITY_PROFILE", "dev").lower() != "prod":
+        return
+    for candidate_root in (Path("/repo"), Path(__file__).resolve().parent.parent.parent):
+        if (candidate_root / "security" / "forensics" / "secret_policy.py").exists():
+            if str(candidate_root) not in sys.path:
+                sys.path.insert(0, str(candidate_root))
+            break
+    from security.forensics.secret_policy import InsecureSecretError, resolve_vault_hmac_keys
+
+    try:
+        keys = resolve_vault_hmac_keys(profile="prod")
+    except InsecureSecretError as exc:
+        logger.critical(f"Orchestrator startup refused: {exc}")
+        raise RuntimeError(f"AEGIS orchestrator startup refused: {exc}") from exc
+    logger.info(f"Evidence vault signing key kid={keys.active_kid}")
 
 
 def _get_evidence_vault():
