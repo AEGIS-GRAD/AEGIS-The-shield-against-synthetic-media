@@ -325,6 +325,22 @@ class CalibratorRegistry:
                 ),
             )
 
+        cal_mv = str(cal.metadata.get("model_version") or "").strip().lower()
+        if cal_mv and mv_lower and mv_lower != cal_mv and not force_apply:
+            return CalibrationOutcome(
+                detector_id=detector_id,
+                raw_confidence=raw,
+                calibrated_confidence=raw,
+                calibrator_applied=False,
+                calibrator_type=cal.calibrator_type,
+                checkpoint_name=cal.checkpoint_name,
+                provenance="model_version_mismatch_skipped",
+                note=(
+                    f"Skipped '{cal.checkpoint_name}' bound to model_version '{cal_mv}' "
+                    f"for claim model_version '{model_version}'."
+                ),
+            )
+
         if cal.compresses_operational_range and not force_apply:
             return CalibrationOutcome(
                 detector_id=detector_id,

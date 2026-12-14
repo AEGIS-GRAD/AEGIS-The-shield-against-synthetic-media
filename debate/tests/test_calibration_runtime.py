@@ -127,3 +127,15 @@ def test_default_registry_applies_v2_calibrators_and_guards_ood_image_compressio
     assert img_forced.calibrator_applied is True
     assert img_forced.provenance == "heldout_real"
     assert 0.08 < img_forced.calibrated_confidence < 0.50
+
+
+def test_calibrator_skips_mismatched_model_version_unless_forced():
+    reg = CalibratorRegistry()
+    out = reg.calibrate_score("video-classifier", 0.62, model_version="v1")
+    assert out.calibrator_applied is False
+    assert out.calibrated_confidence == 0.62
+    assert out.provenance == "model_version_mismatch_skipped"
+
+    forced = reg.calibrate_score("video-classifier", 0.62, model_version="v1", force_apply=True)
+    assert forced.calibrator_applied is True
+    assert forced.calibrated_confidence != 0.62
