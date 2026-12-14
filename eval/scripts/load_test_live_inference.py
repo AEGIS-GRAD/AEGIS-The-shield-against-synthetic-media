@@ -61,6 +61,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from security.tests.gateway_env import gateway_env  # noqa: E402
 from security.transport.generate_certs import generate_all_service_certs, generate_cert, save_cert  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -226,7 +227,7 @@ class VirtualCamera(threading.Thread):
 # ─────────────────────────────────────────────────────────────────────────────
 def start_gateway(port: int, metrics_path: Path, sample_every: int, ort_threads: int,
                   face_every: int, log_path: Path) -> subprocess.Popen:
-    env = os.environ.copy()
+    env = gateway_env()
     env.update({
         "AEGIS_SECURITY_PROFILE": "prod",
         "AEGIS_INGESTION_PORT": str(port),

@@ -40,6 +40,7 @@ if str(_REPO) not in sys.path:
 from cryptography import x509  # noqa: E402
 from cryptography.hazmat.primitives import serialization  # noqa: E402
 
+from security.tests.gateway_env import gateway_env  # noqa: E402
 from security.transport.device_lifecycle import DeviceCA  # noqa: E402
 from security.transport.generate_certs import generate_all_service_certs, generate_cert, save_cert  # noqa: E402
 from security.transport.session_binding import LEGACY_GENESIS, client_genesis, read_session_hello  # noqa: E402
@@ -61,7 +62,7 @@ class Gateway:
         self.metrics = workdir / f"metrics_{binding}.jsonl"
         self.crl = workdir / f"crl_{binding}.pem"
         self.log = open(workdir / f"gateway_{binding}.log", "w")
-        env = os.environ.copy()
+        env = gateway_env()
         env.update({
             "AEGIS_SECURITY_PROFILE": "prod", "AEGIS_INGESTION_PORT": str(self.port),
             "AEGIS_DISABLE_TELEMETRY": "1", "AEGIS_SESSION_BINDING": binding,
@@ -80,9 +81,24 @@ class Gateway:
                 time.sleep(0.25)
         raise RuntimeError("gateway did not start")
 
-    def valid_frames(self, local_port: int) -> int:
-        """Frames from one client connection that passed every gateway check."""
+    def valid_frames(self, local_port: int, wait_s: float = 0.0) -> int:
+        """Frames from one client connection that passed every gateway check.
+
+        The gateway buffers its metrics file and flushes a stream's rows when that
+        connection's handler finishes. A session cut while a frame is still in the
+        window model (Video Swin-Tiny runs on every 16th frame and takes seconds on a
+        CI runner) is flushed only after that frame completes, so callers that expect
+        rows from a cut session pass ``wait_s`` to poll until they appear.
+        """
         time.sleep(0.6)
+        deadline = time.time() + wait_s
+        while True:
+            n = self._count_valid(local_port)
+            if n or time.time() >= deadline:
+                return n
+            time.sleep(0.25)
+
+    def _count_valid(self, local_port: int) -> int:
         n = 0
         if self.metrics.exists():
             for line in self.metrics.read_text().splitlines():
@@ -270,7 +286,7 @@ def test_revocation_severs_an_already_open_session(ca, legacy_gw):
     ca.write_crl(path=legacy_gw.crl)
     t.join(timeout=15)
     s.close()
-    accepted = legacy_gw.valid_frames(s.local_port)
+    accepted = legacy_gw.valid_frames(s.local_port, wait_s=20)
     assert 10 < accepted < 120, f"session should be cut shortly after revocation (accepted {accepted}/150)"
 
 

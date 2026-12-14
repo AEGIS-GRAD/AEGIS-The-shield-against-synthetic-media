@@ -480,6 +480,18 @@ def main():
     )
     args = parser.parse_args()
 
+    # Month 4 Task 4 (M3-L18/L19): refuse to boot in prod with default/missing
+    # MCP tokens or a default vault signing key. Exit non-zero, loudly.
+    from mcp_security import MCPStartupError, mcp_startup_check
+
+    try:
+        report = mcp_startup_check()
+    except MCPStartupError as exc:
+        logger.critical("AEGIS MCP server startup refused: %s", exc)
+        print(f"[FATAL] AEGIS MCP server startup refused: {exc}", file=sys.stderr)
+        sys.exit(78)  # EX_CONFIG
+    logger.info("MCP startup check passed: %s", report)
+
     logger.info("Starting AEGIS MCP server (transport=%s)", args.transport)
 
     if args.transport == "sse":

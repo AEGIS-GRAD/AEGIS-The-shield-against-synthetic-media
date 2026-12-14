@@ -28,7 +28,7 @@ _REPO_ROOT = _THIS_DIR.parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from security.forensics.evidence_vault import UnifiedEvidenceVault  # noqa: E402
+from security.forensics.evidence_vault import DEFAULT_SIGNING_KEY, UnifiedEvidenceVault  # noqa: E402
 
 SAMPLE_DIR = _THIS_DIR / "sample_bundles"
 
@@ -77,7 +77,11 @@ def generate_samples(out_dir: Path = SAMPLE_DIR) -> List[Dict[str, str]]:
     manifest_rows: List[Dict[str, str]] = []
 
     with tempfile.TemporaryDirectory(prefix="aegis_sample_gen_") as tmp:
-        vault = UnifiedEvidenceVault(vault_dir=Path(tmp) / "vault")
+        # Demo bundles are signed with the PUBLIC development key on purpose, so anyone
+        # can verify them offline without a deployment secret; the verifier reports them
+        # "authenticity NOT ESTABLISHED". Month 4 Task 4 removed the implicit default,
+        # so the key is passed explicitly. Never sign real evidence this way.
+        vault = UnifiedEvidenceVault(vault_dir=Path(tmp) / "vault", signing_key=DEFAULT_SIGNING_KEY)
 
         specs = [
             {
