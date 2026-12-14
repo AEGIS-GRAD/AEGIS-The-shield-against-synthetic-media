@@ -25,9 +25,12 @@ FRAME_SIZE = 160
 def export_to_onnx(
     output_path: Path = FP32_ONNX_PATH,
     checkpoint_path: Optional[Path] = None,
+    model: Optional[torch.nn.Module] = None,
 ) -> Path:
     """Exports PyTorch Video Swin-Tiny surveillance model to FP32 ONNX format."""
-    model = get_video_swin_tiny_model(checkpoint_path=checkpoint_path, device="cpu")
+    if model is None:
+        model = get_video_swin_tiny_model(checkpoint_path=checkpoint_path, device="cpu")
+    model.eval()
     dummy_input = torch.randn(1, 3, CLIP_LEN, FRAME_SIZE, FRAME_SIZE, dtype=torch.float32)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
