@@ -51,6 +51,9 @@ jobs:
       - name: Run gateway validator & security test suites
         run: pytest security/gateway/validator/tests/ security/tests/ -v
 
+      - name: Run offline evidence verifier suites (court bundles + air-gapped tamper matrix)
+        run: pytest tools/evidence_verifier/tests/ -v -rs
+
   orchestrator-and-debate:
     name: Orchestrator & Debate Suites
     runs-on: ubuntu-24.04
