@@ -207,4 +207,4 @@ security/docs/
 | [`adaptive_robustness_v2_report.md`](../../eval/reports/adaptive_robustness_v2_report.md) | `eval/reports/` | Adaptive evasion attacks & hardened vision/text defenses |
 | [`alignment_study_b_report.md`](../../eval/reports/alignment_study_b_report.md) | `eval/reports/` | Judge & planner poisoning study (44 adversarial cases) |
 | [`streaming_load_test_report.md`](../../eval/reports/streaming_load_test_report.md) | `eval/reports/` | 32-stream transport & integrity concurrency benchmark |
-| [`live_inference_load_test_report.md`](../../eval/reports/live_inference_load_test_report.md) | `eval/reports/` | Full `prod` mTLS + PRNU + MobileNetV3 INT8 + rPPG benchmark |
+| [`live_inference_load_test_report.md`](../../eval/reports/live_inference_load_test_report.md) | `eval/reports/` | Full `prod` mTLS + PRNU + Video Swin-Tiny INT8 + rPPG benchmark |

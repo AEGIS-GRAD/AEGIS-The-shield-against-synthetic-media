@@ -28,7 +28,7 @@ In Month 2, the AI track moved AEGIS from isolated, static heuristics into a clo
 - **Multi-Round Judge Agent (`debate/judge_agent.py`)**: Operates a 3-round structured forensic debate protocol with Digital Forensics Guardrails (G1 & G2) and a Forensic Precedence Matrix, generating court-admissible justification narratives under ISO/IEC 27037.
 - **Judge-Orchestrator Bridge (`orchestrator/app/judge_bridge.py`, `main.py`)**: Replaced Month 1's naive mathematical averaging (`aggregate.py`) with end-to-end judge arbitration for every media submission.
 - **Feed-Integrity Fusion Engine (`security/fusion/feed_fusion.py`)**: Fuses hardware PRNU noise, rolling SHA-256 hash chains, and sequence jitter with deepfake content anomaly scores into unified incident alerts with SIEM escalation tiers.
-- **Edge Model Quantization & Streaming Pipeline (`engine/edge_model/`, `live_pipeline/`)**: Deployed fine-tuned MobileNetV3-Small INT8 ONNX models processing live video streams at 48–55 ms per 16-frame window.
+- **Edge Model Quantization & Streaming Pipeline (`engine/edge_model/`, `live_pipeline/`)**: Deployed fine-tuned Video Swin-Tiny (swin3d_t) INT8 ONNX models processing live video streams at 48–55 ms per 16-frame window.
 
 ---
 
@@ -99,7 +99,7 @@ The following 15 limitation profiles (documented in full in [docs/LIMITATIONS.md
 2. **[M2-L2] Buffer Warmup & Gap Purge Blind Spots:** Streaming rPPG produces no evidence for the first 6 seconds, and any face-tracking drop > 1s purges the buffer, causing repeated blind spots.
 3. **[M2-L3] Unvalidated Streaming ROI Sampling:** `roi_mean_rgb` averages the full frame when no box is provided, sampling room lighting noise as cardiac pulses.
 4. **[M2-L4] Uncalibrated SNR-to-Score Logistic Mapping:** Heuristic sigmoid parameters (`midpoint=1.0, slope=0.6`) produce uncalibrated probability scores.
-5. **[M2-L5] Streaming rPPG Omitted from Live Pipeline:** `live_pipeline/` instantiates only MobileNetV3; the live surveillance AI path is completely monomodal.
+5. **[M2-L5] Streaming rPPG Omitted from Live Pipeline:** `live_pipeline/` instantiates only Video Swin-Tiny; the live surveillance AI path is completely monomodal.
 6. **[M2-L6] Mathematical Degeneracy of Equal-Weighted Fusion:** With clean integrity, combined score cannot exceed 0.5; any AI anomaly score between 0.35 and 0.65 trivially defaults to `UNCERTAIN`.
 7. **[M2-L7] Placeholder Evidentiary Defaults in Incident Alerts:** Missing alert context defaults to `192.168.10.50` and the SHA-256 hash of an empty string, corrupting ISO 27037 audit logs.
 8. **[M2-L8] Anomaly Boundary Discard Across Sliding Windows:** Window anomalies are cleared every stride (8 frames) while window length is 16 frames; `prnu_pce` is passed but never thresholded.
@@ -130,7 +130,7 @@ These strategic questions link directly to our proposed Month 3 priorities in [d
 *Mapped Candidate:* **C4 (Return to Audio Modality)**.
 
 ### Q4 (Cyber Track & AI Track): Should live surveillance require multi-modal rPPG in production?
-*Context:* Streaming rPPG is unintegrated in `live_pipeline/`. Wiring it adds physiological anti-spoofing, but introduces buffer warmup delays (6s) and increased compute. Should surveillance remain spatial-only (MobileNetV3 INT8) or require fused rPPG?  
+*Context:* Streaming rPPG is unintegrated in `live_pipeline/`. Wiring it adds physiological anti-spoofing, but introduces buffer warmup delays (6s) and increased compute. Should surveillance remain spatial-only (Video Swin-Tiny INT8) or require fused rPPG?  
 *Mapped Candidate:* **C5 (Production Pipeline Hardening)**.
 
 ### Q5 (Architecture Track): What tools should be exposed via the Model Context Protocol (MCP)?

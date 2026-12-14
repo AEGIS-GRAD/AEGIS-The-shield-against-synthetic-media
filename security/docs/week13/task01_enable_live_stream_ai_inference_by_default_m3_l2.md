@@ -10,13 +10,13 @@
 ---
 
 ## Summary
-Flips MobileNetV3-Small INT8 + Streaming rPPG inference to ON by default across ingestion, Docker, Compose, and CI, with a fail-loud startup self-test and explicit audited overrides.
+Flips Video Swin-Tiny (swin3d_t) INT8 + Streaming rPPG inference to ON by default across ingestion, Docker, Compose, and CI, with a fail-loud startup self-test and explicit audited overrides.
 
 ## Problem & Threat Context
-Live-stream AI inference defaulted to OFF (ai_score=0.10 placeholder), causing stock live deployments to broadcast VALID/AUTHENTIC verdicts without running MobileNetV3 or rPPG and lacking engine/edge_model inside the ingestion container.
+Live-stream AI inference defaulted to OFF (ai_score=0.10 placeholder), causing stock live deployments to broadcast VALID/AUTHENTIC verdicts without running Video Swin-Tiny or rPPG and lacking engine/edge_model inside the ingestion container.
 
 ## What Was Built
-- **Default-ON Startup Self-Test & Override Policy:** Adds parse_live_inference_env() (default '1') and run_startup_self_test() validating mobilenetv3_small_int8.onnx SHA-256, running a (1,3,224,224) forward pass, verifying StreamingRppgDetector + scipy, and exiting FATAL on missing/tampered weights or unaudited prod overrides.
+- **Default-ON Startup Self-Test & Override Policy:** Adds parse_live_inference_env() (default '1') and run_startup_self_test() validating swin3d_t_surveillance_int8.onnx SHA-256, running a (1,3,224,224) forward pass, verifying StreamingRppgDetector + scipy, and exiting FATAL on missing/tampered weights or unaudited prod overrides.
   - *Solves:* Prevents silent fail-open deployments where unloaded AI yields AUTHENTIC verdicts.
 - **Fail-Closed Frame Handling & Telemetry/SOC Surfacing:** Removes ai_score=0.10 fallback; emits INTEGRITY_ONLY / UNCERTAIN / INTEGRITY_UNKNOWN with content_verified=False when AI is overridden, warming up, or errored; exposes live_inference state on /telemetry/health, SSE CONNECTED, and SurveillanceMonitor.jsx.
   - *Solves:* Operators immediately see whether live AI is ACTIVE, OVERRIDE, or UNLOADED.

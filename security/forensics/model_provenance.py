@@ -27,8 +27,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Weight files shipped with (or downloaded into) the repository, keyed by detector id.
 DEFAULT_MODEL_WEIGHTS: Dict[str, Path] = {
-    "edge_mobilenetv3_int8": REPO_ROOT / "engine" / "edge_model" / "mobilenetv3_small_int8.onnx",
-    "edge_mobilenetv3_fp32": REPO_ROOT / "engine" / "edge_model" / "mobilenetv3_small_fp32.onnx",
+    "edge_swin3d_t_int8": REPO_ROOT / "engine" / "edge_model" / "swin3d_t_surveillance_int8.onnx",
+    "edge_swin3d_t_fp32": REPO_ROOT / "engine" / "edge_model" / "swin3d_t_surveillance_fp32.onnx",
     "video-classifier": REPO_ROOT / "detectors" / "video-classifier" / "models" / "efficientnet_b0_ffpp_finetuned.pth",
     "aasist": REPO_ROOT / "detectors" / "aasist" / "AASIST.pth",
     "detector_text_lora": REPO_ROOT / "detectors" / "text-detector" / "models" / "desklib-finetuned" / "lora_adapter" / "adapter_model.safetensors",

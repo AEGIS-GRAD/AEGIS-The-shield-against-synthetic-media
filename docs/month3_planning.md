@@ -11,7 +11,7 @@
 
 ## 1. Executive Context: Where Month 2 Leaves AEGIS
 
-Month 2 transitioned AEGIS from isolated heuristic components into an interconnected, multi-modal verification platform. The file-based pipeline now arbitrates conflicting detector evidence via a 3-round Judge Agent (`debate/judge_agent.py`), while the live surveillance pipeline fuses physical sensor noise (PRNU), cryptographic hash chains, and edge neural inference (MobileNetV3 INT8) into structured incident alerts (`live_pipeline/live_pipeline.py`).
+Month 2 transitioned AEGIS from isolated heuristic components into an interconnected, multi-modal verification platform. The file-based pipeline now arbitrates conflicting detector evidence via a 3-round Judge Agent (`debate/judge_agent.py`), while the live surveillance pipeline fuses physical sensor noise (PRNU), cryptographic hash chains, and edge neural inference (Video Swin-Tiny INT8) into structured incident alerts (`live_pipeline/live_pipeline.py`).
 
 However, rigorous code and empirical benchmarking revealed critical operational gaps:
 1. **The Safety vs. Coverage Trade-Off:** The Judge Agent achieved 0 catastrophic false-authentics on contested cases, but at the cost of a **65.0% abstention rate** (`INTEGRITY_UNKNOWN`), while misclassifying one authentic case as high-severity synthetic (`P1_CRITICAL`) [M2-L11](LIMITATIONS.md#m2-l11-high-abstention-rate-65-integrity_unknown-and-single-sample-false-synthetic-p1-failure).
@@ -113,7 +113,7 @@ Month 3 must address these grounded findings rather than building speculative ab
   - Fix streaming rPPG score-inversion: map flat or motionless signals to `status: insufficient_signal` rather than `score = 1.000`.
   - Connect detector runtime metrics (face presence, skin ratio, mean luminance) to `InputMetadata` so `judge_bridge.py` dynamically derives `OperatingConditions`.
   - Fix feed fusion alert generation: eliminate placeholder dummy camera IP and empty-string SHA-256 hashes.
-  - Wire `StreamingRPPG` into `live_pipeline/live_pipeline.py` alongside MobileNetV3.
+  - Wire `StreamingRPPG` into `live_pipeline/live_pipeline.py` alongside Video Swin-Tiny.
   - Calibrate fusion weights to eliminate the dead-zone where `ai_score in (0.35, 0.65)` trivially defaults to `UNCERTAIN`.
 * **Deliverables:**
   - Patches in `detectors/rppg/streaming/streaming.py`, `orchestrator/app/judge_bridge.py`, and `security/fusion/feed_fusion.py`.
@@ -190,7 +190,7 @@ The following architectural questions must be discussed and resolved during the 
 
 1. **Abstention Policy & SOC Workflow:** Is a **65.0% `INTEGRITY_UNKNOWN` rate** operationally acceptable to Cybersecurity and SOC personnel, or does it risk critical alert fatigue? If we narrow the abstention band to force decisive verdicts, what false-alarm vs. false-negative cost ratio should guide arbitration?
 2. **Planner Latency Strategy (Local vs. Dedicated Cloud):** Shared free-tier cloud models cannot achieve the ≤3.0s latency SLA (measured P95 > 200s). Does the team fund a dedicated cloud LLM endpoint (e.g., Groq / OpenRouter paid SLA), or do we commit to hosting a quantized local model (Llama-3-8B-Instruct INT4 via vLLM) on local GPU hardware?
-3. **Live Surveillance AI Scope:** Should `StreamingRPPG` be mandated for the live surveillance pipeline in production, or should live surveillance deliberately remain restricted to spatial MobileNetV3 INT8 to protect multi-feed frame throughput?
+3. **Live Surveillance AI Scope:** Should `StreamingRPPG` be mandated for the live surveillance pipeline in production, or should live surveillance deliberately remain restricted to spatial Video Swin-Tiny INT8 to protect multi-feed frame throughput?
 4. **Tool-Calling Exposure via MCP:** Should external MCP clients be permitted to trigger raw detector microservices directly, or should the MCP server strictly expose the top-level `judge_file` and `plan_detectors` endpoints?
 
 ---
@@ -198,7 +198,7 @@ The following architectural questions must be discussed and resolved during the 
 ## 6. Non-Goals for Month 3
 
 To ensure delivery of core academic and operational commitments, the following items are explicitly declared out of scope for Month 3:
-* **Training New Detector Backbones from Scratch:** Model architectures (EfficientNet-B0, MobileNetV3, AASIST, SyncNet) will be fine-tuned or re-calibrated, but no novel foundation models will be trained.
+* **Training New Detector Backbones from Scratch:** Model architectures (EfficientNet-B0, Video Swin-Tiny, AASIST, SyncNet) will be fine-tuned or re-calibrated, but no novel foundation models will be trained.
 * **Hardware-Specific ASIC / FPGA Acceleration:** Edge execution targets standard x86 / ARM CPU and consumer Nvidia GPUs (CUDA/TensorRT); custom FPGA bitstreams are out of scope.
 * **Decentralized Blockchain Ledgers:** Forensic audit logs will use append-only SQLite with SHA-256 hash chains (ISO/IEC 27037 compliant); public blockchain anchoring is non-essential.
 * **Full Multi-Camera Re-Identification:** Live surveillance focuses on single-camera stream integrity and deepfake detection, not cross-camera subject tracking across physical facilities.

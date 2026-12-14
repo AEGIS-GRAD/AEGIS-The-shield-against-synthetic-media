@@ -84,26 +84,19 @@
       "size_bytes": 16339854,
       "sha256": "2a7963b787ece2594a79160f20e53d6bc621f6bfe34ee21d139efa81bcb70c84"
     },
-    "engine/edge_model/mobilenetv3_small_ffpp.pth": {
+    "engine/edge_model/swin3d_t_surveillance_fp32.onnx": {
       "modality": "video_edge",
-      "source_type": "tracked_git",
-      "format": "pytorch_weights_only",
-      "size_bytes": 6216850,
-      "sha256": "789ae9b3345d6dfb606fd711a6df3d9af22a787e15f97a9a4fb8fa614f31c176"
+      "source_type": "generated_local",
+      "format": "onnx",
+      "size_bytes": 115780383,
+      "sha256": "90064dd96a96fc5311e750a588d0544e85eedbc0ecd437fcb53e62bbe5832b01"
     },
-    "engine/edge_model/mobilenetv3_small_fp32.onnx": {
+    "engine/edge_model/swin3d_t_surveillance_int8.onnx": {
       "modality": "video_edge",
       "source_type": "tracked_git",
       "format": "onnx",
-      "size_bytes": 6089255,
-      "sha256": "7a4de0d4d28f186fbdce7ec7d6f89b5be08ff4e28ff922d5fbbfa7e457711bd4"
-    },
-    "engine/edge_model/mobilenetv3_small_int8.onnx": {
-      "modality": "video_edge",
-      "source_type": "tracked_git",
-      "format": "onnx",
-      "size_bytes": 1721530,
-      "sha256": "ba3d6dcf922586150aadb7ada993619f419a0161e87eacbe602f52eff0a54420"
+      "size_bytes": 33713550,
+      "sha256": "8ce56a5ff111c6a8f4feeddd9f8b4f34467307b9a44734a4d98f8e3fd40e277b"
     }
   }
 }

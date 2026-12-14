@@ -8,7 +8,7 @@ only, see M2-L15) with the full live path active on every frame:
     virtual camera (looping video, per-camera mTLS identity)
       -> ingestion gateway  (mTLS, token bucket, sequence/timestamp validation,
                              rolling SHA-256 hash chain, PRNU sensor check)
-      -> live inference     (face tracking, MobileNetV3-Small INT8 sliding window,
+      -> live inference     (full-scene Video Swin-Tiny INT8 sliding window,
                              streaming CHROM rPPG)
       -> FeedFusionEngine   (integrity + real AI score -> verdict)
 
@@ -536,7 +536,7 @@ The Month 2 report (`streaming_load_test_report.md`) claimed 32 feeds PASS, but 
 | Frames | 160x120 synthetic grey PNG | {pools_desc(args)} |
 | Camera identity | one shared client cert | one CA-signed cert per camera (`cam-01`...), so PRNU baselines are per camera |
 | Security profile | dev (audit only) | **prod** (any integrity false positive severs the feed) |
-| AI in the loop | none (`ai_score=0.10` placeholder) | face tracking + MobileNetV3-Small INT8 sliding window (16/8) + streaming CHROM rPPG on every frame |
+| AI in the loop | none (`ai_score=0.10` placeholder) | full-scene Video Swin-Tiny INT8 sliding window (16/8) + streaming CHROM rPPG on every frame |
 | Fusion | placeholder score | `FeedFusionEngine` with the real AI score |
 | Latency measured | client socket write | **frame sent -> fused verdict ready** (`sent_at` vs gateway completion time) |
 
@@ -562,7 +562,7 @@ unless under {BACKLOG_ABS_FLOOR_MS:.0f} ms); zero severed connections.
 
 Offline pass of the same inference stage over the first 200 frames of each source:
 
-| Source | Frames | Face found | Mean MobileNetV3 P(fake) |
+| Source | Frames | Face found | Mean Video Swin-Tiny P(tampered) |
 |---|:-:|:-:|:-:|
 {calib_rows}
 
@@ -595,7 +595,7 @@ def interpretation(results: List[Dict[str, Any]], limit: int) -> str:
     if best.get("infer_p50_ms") and worst.get("infer_p50_ms"):
         lines.append(
             f"- Per-frame inference cost grows from {best['infer_p50_ms']} ms (p50) at {best['feeds']} feeds to "
-            f"{worst['infer_p50_ms']} ms at {worst['feeds']} feeds as feeds compete for cores; the batched MobileNetV3 "
+            f"{worst['infer_p50_ms']} ms at {worst['feeds']} feeds as feeds compete for cores; the batched Video Swin-Tiny "
             f"window (16 frames) costs {best['model_window_p50_ms']} -> {worst['model_window_p50_ms']} ms p50.")
     lines.append(
         f"- The Month 2 headline of 32 feeds does not survive real inference on this host: the measured limit is "
@@ -715,7 +715,7 @@ def run_soak(args, pools, identities, work_dir: Path) -> Path:
 **Date:** {dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}
 **Script:** `eval/scripts/load_test_live_inference.py --soak --soak-feeds {feeds} --soak-minutes {args.soak_minutes:.0f}`
 **Configuration:** {feeds} feeds x {args.fps:.0f} FPS, prod security profile, full live path (mTLS, hash chain,
-sequence validation, PRNU, face tracking, MobileNetV3 INT8, streaming rPPG, fusion). Each camera disconnects and
+sequence validation, PRNU, face tracking, Video Swin-Tiny INT8, streaming rPPG, fusion). Each camera disconnects and
 reconnects every ~{args.reconnect_every}s (staggered) so per-connection state is allocated and freed
 **{sessions} times** over the run. Gateway sampled every {args.soak_sample_s:.0f}s; trends are fitted after a
 {args.soak_settle_minutes:.0f}-minute settle period.

@@ -59,7 +59,7 @@ graph TD
     end
 
     subgraph Shield 3: AI Inference Engine
-        F -->|Verified Physical Stream| G[Edge Sliding-Window MobileNetV3]
+        F -->|Verified Physical Stream| G[Edge Sliding-Window Video Swin-Tiny]
         G --> H[Orchestrator: EfficientNet, rPPG, SyncNet, AASIST]
     end
 
@@ -185,7 +185,7 @@ AEGIS-The-shield-against-synthetic-media/
 │
 └── docs/                                    # [EXTERNAL] Root Architectural Documentation
     ├── AEGIS Edge Model Architecture Design.pdf # Edge neural network hardware design
-    ├── edge_model_design.md                 # MobileNetV3 INT8 edge detection pipeline
+    ├── edge_model_design.md                 # Video Swin-Tiny INT8 edge detection pipeline
     ├── orchestrator_design.md               # Asynchronous microservice orchestration spec
     ├── codebase_inventory.md                # System-wide repository asset inventory
     ├── month1_ai_track_summary.md           # Model benchmarks and training summary

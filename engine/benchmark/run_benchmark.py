@@ -216,7 +216,7 @@ def run_full_benchmark():
         "=====================================================================\n\n"
         f"{table_str}\n\n"
         f"Evaluated on {results[0]['samples']} videos ({results[0]['frames']} frames total).\n"
-        "MobileNetV3-Small deepfake classifier on FaceForensics++ evaluation subset.\n"
+        "Video Swin-Tiny (swin3d_t) surveillance tamper classifier.\n"
     )
 
     print("\n" + report)
@@ -299,7 +299,7 @@ def benchmark_surveillance_dual_model(
 
             start = time.perf_counter()
 
-            # --- Spatial classifier (MobileNetV3) ---
+            # --- Spatiotemporal classifier (Video Swin-Tiny) ---
             resized = cv2.resize(frame_bgr, (224, 224))
             rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
             normed = ((rgb - _IMAGENET_MEAN) / _IMAGENET_STD).transpose(2, 0, 1)  # (3,224,224)
@@ -366,8 +366,8 @@ def run_surveillance_benchmark() -> None:
     """Entry point for the Role 5 dual-model surveillance benchmark.
 
     Compares:
-      - Baseline: MobileNetV3-Small spatial classifier only
-      - Dual-model: MobileNetV3-Small + Streaming rPPG (fused 60/40)
+      - Baseline: Video Swin-Tiny spatiotemporal classifier only
+      - Dual-model: Video Swin-Tiny + Streaming rPPG (fused 60/40)
 
     Outputs a report table and saves to engine/benchmark/results_dual_model.txt.
     """
@@ -508,7 +508,7 @@ def _print_and_save_surveillance_report(
 
     comparison_rows = [
         [
-            "Spatial Only (MobileNetV3)",
+            "Spatiotemporal Only (Video Swin-Tiny)",
             f"{metrics['accuracy_spatial_only']}%" if metrics['accuracy_spatial_only'] != "N/A" else "N/A",
             f"{metrics['eer_spatial_only']}%" if metrics['eer_spatial_only'] != "N/A" else "N/A",
             f"{metrics['avg_latency_ms']:.2f} ms",

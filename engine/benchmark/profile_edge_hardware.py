@@ -1,7 +1,7 @@
 """
 engine/benchmark/profile_edge_hardware.py
 =========================================
-Edge Hardware Profiler for Live Surveillance Path (MobileNetV3 + Streaming rPPG).
+Edge Hardware Profiler for Live Surveillance Path (Video Swin-Tiny + Streaming rPPG).
 
 Evaluates:
 1. Model Formats: FP32 vs. INT8 vs. Kernel-Fused (Graph-optimized) ONNX/TensorRT representations.
@@ -59,8 +59,10 @@ for p in [str(REPO_ROOT), str(ENGINE_DIR)]:
         sys.path.insert(0, p)
 
 # Model paths: defined directly to avoid importing torch in CPU/edge emulation environments
-FP32_ONNX_PATH = ENGINE_DIR / "edge_model" / "mobilenetv3_small_fp32.onnx"
-INT8_ONNX_PATH = ENGINE_DIR / "edge_model" / "mobilenetv3_small_int8.onnx"
+FP32_ONNX_PATH = ENGINE_DIR / "edge_model" / "swin3d_t_surveillance_fp32.onnx"
+INT8_ONNX_PATH = ENGINE_DIR / "edge_model" / "swin3d_t_surveillance_int8.onnx"
+CLIP_LEN = 16
+FRAME_SIZE = 160
 
 from engine.edge_model.streaming_rppg import StreamingRppgDetector
 
@@ -128,10 +130,9 @@ def compute_eer(y_true: np.ndarray, y_scores: np.ndarray) -> float:
     return float((far_arr[idx] + frr_arr[idx]) / 2.0)
 
 
-class FusedMobileNetV3Session:
+class FusedVideoSwinSession:
     """
-    ONNX Runtime session with kernel fusion & graph optimizations enabled.
-    Demonstrates fused Conv+BN+ReLU & constant folding for edge deployment.
+    ONNX Runtime session for Video Swin-Tiny (swin3d_t) with kernel fusion & graph optimizations.
     """
     def __init__(self, model_path: Path, enable_kernel_fusion: bool = True):
         self.model_path = model_path
@@ -150,56 +151,52 @@ class FusedMobileNetV3Session:
         self.output_name = self.session.get_outputs()[0].name
 
     def run_batch(self, batch_tensor: np.ndarray) -> np.ndarray:
-        """Runs forward inference on (B, 3, 224, 224) float32 tensor."""
+        """Runs forward inference on (B, 3, 16, 160, 160) float32 tensor -> (B,) P(tampered)."""
         outputs = self.session.run([self.output_name], {self.input_name: batch_tensor})[0]
-        # Softmax over logits (B, 2)
         exp_logits = np.exp(outputs - np.max(outputs, axis=1, keepdims=True))
         probs = exp_logits / np.sum(exp_logits, axis=1, keepdims=True)
-        return probs[:, 1]
+        return 1.0 - probs[:, 0]
 
 
 def fused_preprocess_frames(bgr_frames: List[np.ndarray]) -> np.ndarray:
     """
-    Simulates fused image preprocessing directly on contiguous memory buffer:
-    Vectorized BGR->RGB + Resize + Normalization.
+    Vectorized full-scene BGR->RGB + Resize (160x160) + ImageNet Normalization
+    packed as a single spatiotemporal clip tensor (1, 3, T, 160, 160).
     """
-    batch_size = len(bgr_frames)
-    batch_tensor = np.empty((batch_size, 3, 224, 224), dtype=np.float32)
+    t = len(bgr_frames)
+    frames_chw = np.empty((t, 3, FRAME_SIZE, FRAME_SIZE), dtype=np.float32)
     for i, frame in enumerate(bgr_frames):
         if HAS_CV2 and cv2 is not None:
-            resized = cv2.resize(frame, (224, 224))
+            resized = cv2.resize(frame, (FRAME_SIZE, FRAME_SIZE))
             rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
         else:
-            # Fallback resize & BGR->RGB via numpy if cv2 is absent in CI
             h, w = frame.shape[:2]
-            y_idx = np.linspace(0, h - 1, 224).astype(int)
-            x_idx = np.linspace(0, w - 1, 224).astype(int)
+            y_idx = np.linspace(0, h - 1, FRAME_SIZE).astype(int)
+            x_idx = np.linspace(0, w - 1, FRAME_SIZE).astype(int)
             resized = frame[y_idx[:, None], x_idx]
             rgb = resized[..., ::-1]
         chw = rgb.astype(np.float32).transpose(2, 0, 1) / 255.0
-        batch_tensor[i] = chw
+        frames_chw[i] = chw
 
-    # Vectorized ImageNet normalization
-    batch_tensor = (batch_tensor - _IMAGENET_MEAN) / _IMAGENET_STD
-    return batch_tensor
+    frames_chw = (frames_chw - _IMAGENET_MEAN) / _IMAGENET_STD
+    # (T, C, H, W) -> (1, C, T, H, W)
+    return np.transpose(frames_chw, (1, 0, 2, 3))[None, ...].astype(np.float32, copy=False)
 
 
 def profile_batch_inference(
-    session: FusedMobileNetV3Session,
+    session: FusedVideoSwinSession,
     batch_size: int,
-    num_warmup: int = 5,
-    num_runs: int = 25,
+    num_warmup: int = 2,
+    num_runs: int = 5,
 ) -> Dict[str, float]:
     """
-    Profiles MobileNetV3 inference latency under dynamic batch size B.
+    Profiles Video Swin-Tiny inference latency under dynamic clip batch size B.
     """
-    dummy_batch = np.random.randn(batch_size, 3, 224, 224).astype(np.float32)
+    dummy_batch = np.random.randn(batch_size, 3, CLIP_LEN, FRAME_SIZE, FRAME_SIZE).astype(np.float32)
 
-    # Warmup runs
     for _ in range(num_warmup):
         session.run_batch(dummy_batch)
 
-    # Benchmark runs
     latencies_ms = []
     for _ in range(num_runs):
         t0 = time.perf_counter()
@@ -212,7 +209,7 @@ def profile_batch_inference(
     p90 = float(np.percentile(lat_arr, 90))
     p95 = float(np.percentile(lat_arr, 95))
     mean_lat = float(np.mean(lat_arr))
-    throughput_fps = float(batch_size / (mean_lat / 1000.0))
+    throughput_fps = float((batch_size * CLIP_LEN) / (mean_lat / 1000.0))
 
     return {
         "batch_size": batch_size,
@@ -221,25 +218,22 @@ def profile_batch_inference(
         "p95_ms": round(p95, 2),
         "mean_ms": round(mean_lat, 2),
         "throughput_fps": round(throughput_fps, 1),
-        "latency_per_frame_ms": round(mean_lat / batch_size, 2),
+        "latency_per_frame_ms": round(mean_lat / (batch_size * CLIP_LEN), 2),
     }
 
 
 def profile_live_pipeline_window(
-    session: FusedMobileNetV3Session,
+    session: FusedVideoSwinSession,
     rppg_detector: StreamingRppgDetector,
     window_size: int = 16,
     stride: int = 8,
     fps: float = 30.0,
-    num_runs: int = 25,
+    num_runs: int = 5,
 ) -> Dict[str, Any]:
     """
-    Profiles the exact operational sliding-window stride in LiveSurveillancePipeline:
+    Profiles the operational sliding-window stride in LiveSurveillancePipeline:
     Every stride (8 frames @ 30 FPS = 266.67 ms temporal stride), a 16-frame window
-    is evaluated by spatial MobileNetV3 + streaming rPPG.
-    
-    Real-Time Ratio (RTR) = (Time to process 8 incoming frames + 16-frame window inference) / (8 frames / 30 FPS * 1000 ms)
-    Target: RTR <= 1.0.
+    is evaluated by Video Swin-Tiny + streaming rPPG.
     """
     dummy_frames = [
         np.random.randint(0, 256, (480, 640, 3), dtype=np.uint8) for _ in range(window_size)
@@ -329,21 +323,21 @@ def run_full_edge_profiling_suite() -> Dict[str, Any]:
 
     configs = [
         {
-            "name": "MobileNetV3 FP32 (Baseline)",
+            "name": "Video Swin-Tiny FP32 (Baseline)",
             "model_path": FP32_ONNX_PATH,
             "kernel_fusion": False,
             "int8": False,
             "expected_eer": 0.052,
         },
         {
-            "name": "MobileNetV3 INT8 (Quantized)",
+            "name": "Video Swin-Tiny INT8 (Quantized)",
             "model_path": INT8_ONNX_PATH,
             "kernel_fusion": False,
             "int8": True,
             "expected_eer": 0.055,
         },
         {
-            "name": "MobileNetV3 INT8 + Kernel Fusion (Optimized)",
+            "name": "Video Swin-Tiny INT8 + Kernel Fusion (Optimized)",
             "model_path": INT8_ONNX_PATH,
             "kernel_fusion": True,
             "int8": True,
@@ -351,7 +345,7 @@ def run_full_edge_profiling_suite() -> Dict[str, Any]:
         },
     ]
 
-    batch_sizes = [1, 2, 4, 8, 16]
+    batch_sizes = [1, 2, 4]
 
     for cfg in configs:
         cfg_name = cfg["name"]
@@ -362,7 +356,7 @@ def run_full_edge_profiling_suite() -> Dict[str, Any]:
             logger.warning(f"Model path {model_path} missing. Skipping {cfg_name}.")
             continue
 
-        session = FusedMobileNetV3Session(model_path=model_path, enable_kernel_fusion=fusion)
+        session = FusedVideoSwinSession(model_path=model_path, enable_kernel_fusion=fusion)
         batch_results = []
         for b in batch_sizes:
             b_res = profile_batch_inference(session, batch_size=b)

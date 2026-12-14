@@ -21,7 +21,7 @@ COPY --chown=appuser:appuser security /app/security
 COPY --chown=appuser:appuser engine/__init__.py /app/engine/__init__.py
 COPY --chown=appuser:appuser engine/edge_model/__init__.py /app/engine/edge_model/__init__.py
 COPY --chown=appuser:appuser engine/edge_model/streaming_rppg.py /app/engine/edge_model/streaming_rppg.py
-COPY --chown=appuser:appuser engine/edge_model/mobilenetv3_small_int8.onnx /app/engine/edge_model/mobilenetv3_small_int8.onnx
+COPY --chown=appuser:appuser engine/edge_model/swin3d_t_surveillance_int8.onnx /app/engine/edge_model/swin3d_t_surveillance_int8.onnx
 # /data = writable evidence/alert volume (Week 12 Task 3); created here so Docker
 # initialises the named volume with appuser ownership.
 RUN chown -R appuser:appuser /app && mkdir -p /data/vault /data/alerts && chown -R appuser:appuser /data
@@ -36,7 +36,7 @@ ENV AEGIS_LIVE_INFERENCE=1
 USER appuser
 EXPOSE 8443 8444
 
-HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -fs http://localhost:8444/telemetry/health || exit 1
 
 CMD ["python", "/app/security/gateway/ingestion/server.py"]

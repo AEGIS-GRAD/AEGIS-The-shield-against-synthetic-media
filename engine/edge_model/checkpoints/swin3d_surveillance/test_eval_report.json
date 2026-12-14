@@ -1,0 +1,80 @@
+{
+  "checkpoint": "D:\\DeepFake_Grad\\engine\\edge_model\\checkpoints\\swin3d_surveillance\\best.pt",
+  "epoch": 8,
+  "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "gpu_ms_per_16frame_window": 18.78,
+  "calibrated_thresholds_from_val": {
+    "del_thresh": 0.85,
+    "ins_thresh": 0.45,
+    "dup_thresh": 0.63
+  },
+  "val_hybrid_metrics": {
+    "accuracy": 0.9134,
+    "macro_f1": 0.7088,
+    "binary_tamper_acc": 0.9193,
+    "per_class_f1": {
+      "original": 0.7435,
+      "deletion": 0.9361,
+      "insertion": 0.9977,
+      "duplication": 0.1579
+    }
+  },
+  "test_clips_evaluated": 1350,
+  "test_corrupt_skipped": 3,
+  "test_single_window_baseline": {
+    "accuracy": 0.4659,
+    "macro_f1": 0.3071,
+    "binary_tamper_acc": 0.6881,
+    "per_class_f1": {
+      "original": 0.4847,
+      "deletion": 0.7437,
+      "insertion": 0.0,
+      "duplication": 0.0
+    }
+  },
+  "test_hybrid_motion_residual": {
+    "accuracy": 0.9081,
+    "macro_f1": 0.7031,
+    "binary_tamper_acc": 0.9089,
+    "per_class_f1": {
+      "original": 0.7248,
+      "deletion": 0.9344,
+      "insertion": 0.9992,
+      "duplication": 0.1538
+    }
+  },
+  "test_hybrid_confusion_matrix": {
+    "labels": [
+      "original",
+      "deletion",
+      "insertion",
+      "duplication"
+    ],
+    "rows_are_true_cols_are_pred": [
+      [
+        162,
+        33,
+        0,
+        42
+      ],
+      [
+        24,
+        413,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        645,
+        0
+      ],
+      [
+        24,
+        0,
+        0,
+        6
+      ]
+    ]
+  }
+}

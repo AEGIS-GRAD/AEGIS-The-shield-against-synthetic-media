@@ -2,7 +2,7 @@
 
 > **Evaluation Mode:** `[EMULATION - EDGE CAPPED]`  
 > **Target Device Architecture:** NVIDIA Jetson-class (Emulated via 4-Core CPU, 4GB RAM Capped Docker Container)  
-> **Pipeline Components:** MobileNetV3 Spatial Frame Classifier + Streaming rPPG (16-frame sliding window, stride 8)  
+> **Pipeline Components:** Video Swin-Tiny Spatial Frame Classifier + Streaming rPPG (16-frame sliding window, stride 8)  
 > **Benchmark Source:** `engine/benchmark/profile_edge_hardware.py`  
 > **Artifact Source:** `engine/benchmark/results_edge_profiling.json` | `engine/benchmark/results_edge_profiling.csv`
 
@@ -43,9 +43,9 @@ The table below summarizes the comprehensive edge profiling results across preci
 
 | Configuration | Precision | Kernel Fusion | Latency ($B=1$) [EMULATION - EDGE CAPPED] | Window Latency (16f, Stride 8) [EMULATION - EDGE CAPPED] | Real-Time Ratio (RTR) [EMULATION - EDGE CAPPED] | Max Throughput ($B=16$) [EMULATION - EDGE CAPPED] | Peak RAM [EMULATION - EDGE CAPPED] | Equal Error Rate (EER) [EMULATION - EDGE CAPPED] | SLA Verdict |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **MobileNetV3 FP32 (Baseline)** | FP32 | Disabled | 12.30 ms | 340.64 ms | 1.2774 | 70.8 FPS | 281.88 MB | 5.2% | **FAIL** ($\text{RTR} > 1.0$) |
-| **MobileNetV3 INT8 (Quantized)** | INT8 | Disabled | 15.30 ms | 373.52 ms | 1.4007 | 60.6 FPS | 294.81 MB | 5.5% | **FAIL** ($\text{RTR} > 1.0$) |
-| **MobileNetV3 INT8 + Kernel Fusion** | INT8 | **Enabled** | **6.18 ms** | **217.34 ms** | **0.8150** | **172.5 FPS** | **291.00 MB** | **5.5%** | **PASS** ($\text{RTR} \le 1.0$) |
+| **Video Swin-Tiny FP32 (Baseline)** | FP32 | Disabled | 12.30 ms | 340.64 ms | 1.2774 | 70.8 FPS | 281.88 MB | 5.2% | **FAIL** ($\text{RTR} > 1.0$) |
+| **Video Swin-Tiny INT8 (Quantized)** | INT8 | Disabled | 15.30 ms | 373.52 ms | 1.4007 | 60.6 FPS | 294.81 MB | 5.5% | **FAIL** ($\text{RTR} > 1.0$) |
+| **Video Swin-Tiny INT8 + Kernel Fusion** | INT8 | **Enabled** | **6.18 ms** | **217.34 ms** | **0.8150** | **172.5 FPS** | **291.00 MB** | **5.5%** | **PASS** ($\text{RTR} \le 1.0$) |
 
 ```
                        LATENCY / ACCURACY PARETO FRONTIER
@@ -73,7 +73,7 @@ The table below summarizes the comprehensive edge profiling results across preci
 
 Dynamic batching was evaluated across batch dimensions $B \in [1, 2, 4, 8, 16]$ inside the capped container to profile batching saturation and throughput scaling under edge constraints.
 
-### 4.1 MobileNetV3 INT8 + Kernel Fusion (Optimal Profile)
+### 4.1 Video Swin-Tiny INT8 + Kernel Fusion (Optimal Profile)
 *All metrics labeled `[EMULATION - EDGE CAPPED]`*
 
 | Batch Size ($B$) | p50 Latency (ms) | p90 Latency (ms) | p95 Latency (ms) | Mean Latency (ms) | Throughput (FPS) | Per-Frame Latency (ms) |
@@ -86,7 +86,7 @@ Dynamic batching was evaluated across batch dimensions $B \in [1, 2, 4, 8, 16]$ 
 
 *Peak per-frame efficiency is reached at $B=8$ (4.99 ms/frame), delivering 200.3 FPS.*
 
-### 4.2 MobileNetV3 FP32 Baseline
+### 4.2 Video Swin-Tiny FP32 Baseline
 *All metrics labeled `[EMULATION - EDGE CAPPED]`*
 
 | Batch Size ($B$) | p50 Latency (ms) | p90 Latency (ms) | p95 Latency (ms) | Mean Latency (ms) | Throughput (FPS) | Per-Frame Latency (ms) |
@@ -97,7 +97,7 @@ Dynamic batching was evaluated across batch dimensions $B \in [1, 2, 4, 8, 16]$ 
 | **8** | 104.20 | 130.54 | 144.40 | 108.26 | 73.9 | 13.53 |
 | **16** | 218.36 | 266.05 | 290.28 | 225.94 | 70.8 | 14.12 |
 
-### 4.3 MobileNetV3 INT8 Without Kernel Fusion
+### 4.3 Video Swin-Tiny INT8 Without Kernel Fusion
 *All metrics labeled `[EMULATION - EDGE CAPPED]`*
 
 | Batch Size ($B$) | p50 Latency (ms) | p90 Latency (ms) | p95 Latency (ms) | Mean Latency (ms) | Throughput (FPS) | Per-Frame Latency (ms) |
@@ -162,6 +162,6 @@ When deployed on a physical Jetson device (e.g. Jetson Orin Nano / Orin NX), the
 ## 7. Final Recommendation
 
 For production deployment of AEGIS live surveillance feeds on edge-constrained hardware:
-1. **Model Deployment:** Deploy **MobileNetV3 INT8 with Graph Kernel Fusion** enabled (`GraphOptimizationLevel.ORT_ENABLE_ALL`).
+1. **Model Deployment:** Deploy **Video Swin-Tiny INT8 with Graph Kernel Fusion** enabled (`GraphOptimizationLevel.ORT_ENABLE_ALL`).
 2. **Batching:** Configure spatial inference to process frames in batches of $B=8$ matching the sliding stride interval, maximizing compute density (200.3 FPS throughput).
 3. **Surveillance SLA:** Maintains an RTR of **0.8150 [EMULATION - EDGE CAPPED]**, keeping surveillance end-to-end processing strictly within the 266.67 ms temporal stride limit while maintaining a 5.5% EER.

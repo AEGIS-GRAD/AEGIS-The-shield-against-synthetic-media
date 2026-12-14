@@ -227,7 +227,7 @@ def build_markdown_report(results: List[Dict[str, Any]], output_path: Path) -> N
         "python eval/scripts/calibrate.py --modality video --checkpoint path/to/new_checkpoint.pth --method all",
         "",
         "# Save custom calibrator output and inspect reliability curves:",
-        "python eval/scripts/calibrate.py --modality video --checkpoint engine/edge_model/mobilenetv3_small_ffpp.pth",
+        "python eval/scripts/calibrate.py --modality video --checkpoint detectors/video-classifier/models/efficientnet_b0_df40_finetuned.pth",
         "```",
         "",
         "*Report generated automatically by `eval/scripts/calibrate.py`.*",

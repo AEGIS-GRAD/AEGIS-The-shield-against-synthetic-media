@@ -4,7 +4,7 @@ finetune_efficientnet.py
 ─────────────────────────
 Fine-tunes EfficientNet-B0 on the FaceForensics++ (C23) dataset.
 
-Mirrors finetune_mobilenetv3.py in its data pipeline, but uses EfficientNet-B0
+Uses EfficientNet-B0 for offline deepfake video classification.
 as the backbone. Designed to resume from the existing community checkpoint
 (Xicor9/efficientnet-b0-ffpp-c23 → efficientnet_b0_ffpp_c23.pth) or any
 prior fine-tuning checkpoint.
@@ -101,7 +101,7 @@ IMAGENET_STD  = [0.229, 0.224, 0.225]
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Config loader (identical to finetune_mobilenetv3.py)
+# Config loader
 # ──────────────────────────────────────────────────────────────────────────────
 
 def load_config(config_path: Path) -> dict:
@@ -137,7 +137,7 @@ def load_config(config_path: Path) -> dict:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Face Extractor (identical to finetune_mobilenetv3.py)
+# Face Extractor
 # ──────────────────────────────────────────────────────────────────────────────
 
 class FaceExtractor:
@@ -484,7 +484,7 @@ def parse_args() -> argparse.Namespace:
     default_config = repo_root / "eval" / "config" / "data_paths.yaml"
     default_output = here / "models" / "efficientnet_b0_ffpp_finetuned.pth"
     default_log    = here / "models" / "finetune_efficientnet_log.csv"
-    # Reuse the existing .frame_cache from MobileNet if present to avoid re-extracting 7,000 videos
+    # Reuse the existing .frame_cache if present to avoid re-extracting 7,000 videos
     existing_cache = here / ".frame_cache"
     default_cache  = existing_cache if existing_cache.exists() else (here / ".frame_cache_efficientnet")
 

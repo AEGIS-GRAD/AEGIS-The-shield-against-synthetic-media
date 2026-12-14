@@ -10,17 +10,17 @@
 ---
 
 ## Summary
-Replaced Week 7's placeholder AI score with real INT8 MobileNetV3 + rPPG live inference inside ingestion, measuring real multi-stream limits and memory leaks.
+Replaced Week 7's placeholder AI score with real INT8 Video Swin-Tiny + rPPG live inference inside ingestion, measuring real multi-stream limits and memory leaks.
 
 ## Problem & Threat Context
 Month 2's 32-feed benchmark returned a stub ai_score=0.10 without executing real neural networks—leaving true end-to-end live capacity unknown (M2-L15).
 
 ## What Was Built
-- **SharedEdgeModel LiveInferenceStage & Soak Test:** Runs shared ONNX INT8 MobileNetV3-Small + StreamingRppgDetector (0.6*spatial + 0.4*rPPG) in ingestion and runs 2/4/8-feed load + 60-min soak tests.
+- **SharedEdgeModel LiveInferenceStage & Soak Test:** Runs shared ONNX INT8 Video Swin-Tiny (swin3d_t) + StreamingRppgDetector (0.6*spatial + 0.4*rPPG) in ingestion and runs 2/4/8-feed load + 60-min soak tests.
   - *Solves:* Establishes true operational capacity honestly: 2 feeds @ 25 FPS PASS (p95 103.7 ms) vs saturation at >=4 feeds on CPU host.
 
 ## How It Works
-1. Load single shared onnxruntime session mobilenetv3_small_int8.onnx without importing PyTorch.
+1. Load single shared onnxruntime session swin3d_t_surveillance_int8.onnx without importing PyTorch.
 2. Benchmark 2, 4, and 8 concurrent encrypted feeds @ 25 FPS with full PRNU + hash chains.
 3. Run 60-minute continuous soak across 24 reconnect cycles measuring heap growth (+53 MB/h WATCH).
 

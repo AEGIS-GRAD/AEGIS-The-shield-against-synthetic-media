@@ -297,14 +297,14 @@ The three guardrails implemented in Week 3 (duration, luminance, occlusion) exis
 - [ ] **Eliminate Temporal Blind Spots during Gap Resets (M2-L2)** — Implement graceful interpolation or state carry-over for face-tracking interruptions. *Partial, see Section 9.*
 - [ ] **Streaming rPPG Face ROI & Luminance Guardrails (M2-L3)** — Port MTCNN bounding-box and minimum luminance checks into `detectors/rppg/streaming/`. *Partial, see Section 9.*
 - [ ] **Calibrate Streaming rPPG Logistic Mapping (M2-L4)** — Fit `snr_midpoint_db` and `snr_slope` against empirical benchmark distributions.
-- [ ] **Wire Streaming rPPG into Live Surveillance Pipeline (M2-L5)** — Integrate multi-modal physiological verification alongside MobileNetV3 in `live_pipeline/`. *Partial, see Section 9.*
+- [ ] **Wire Streaming rPPG into Live Surveillance Pipeline (M2-L5)** — Integrate multi-modal physiological verification alongside Video Swin-Tiny in `live_pipeline/`. *Partial, see Section 9.*
 - [x] **Calibrate Feed-Integrity Fusion Weights (M2-L6)** — Resolved in Month 3 (Task 4): Redesigned fusion into tiers (`security/fusion/feed_fusion.py`). Tier 1 enforces hard alerts on broken hash chain, sequence gaps, or PRNU failure; Tier 2 decouples clean-stream AI scores from 0.5 dilution; and anti-flapping hysteresis prevents flapping on clean streams. Validated with `capability_manifests/fusion.json` and surveillance benchmark re-run.
 - [ ] **Remove Placeholder Evidence Fallbacks in SIEM Alerts (M2-L7)** — Replace empty-string SHA-256 and dummy camera IP with authentic forensic hardware bindings.
 - [ ] **Fix Sliding Window Anomaly Attribution (M2-L8)** — Attribute stream anomalies across all overlapping temporal windows in `live_pipeline.py`.
 - [x] **Develop AASIST Debate Adapter (M2-L9)** — Resolved in Month 3: AASIST adapter implemented in `debate/claim_wrapper.py`, filter removed from `judge_bridge.py`, and Precedence Rule 5 added for voice-clone arbitration.
 - [x] **Dynamic Operating Conditions Binding in Orchestrator (M2-L10)** — Resolved in Month 3: Replaced hardcoded constants with dynamic metadata extraction (luminance, face presence, duration, audio presence) in `media_metadata.py` and `judge_bridge.py`.
 - [ ] **Mitigate Judge Agent Over-Abstention & False-Alerts (M2-L11)** — Refine consensus thresholds to reduce 65% `INTEGRITY_UNKNOWN` rate and fix false-synthetic classifications.
-- [ ] **Regenerate Clean Benchmark Fixtures (M2-L12, M2-L13)** — Replace random-weight Month 1 fixtures and commit authentic tampered stream datasets.
+- [ ] **Regenerate Clean Benchmark Fixtures (M2-L12, M2-L13)** — Replace random-weight Month 1 fixtures and commit authentic tampered stream datasets. *M2-L13 resolved in Month 4 Cyber Task 6 (real-byte surveillance fixtures, see Section 12); M2-L12 (judge cases) still open.*
 - [ ] **Resolve LLM Planner Latency SLA (M2-L14)** — Transition from high-latency shared free endpoints (21.8s–365s) to dedicated low-latency inference.
 - [x] **End-to-End Multi-Feed AI Inference Load Testing (M2-L15)** — Benchmark concurrent live streaming with active neural model execution, not just transport sockets. *Done in Week 10 Task 6: real limit 2 feeds at 25 FPS on a 16-thread CPU (contention-bound); 60-min soak PASS/WATCH. See [live_inference_load_test_report.md](../eval/reports/live_inference_load_test_report.md).*
 
@@ -366,9 +366,9 @@ The three guardrails implemented in Week 3 (duration, luminance, occlusion) exis
 | Attribute | Detail |
 |---|---|
 | **Failure mode** | Live surveillance pipeline operates strictly on single-frame 2D spatial features, lacking physiological cross-verification. |
-| **Root cause** | `live_pipeline/live_pipeline.py` wires `SlidingWindowDetector` (MobileNetV3) into `FeedFusionEngine`, but does not integrate or instantiate `StreamingRPPG`. |
+| **Root cause** | `live_pipeline/live_pipeline.py` wires `SlidingWindowDetector` (Video Swin-Tiny) into `FeedFusionEngine`, but does not integrate or instantiate `StreamingRPPG`. |
 | **Observed behaviour** | Deepfakes preserving structural boundaries but destroying temporal cardiac continuity evade physiological detection in the live stream. |
-| **Current mitigation** | Spatial MobileNetV3 edge model INT8 inference is active. |
+| **Current mitigation** | Spatial Video Swin-Tiny edge model INT8 inference is active. |
 | **Residual risk** | The live surveillance path is monomodal regarding AI detection, contradicting AEGIS's multi-modal architecture. |
 | **Debate-layer / System implication** | Milestone presentations must clearly document that Month 2 surveillance AI evaluation reflects spatial CNN features only. |
 | **Evidence** | [live_pipeline/live_pipeline.py:L24-L27, L123-L136](../live_pipeline/live_pipeline.py#L24-L27). |
@@ -468,6 +468,7 @@ The three guardrails implemented in Week 3 (duration, luminance, occlusion) exis
 | **Residual risk** | False sense of empirical security regarding live camera attack resilience. |
 | **Debate-layer / System implication** | Commit reproducible video fixtures and wire true live validation into the benchmark suite. |
 | **Evidence** | [eval/scripts/benchmark_month2_vs_month1.py:L239-L240](../eval/scripts/benchmark_month2_vs_month1.py#L239-L240). |
+| **Month 4 status** | **Resolved (Cyber Task 6).** Fixtures are cut from the committed real recordings in `web/public/sample_videos/`, carry real camera-side hash chains, and are tampered by actually swapping frames and links. `provenance.json` pins every source and output by SHA-256. Both benchmarks, the fusion harness and the live-pipeline test compute hash-chain, sequence and PRNU results from the bytes (`security/stream_integrity/byte_integrity.py`), and the gateway harness streams the carried links to a real gateway. The fixtures are regenerated deterministically rather than committed (about 96 MB); `security/tests/test_fixture_provenance.py` pins them. See Section 12. |
 
 #### M2-L14: Unresolved LLM Planning Latency SLA Breakdown
 | Attribute | Detail |
@@ -484,12 +485,12 @@ The three guardrails implemented in Week 3 (duration, luminance, occlusion) exis
 | Attribute | Detail |
 |---|---|
 | **Failure mode** | "32 feeds PASS" load test validates network socket I/O but excludes neural network computational saturation. |
-| **Root cause** | `eval/scripts/load_test_streaming_pipeline.py` measures client `sendall()` latency and gateway socket concurrency. The AI sliding window detector (MobileNetV3) was not instantiated in the load test loop. |
+| **Root cause** | `eval/scripts/load_test_streaming_pipeline.py` measures client `sendall()` latency and gateway socket concurrency. The AI sliding window detector (Video Swin-Tiny) was not instantiated in the load test loop. |
 | **Observed behaviour** | Sub-millisecond latency (0.18 ms P95) is reported for 32 feeds, while actual edge model inference takes 48–55 ms per window. |
 | **Current mitigation** | Validates gateway asyncio connection management and DoS resilience. |
 | **Residual risk** | Live deployment assuming 32 concurrent feeds will suffer catastrophic GPU/CPU starvation once neural inference is enabled. |
 | **Debate-layer / System implication** | Re-run multi-feed load tests with edge neural inference actively processing every sliding window. |
-| **Status (Week 10 Task 6)** | Re-run with MobileNetV3 INT8 + streaming rPPG + fusion in the gateway loop (`AEGIS_LIVE_INFERENCE=1`): limit **2 feeds @ 25 FPS**, 4 feeds backlog (p95 4.5 s), 8+ feeds drop frames. Report: [live_inference_load_test_report.md](../eval/reports/live_inference_load_test_report.md). |
+| **Status (Week 10 Task 6)** | Re-run with Video Swin-Tiny INT8 + streaming rPPG + fusion in the gateway loop (`AEGIS_LIVE_INFERENCE=1`): limit **2 feeds @ 25 FPS**, 4 feeds backlog (p95 4.5 s), 8+ feeds drop frames. Report: [live_inference_load_test_report.md](../eval/reports/live_inference_load_test_report.md). |
 | **Evidence** | [eval/reports/streaming_load_test_report.md:L51-L54](../eval/reports/streaming_load_test_report.md#L51-L54). |
 
 ---
@@ -515,8 +516,8 @@ Tests re-run for this table (Windows, Python 3.13): streaming rPPG limitation te
 | M2-L9 | AASIST dropped before the judge | **Resolved** | `aasist` is in `DEBATE_KNOWN_DETECTORS`; adapter and rule are covered by `debate/tests`. | Applies to the single-file path. The bundle path does not call the judge (M3-L16). |
 | M2-L10 | Hard-coded operating conditions | **Resolved** | `media_metadata.py` measures luminance and face presence; `judge_bridge.build_operating_conditions` uses them. | Face presence is one yes/no from a Haar cascade over 10 frames, and an unknown value defaults to "face present". |
 | M2-L11 | 65% abstention, false-synthetic on `067.mp4` | **Partial** | [Task 7 report](../eval/reports/task7_judge_abstention_report.md), frozen scores: false-synthetic 1 → 0; `INTEGRITY_UNKNOWN` 13 → 1 of 20. | `UNCERTAIN` rose 0 → 15, so non-decisive cases went from 65% to 80%. The 5% figure comes from projected checkpoint scores, not a model run. |
-| M2-L12 | Judge fixtures from random weights | **Open** | `eval/scripts/build_judge_cases.py` still reads `week_benchmark_raw.csv`; no regenerated fixture set exists. | Rebuild the 20 cases from the deployed checkpoint and re-run the judge. |
-| M2-L13 | Circular surveillance benchmark | **Open** | `benchmark_surveillance_pipeline.py:66-74` and `benchmark_month2_vs_month1.py:239-240` still set hash and PRNU flags from the scenario name. `security/fixtures/` is git-ignored. The report note saying the hash chain is "verified cryptographically" does not match the script. | Compute both checks from the stream bytes; publish reproducible fixtures. |
+| M2-L12 | Judge fixtures from random weights | **Open** | `eval/scripts/build_judge_cases.py` still reads `week_benchmark_raw.csv`; no regenerated fixture set exists. Month 4 Task 6 did not rebuild them: the FF++ `eval/data/video_subset` they came from was not available, only three real clips are committed, and the deployed rPPG (MTCNN) and SyncNet (ffmpeg) configurations could not be run outside Docker. | Rebuild the 20 cases from the deployed checkpoint and re-run the judge. |
+| M2-L13 | Circular surveillance benchmark | **Resolved (Month 4 Task 6)** | Integrity is computed from the bytes everywhere (Section 12). Fixtures are real-byte, deterministic and pinned by `provenance.json` and `test_fixture_provenance.py`. | The sources are broadcast news clips, not CCTV (M3-L25). The benchmark reports and their numbers predate this fix and must be re-run before they are cited. |
 | M2-L14 | Planner latency over the 3 s SLA | **Partial** | Compact prompt, decision cache and local tier are implemented. All 34 records in `planner_latency_benchmark_results.json` used the mock planner, and the script adds simulated model time. | Measure against a real local model. The reported P95 of 0.159 s is not evidence that the SLA is met. |
 | M2-L15 | Load test without inference | **Resolved** | [Load test with models in the loop](../eval/reports/live_inference_load_test_report.md), re-reported here, not re-run. | The result is itself a limit: 2 feeds at 25 FPS on a 16-thread CPU (M3-L23). |
 
@@ -594,12 +595,26 @@ Tests re-run for this table (Windows, Python 3.13): streaming rPPG limitation te
 | AASIST | Under 1 s; codec and re-encoding mismatch; unfitted calibration (M3-L2). | VAD returns `not_applicable` for non-speech. Short-clip minimum is a manifest rule. |
 | Image (Community Forensics) | Out-of-distribution web images; JPEG, noise, blur and downscaling; missing EXIF on authentic images. | Under 40% detection on the web set with no abstention rule for it. |
 | Text (desklib) | Under 40 words; 40–149 words weaker; human-text false positives; homoglyphs; code; mixed human/AI documents. | `not_applicable` under 40 words; attenuation to 149; `chunk_disagreement` flag. |
-| Live edge model (MobileNetV3) | Did not separate the authentic and deepfake sample feeds; falls back to the full frame when no face is found. | None. Disabled by default in the gateway. |
+| Live edge model (Video Swin-Tiny) | Did not separate the authentic and deepfake sample feeds; falls back to the full frame when no face is found. | None. Disabled by default in the gateway. |
 | Feed fusion | Integrity tier relies on flags from its caller; the offline benchmark supplies them by scenario name. | Integrity failure always gives `INTEGRITY_UNKNOWN`. |
 | Judge | High non-decisive rate on uncalibrated video scores; not re-evaluated on clean fixtures. | Abstains. |
 | Bundle fusion | One fake modality can be averaged away (M3-L16). | Agreement field reports `disagree`; the verdict does not change. |
 
 Not yet measured for any detector: demographic bias, and authentic professionally dubbed content. Performance fields in the video, AASIST, SyncNet, rPPG and image manifests are still empty (`PENDING`).
+
+---
+
+## 12. Month 4 Findings — Cyber Task 6 (real-byte surveillance fixtures)
+
+IDs use the `M4-C6-n` prefix so they cannot collide with other Month 4 tasks numbered in parallel. "Verified" means reproduced on 2026-12-07 from the regenerated fixtures.
+
+| ID | Finding | Evidence | Status |
+|---|---|---|---|
+| M4-C6-1 | The enrolled PRNU baseline the gateway pre-loads for `camera-001` (the fixture client certificate's CN) came from the old seeded-RNG noise. Genuine frames of the real camera-001 stream scored PCE ~17 against it (threshold 50), so the gateway rejected the clean stream at frame 1. Any test streaming as camera-001 was "caught" for the wrong reason; `test_prnu.py`'s e2e test passed that way. | Verified: PCE of the real clean frames against the old file | **Fixed.** Rebuilt from 30 camera frames (300–329) that are never streamed; PCE is ~40,000 for camera-001 and at most 30 for foreign footage. `camera-001.provenance.json` records the source and SHA-256; `test_fixture_provenance.py` checks that it reproduces from the source. The e2e test now also requires the genuine frames to be accepted. |
+| M4-C6-2 | The gateway's PRNU stage accepts any frame it cannot decode. `LivePRNUValidator.verify_frame` returns `(True, -1.0, "NON_IMAGE_PAYLOAD")` when the declared `width`/`height` do not match the byte length, or are missing and the length is not one of eight built-in raw resolutions (320x240 is one of them). A camera-side attacker who re-links the hash chain can therefore pick an unlisted resolution, or wrong dimensions, and the sensor check is skipped. | Verified: `security/forensics/prnu.py` `decode_frame` / `verify_frame` | **Open.** In the prod profile the gateway should refuse undecodable frames instead of accepting them. The harness now sends explicit dimensions. |
+| M4-C6-3 | The live pipeline judges PRNU per rolling window. After a re-linked foreign-sensor segment ends, later windows return to integrity-OK, whereas a broken hash chain stays broken. The alert fires during the segment; the stream's later windows do not carry the history. | Verified: `live_pipeline/test_fused_surveillance_pipeline.py` | **Open (design).** Decide whether a PRNU failure should latch for the session, as the gateway already does by severing the connection in prod. |
+| M4-C6-4 | On the real clean camera stream the legacy edge model scored every window ~0.93 synthetic, so the live pipeline's verdict was SYNTHETIC on intact, genuine footage (same root cause as M3-L23). Integrity checks were unaffected. | Verified: live-pipeline test (`test_genuine_camera_stream_ai_verdict_is_authentic`) | **Resolved.** Replacing MobileNetV3 with fine-tuned Video Swin-Tiny (`swin3d_t_surveillance_int8.onnx`) fixed the false positive on genuine footage; the strict xfail marker was removed and the test now passes cleanly. |
+| M4-C6-5 | M2-L12 (judge cases from random-weight outputs) is not fixed by this task. See the M2-L12 row in Section 9. | — | **Open.** |
 
 ---
 

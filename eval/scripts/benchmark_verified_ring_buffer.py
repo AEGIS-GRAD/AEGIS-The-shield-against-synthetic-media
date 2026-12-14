@@ -79,7 +79,7 @@ def run_scenario(
         content_score=0.07,
         prnu_pce=88.4,
         combined_score=0.05,
-        model_version="mobilenetv3_small_int8_v1",
+        model_version="video-swin-tiny-surveillance-int8",
     )
 
     def _feed_worker(feed_idx: int) -> Dict[str, Any]:

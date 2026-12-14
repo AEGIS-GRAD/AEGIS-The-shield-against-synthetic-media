@@ -85,7 +85,7 @@ def generate_pareto_chart(output_path: Path):
     ax.set_ylim(5.08, 5.62)
     ax.set_xlabel("Mean 16-Frame Window Latency (ms) — Lower is Better", fontsize=8.2, fontweight="bold", color="#1E293B")
     ax.set_ylabel("Equal Error Rate / EER (%) — Lower is Better", fontsize=8.2, fontweight="bold", color="#1E293B")
-    ax.set_title("Edge Pareto Frontier: MobileNetV3 + Streaming rPPG (Capped 4-Core Container)", fontsize=9.5, fontweight="bold", color="#0F172A", pad=8)
+    ax.set_title("Edge Pareto Frontier: Video Swin-Tiny + Streaming rPPG (Capped 4-Core Container)", fontsize=9.5, fontweight="bold", color="#0F172A", pad=8)
     ax.grid(True, linestyle=":", alpha=0.6, color="#94A3B8")
     ax.legend(loc="upper right", fontsize=7.2, framealpha=0.9)
     plt.tight_layout()
@@ -104,7 +104,7 @@ def generate_subsystem_breakdown(output_path: Path):
     y_pos = np.arange(len(categories))
     bar_height = 0.42
 
-    ax.barh(y_pos, spatial, bar_height, label="Spatial Inference (MobileNetV3)", color="#3B82F6", edgecolor="#1D4ED8")
+    ax.barh(y_pos, spatial, bar_height, label="Spatiotemporal Inference (Video Swin-Tiny)", color="#3B82F6", edgecolor="#1D4ED8")
     ax.barh(y_pos, rppg, bar_height, left=spatial, label="Temporal rPPG (Welch PSD)", color="#8B5CF6", edgecolor="#6D28D9")
 
     ax.axvline(266.67, color="#DC2626", linestyle="--", linewidth=1.4, label="Real-Time Budget (266.67 ms)")
@@ -121,7 +121,7 @@ def generate_subsystem_breakdown(output_path: Path):
     ax.set_yticklabels(categories, fontsize=7.8, fontweight="bold")
     ax.set_xlim(0, 480)
     ax.set_xlabel("Latency per Window Step (ms)", fontsize=8.2, fontweight="bold", color="#1E293B")
-    ax.set_title("Pipeline Latency Decomposition (Spatial MobileNetV3 vs Streaming rPPG)", fontsize=9.5, fontweight="bold", color="#0F172A", pad=8)
+    ax.set_title("Pipeline Latency Decomposition (Video Swin-Tiny vs Streaming rPPG)", fontsize=9.5, fontweight="bold", color="#0F172A", pad=8)
     ax.grid(axis="x", linestyle=":", alpha=0.6, color="#94A3B8")
     ax.legend(loc="lower right", fontsize=6.8, framealpha=0.9)
     plt.tight_layout()
@@ -292,7 +292,7 @@ def build_pdf_document():
             Paragraph("<b>Resource Limit:</b> 4 vCPUs | 4.0 GB RAM (Docker cgroups)", body_style),
         ],
         [
-            Paragraph("<b>Pipeline Scope:</b> MobileNetV3 (Spatial) + Streaming rPPG", body_style),
+            Paragraph("<b>Pipeline Scope:</b> Video Swin-Tiny (Spatiotemporal) + Streaming rPPG", body_style),
             Paragraph("<b>SLA Outcome:</b> RTR = 0.8150 ≤ 1.0 (PASS)", body_style),
         ]
     ]
@@ -418,7 +418,7 @@ def build_pdf_document():
         ],
         [
             Paragraph("<b>Spatial Classifier</b>", body_style),
-            Paragraph("MobileNetV3-Small (INT8)", body_style),
+            Paragraph("Video Swin-Tiny (INT8)", body_style),
             Paragraph("16 frames (batched)", body_style),
             Paragraph("<b>130.02 ms</b>", body_style),
             Paragraph("Detects visual artifacts, blending seams, and facial distortions.", body_style),

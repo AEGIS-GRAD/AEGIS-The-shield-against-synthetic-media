@@ -217,7 +217,13 @@ def test_stock_default_on_live_inference_e2e(tmp_path: Path):
 
         _send_mtls_frames(ing_port, count=18)
 
-        recent = httpx.get(f"http://127.0.0.1:{tele_port}/telemetry/recent", timeout=2.0).json()
+        recent = []
+        poll_deadline = time.time() + 8.0
+        while time.time() < poll_deadline:
+            recent = httpx.get(f"http://127.0.0.1:{tele_port}/telemetry/recent", timeout=2.0).json()
+            if len(recent) >= 18:
+                break
+            time.sleep(0.25)
         assert len(recent) >= 18
         assert recent[0]["content_verified"] is False
         assert recent[0]["verdict"] != "AUTHENTIC"
@@ -275,7 +281,7 @@ def test_compose_and_dockerfile_enable_live_inference_by_default():
     assert any("AEGIS_LIVE_INFERENCE=${AEGIS_LIVE_INFERENCE:-1}" in e for e in ingestion["environment"])
 
     dockerfile = (REPO_ROOT / "security" / "gateway" / "ingestion" / "Dockerfile").read_text(encoding="utf-8")
-    assert "mobilenetv3_small_int8.onnx" in dockerfile
+    assert "swin3d_t_surveillance_int8.onnx" in dockerfile
     assert "streaming_rppg.py" in dockerfile
     assert "AEGIS_LIVE_INFERENCE=1" in dockerfile
 

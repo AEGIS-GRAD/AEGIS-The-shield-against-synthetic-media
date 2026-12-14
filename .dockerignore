@@ -23,3 +23,6 @@ docs/
 !CLAUDE.md
 security/supply_chain/aegis_sbom.cdx.json
 security/supply_chain/reports/
+*.pt
+engine/edge_model/checkpoints/
+engine/edge_model/swin3d_t_surveillance_fp32.onnx

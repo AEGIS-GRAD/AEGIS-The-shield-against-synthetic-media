@@ -62,6 +62,11 @@ detectors/text-detector/models/*
 !detectors/text-detector/models/desklib-finetuned/
 !detectors/text-detector/models/signal_calibration.json
 
+# Large local edge exports (>100MB GitHub limit) & local-path dataset manifests
+# (INT8 ONNX swin3d_t_surveillance_int8.onnx at 32MB remains tracked in git)
+engine/edge_model/swin3d_t_surveillance_fp32.onnx
+engine/edge_model/checkpoints/**/split_manifest.json
+
 # Image detector weights & clones
 *.safetensors
 detectors/image/weights/*.safetensors

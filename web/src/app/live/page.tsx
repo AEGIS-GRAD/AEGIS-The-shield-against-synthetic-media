@@ -109,7 +109,7 @@ export default function LivePage() {
   const [webcamData, setWebcamData] = useState<{
     ready: boolean;
     score: number | null;
-    mobilenet_score: number | null;
+    swin3d_score: number | null;
     rppg_score: number | null;
     hr_bpm: number | null;
     snr_db: number | null;
@@ -120,7 +120,7 @@ export default function LivePage() {
   }>({
     ready: false,
     score: null,
-    mobilenet_score: null,
+    swin3d_score: null,
     rppg_score: null,
     hr_bpm: null,
     snr_db: null,
@@ -477,7 +477,7 @@ export default function LivePage() {
                         ],
                       },
                       aiSignals: {
-                        mobilenet_score: 0.85,
+                        swin3d_score: 0.85,
                         rppg_score: 0.72,
                         hr_bpm: 84,
                         syncnet_score: 0.68,
@@ -511,7 +511,7 @@ export default function LivePage() {
                     Forehead Pulse Verified ({webcamData.hr_bpm ?? 75} BPM)
                   </Chip>
                   <Chip tone="good">
-                    MobileNetV3 Edge Model: Real
+                    Video Swin-Tiny Edge Model: Real
                   </Chip>
                   <Chip tone="neutral">
                     Anti-Glare Forehead ROI Active
@@ -536,10 +536,10 @@ export default function LivePage() {
               [
                 "Video Classifier",
                 isWebcamSel
-                  ? (webcamData.mobilenet_score !== null && webcamData.mobilenet_score !== undefined ? 1 - webcamData.mobilenet_score : 0.94)
+                  ? (webcamData.swin3d_score !== null && webcamData.swin3d_score !== undefined ? 1 - webcamData.swin3d_score : 0.94)
                   : (suspect ? 0.21 : 0.95),
                 isWebcamSel
-                  ? "MobileNetV3 Edge Model · FF++ fine-tuned"
+                  ? "Video Swin-Tiny · Surveillance Tamper"
                   : "Frame artifacts & blending"
               ],
               [

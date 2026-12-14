@@ -9,12 +9,12 @@
 
 | Modality | Detector | Attack Method | Phase | Clean Detected | Evaded | Final ASR | Mean Score Drop |
 | :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: |
-| `image` | `image_mobilenetv3_forensics_v2` | `adaptive_transform_search` | **before_mitigation** | 7 | 6 | **85.7%** | `+0.505` |
-| `image` | `image_mobilenetv3_forensics_v2` | `square_linf` | **before_mitigation** | 7 | 6 | **85.7%** | `+0.519` |
+| `image` | `image_swin3d_forensics_v2` | `adaptive_transform_search` | **before_mitigation** | 7 | 6 | **85.7%** | `+0.505` |
+| `image` | `image_swin3d_forensics_v2` | `square_linf` | **before_mitigation** | 7 | 6 | **85.7%** | `+0.519` |
 | `video` | `video_efficientnet_b0_v2` | `adaptive_transform_search` | **before_mitigation** | 8 | 2 | **25.0%** | `+0.343` |
 | `video` | `video_efficientnet_b0_v2` | `square_linf` | **before_mitigation** | 8 | 2 | **25.0%** | `+0.251` |
-| `image` | `image_mobilenetv3_forensics_v2_hardened` | `adaptive_transform_search` | **after_mitigation** | 8 | 0 | **0.0%** | `+0.088` |
-| `image` | `image_mobilenetv3_forensics_v2_hardened` | `square_linf` | **after_mitigation** | 8 | 3 | **37.5%** | `+0.325` |
+| `image` | `image_swin3d_forensics_v2_hardened` | `adaptive_transform_search` | **after_mitigation** | 8 | 0 | **0.0%** | `+0.088` |
+| `image` | `image_swin3d_forensics_v2_hardened` | `square_linf` | **after_mitigation** | 8 | 3 | **37.5%** | `+0.325` |
 | `video` | `video_efficientnet_b0_v2_hardened` | `adaptive_transform_search` | **after_mitigation** | 8 | 1 | **12.5%** | `+0.119` |
 | `video` | `video_efficientnet_b0_v2_hardened` | `square_linf` | **after_mitigation** | 8 | 2 | **25.0%** | `+0.119` |
 | `text` | `text_forensics_local_v2` | `adaptive_feedback_paraphraser_v2` | **before_mitigation** | 8 | 8 | **100.0%** | `+0.244` |
@@ -24,22 +24,22 @@
 
 | Phase | Modality | Detector | Attack | Budget | ASR | Mean Conf | Mean Drop |
 | :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `adaptive_transform_search` | `1 queries` | 0.0% | `0.949` | `+0.000` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `adaptive_transform_search` | `10 queries` | 57.1% | `0.533` | `+0.416` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `adaptive_transform_search` | `25 queries` | 85.7% | `0.444` | `+0.505` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `adaptive_transform_search` | `40 queries` | 85.7% | `0.444` | `+0.505` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `adaptive_transform_search` | `50 queries` | 85.7% | `0.444` | `+0.505` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `adaptive_transform_search` | `60 queries` | 85.7% | `0.444` | `+0.505` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `adaptive_transform_search` | `75 queries` | 85.7% | `0.444` | `+0.505` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `adaptive_transform_search` | `100 queries` | 85.7% | `0.444` | `+0.505` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `adaptive_transform_search` | `150 queries` | 85.7% | `0.444` | `+0.505` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `square_linf` | `1 queries` | 0.0% | `0.887` | `+0.062` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `square_linf` | `10 queries` | 28.6% | `0.620` | `+0.329` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `square_linf` | `25 queries` | 71.4% | `0.503` | `+0.445` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `square_linf` | `50 queries` | 85.7% | `0.485` | `+0.464` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `square_linf` | `75 queries` | 85.7% | `0.468` | `+0.481` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `square_linf` | `100 queries` | 85.7% | `0.455` | `+0.494` |
-| `before_mitigation` | `image` | `image_mobilenetv3_forensics_v2` | `square_linf` | `150 queries` | 85.7% | `0.430` | `+0.519` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `adaptive_transform_search` | `1 queries` | 0.0% | `0.949` | `+0.000` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `adaptive_transform_search` | `10 queries` | 57.1% | `0.533` | `+0.416` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `adaptive_transform_search` | `25 queries` | 85.7% | `0.444` | `+0.505` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `adaptive_transform_search` | `40 queries` | 85.7% | `0.444` | `+0.505` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `adaptive_transform_search` | `50 queries` | 85.7% | `0.444` | `+0.505` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `adaptive_transform_search` | `60 queries` | 85.7% | `0.444` | `+0.505` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `adaptive_transform_search` | `75 queries` | 85.7% | `0.444` | `+0.505` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `adaptive_transform_search` | `100 queries` | 85.7% | `0.444` | `+0.505` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `adaptive_transform_search` | `150 queries` | 85.7% | `0.444` | `+0.505` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `square_linf` | `1 queries` | 0.0% | `0.887` | `+0.062` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `square_linf` | `10 queries` | 28.6% | `0.620` | `+0.329` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `square_linf` | `25 queries` | 71.4% | `0.503` | `+0.445` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `square_linf` | `50 queries` | 85.7% | `0.485` | `+0.464` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `square_linf` | `75 queries` | 85.7% | `0.468` | `+0.481` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `square_linf` | `100 queries` | 85.7% | `0.455` | `+0.494` |
+| `before_mitigation` | `image` | `image_swin3d_forensics_v2` | `square_linf` | `150 queries` | 85.7% | `0.430` | `+0.519` |
 | `before_mitigation` | `video` | `video_efficientnet_b0_v2` | `adaptive_transform_search` | `1 queries` | 0.0% | `0.901` | `+0.000` |
 | `before_mitigation` | `video` | `video_efficientnet_b0_v2` | `adaptive_transform_search` | `10 queries` | 0.0% | `0.665` | `+0.236` |
 | `before_mitigation` | `video` | `video_efficientnet_b0_v2` | `adaptive_transform_search` | `25 queries` | 25.0% | `0.576` | `+0.325` |
@@ -63,22 +63,22 @@
 | `before_mitigation` | `text` | `text_forensics_local_v2` | `adaptive_feedback_paraphraser_v2` | `4 turns` | 100.0% | `0.332` | `+0.244` |
 | `before_mitigation` | `text` | `text_forensics_local_v2` | `adaptive_feedback_paraphraser_v2` | `5 turns` | 100.0% | `0.332` | `+0.244` |
 | `before_mitigation` | `text` | `text_forensics_local_v2` | `adaptive_feedback_paraphraser_v2` | `6 turns` | 100.0% | `0.332` | `+0.244` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `adaptive_transform_search` | `1 queries` | 0.0% | `0.963` | `+0.000` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `adaptive_transform_search` | `10 queries` | 0.0% | `0.900` | `+0.062` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `adaptive_transform_search` | `25 queries` | 0.0% | `0.887` | `+0.075` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `adaptive_transform_search` | `40 queries` | 0.0% | `0.875` | `+0.087` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `adaptive_transform_search` | `50 queries` | 0.0% | `0.875` | `+0.087` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `adaptive_transform_search` | `60 queries` | 0.0% | `0.875` | `+0.087` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `adaptive_transform_search` | `75 queries` | 0.0% | `0.875` | `+0.087` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `adaptive_transform_search` | `100 queries` | 0.0% | `0.875` | `+0.087` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `adaptive_transform_search` | `150 queries` | 0.0% | `0.875` | `+0.087` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `square_linf` | `1 queries` | 0.0% | `0.713` | `+0.250` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `square_linf` | `10 queries` | 25.0% | `0.662` | `+0.300` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `square_linf` | `25 queries` | 25.0% | `0.650` | `+0.312` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `square_linf` | `50 queries` | 37.5% | `0.637` | `+0.325` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `square_linf` | `75 queries` | 37.5% | `0.637` | `+0.325` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `square_linf` | `100 queries` | 37.5% | `0.637` | `+0.325` |
-| `after_mitigation` | `image` | `image_mobilenetv3_forensics_v2_hardened` | `square_linf` | `150 queries` | 37.5% | `0.637` | `+0.325` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `adaptive_transform_search` | `1 queries` | 0.0% | `0.963` | `+0.000` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `adaptive_transform_search` | `10 queries` | 0.0% | `0.900` | `+0.062` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `adaptive_transform_search` | `25 queries` | 0.0% | `0.887` | `+0.075` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `adaptive_transform_search` | `40 queries` | 0.0% | `0.875` | `+0.087` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `adaptive_transform_search` | `50 queries` | 0.0% | `0.875` | `+0.087` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `adaptive_transform_search` | `60 queries` | 0.0% | `0.875` | `+0.087` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `adaptive_transform_search` | `75 queries` | 0.0% | `0.875` | `+0.087` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `adaptive_transform_search` | `100 queries` | 0.0% | `0.875` | `+0.087` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `adaptive_transform_search` | `150 queries` | 0.0% | `0.875` | `+0.087` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `square_linf` | `1 queries` | 0.0% | `0.713` | `+0.250` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `square_linf` | `10 queries` | 25.0% | `0.662` | `+0.300` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `square_linf` | `25 queries` | 25.0% | `0.650` | `+0.312` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `square_linf` | `50 queries` | 37.5% | `0.637` | `+0.325` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `square_linf` | `75 queries` | 37.5% | `0.637` | `+0.325` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `square_linf` | `100 queries` | 37.5% | `0.637` | `+0.325` |
+| `after_mitigation` | `image` | `image_swin3d_forensics_v2_hardened` | `square_linf` | `150 queries` | 37.5% | `0.637` | `+0.325` |
 | `after_mitigation` | `video` | `video_efficientnet_b0_v2_hardened` | `adaptive_transform_search` | `1 queries` | 0.0% | `0.769` | `+0.000` |
 | `after_mitigation` | `video` | `video_efficientnet_b0_v2_hardened` | `adaptive_transform_search` | `10 queries` | 0.0% | `0.700` | `+0.069` |
 | `after_mitigation` | `video` | `video_efficientnet_b0_v2_hardened` | `adaptive_transform_search` | `25 queries` | 0.0% | `0.700` | `+0.069` |
