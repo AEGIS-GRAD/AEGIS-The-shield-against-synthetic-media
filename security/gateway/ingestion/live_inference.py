@@ -195,8 +195,14 @@ def run_startup_self_test(
     from scipy import signal as _sp_signal  # noqa: F401 - fail fast if scipy is absent
 
     _ = StreamingRppgDetector(fps=25.0)
-    # Also smoke-test full per-connection stage construction and decode+preprocess path.
+    # Also smoke-test full per-connection stage construction and decode+face+preprocess path
+    # (warms OpenCV Haar/OpenCL runtime at boot so Frame 1 of live connections stays <5 ms).
+    import cv2
+
     probe_stage = LiveInferenceStage(model=model)
+    ok_enc, probe_buf = cv2.imencode(".png", np.full((48, 64, 3), 128, dtype=np.uint8))
+    if ok_enc:
+        probe_stage.process(probe_buf.tobytes(), 64, 48)
     probe_stage.close()
     return LiveInferenceStatus(
         enabled=True,

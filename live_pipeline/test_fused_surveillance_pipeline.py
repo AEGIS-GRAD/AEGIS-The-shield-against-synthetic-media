@@ -128,9 +128,8 @@ class TestLiveSurveillanceFusionPipeline(unittest.TestCase):
             self.assertTrue(alert.integrity_ok, alert.justification_narrative())
             self.assertNotEqual(alert.verdict, "INTEGRITY_UNKNOWN")
 
-    @unittest.expectedFailure
     def test_genuine_camera_stream_ai_verdict_is_authentic(self):
-        """Known edge-model false positive on real footage (LIMITATIONS M3-L23): strict xfail."""
+        """Genuine camera stream must be classified AUTHENTIC by Video Swin-Tiny (resolves M3-L23 / M4-C6-4)."""
         alert, _ = self.runs["clean"][-1]
         self.assertEqual(alert.verdict, "AUTHENTIC", f"ai_score={alert.ai_score:.2f}")
 
