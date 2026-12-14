@@ -25,30 +25,40 @@ DEFAULT_CHECKPOINTS_DIR = _REPO_ROOT / "eval" / "calibration" / "checkpoints"
 # to Task 3 modality-level artifacts.
 DEFAULT_DETECTOR_CHECKPOINT_PREFERENCES: Dict[str, List[str]] = {
     "video-classifier": [
+        "v2/video_classifier_temperature_v2.0.0.json",
+        "v2/video_classifier_platt_v2.0.0.json",
         "video_classifier_temperature_calibrator.json",
         "video_classifier_platt_calibrator.json",
         "video_temperature_calibrator.json",
         "video_platt_calibrator.json",
     ],
     "detector_image": [
+        "v2/image_temperature_v2.0.0.json",
+        "v2/image_platt_v2.0.0.json",
         "detector_image_temperature_calibrator.json",
         "detector_image_platt_calibrator.json",
         "image_temperature_calibrator.json",
         "image_platt_calibrator.json",
     ],
     "image": [
+        "v2/image_temperature_v2.0.0.json",
+        "v2/image_platt_v2.0.0.json",
         "detector_image_temperature_calibrator.json",
         "detector_image_platt_calibrator.json",
         "image_temperature_calibrator.json",
         "image_platt_calibrator.json",
     ],
     "detector_text": [
+        "v2/detector_text_temperature_v2.0.0.json",
+        "v2/detector_text_platt_v2.0.0.json",
         "detector_text_platt_calibrator.json",
         "detector_text_temperature_calibrator.json",
         "text_platt_calibrator.json",
         "text_temperature_calibrator.json",
     ],
     "aasist": [
+        "v2/aasist_temperature_v2.0.0.json",
+        "v2/aasist_platt_v2.0.0.json",
         "aasist_temperature_calibrator.json",
         "aasist_platt_calibrator.json",
         "audio_temperature_calibrator.json",
@@ -100,6 +110,14 @@ class LoadedCalibrator:
     metadata: Dict[str, Any]
 
     @property
+    def calibrator_version(self) -> str:
+        return str(
+            self.params.get("calibrator_version")
+            or self.metadata.get("calibrator_version")
+            or "1.0.0"
+        )
+
+    @property
     def is_placeholder_synthetic(self) -> bool:
         """True if artifact came from Task 3's n=100 simulated Beta dataset."""
         source = str(self.metadata.get("source", "")).lower()
@@ -109,6 +127,11 @@ class LoadedCalibrator:
             return True
         # Task 3 simulated checkpoints have num_samples == 100 and no explicit source key.
         return "source" not in self.metadata and self.metadata.get("num_samples") == 100
+
+    @property
+    def compresses_operational_range(self) -> bool:
+        """True if calibrator collapses 95%-confident inputs inside the [0.35, 0.65] UNCERTAIN band."""
+        return self.predict(0.05) > 0.35 or self.predict(0.95) < 0.65
 
     def predict(self, prob: float) -> float:
         p = _clamp01(prob)
@@ -299,6 +322,38 @@ class CalibratorRegistry:
                 note=(
                     f"Skipped '{cal.checkpoint_name}' (synthetic placeholder distribution) "
                     "to prevent neutral/borderline probability distortion."
+                ),
+            )
+
+        cal_mv = str(cal.metadata.get("model_version") or "").strip().lower()
+        if cal_mv and mv_lower and mv_lower != cal_mv and not force_apply:
+            return CalibrationOutcome(
+                detector_id=detector_id,
+                raw_confidence=raw,
+                calibrated_confidence=raw,
+                calibrator_applied=False,
+                calibrator_type=cal.calibrator_type,
+                checkpoint_name=cal.checkpoint_name,
+                provenance="model_version_mismatch_skipped",
+                note=(
+                    f"Skipped '{cal.checkpoint_name}' bound to model_version '{cal_mv}' "
+                    f"for claim model_version '{model_version}'."
+                ),
+            )
+
+        if cal.compresses_operational_range and not force_apply:
+            return CalibrationOutcome(
+                detector_id=detector_id,
+                raw_confidence=raw,
+                calibrated_confidence=raw,
+                calibrator_applied=False,
+                calibrator_type=cal.calibrator_type,
+                checkpoint_name=cal.checkpoint_name,
+                provenance="ood_range_compression_guarded",
+                note=(
+                    f"Guarded '{cal.checkpoint_name}' (predict(0.05)={cal.predict(0.05):.3f}, "
+                    f"predict(0.95)={cal.predict(0.95):.3f}): OOD calibration collapses decisive "
+                    "[0.35, 0.65] band; pass force_apply=True to apply raw OOD mapping."
                 ),
             )
 

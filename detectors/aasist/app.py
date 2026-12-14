@@ -18,6 +18,11 @@ import torch
 from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.responses import JSONResponse
 
+from class_mapping import (
+    AASIST_BONAFIDE_CLASS_IDX,
+    AASIST_SPOOF_CLASS_IDX,
+    extract_aasist_probabilities,
+)
 from models.AASIST import Model
 from preprocessing import preprocess_audio
 from schemas import DetectorRequest, DetectorResponse, Evidence, HealthResponse, VADMetadata
@@ -286,10 +291,7 @@ async def detect(
 
     # AASIST output: out has shape (1, 2)
     # Class 0: spoof (synthetic), Class 1: bonafide (genuine)
-    probs = torch.softmax(out, dim=-1)[0]
-    spoof_prob = float(probs[0].item())
-    bonafide_prob = float(probs[1].item())
-    spoof_logit = float(out[0, 0].item())
+    spoof_prob, bonafide_prob, spoof_logit = extract_aasist_probabilities(out)
 
     # [AASIST_DEBUG] Log raw logits and softmax probs — near-uniform [0.5, 0.5] = random weights
     if DEBUG_MODE:

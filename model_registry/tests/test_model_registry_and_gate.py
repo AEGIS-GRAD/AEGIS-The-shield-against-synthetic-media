@@ -49,30 +49,25 @@ def _sha256_bytes(data: bytes) -> str:
 def _build_isolated_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
     """Creates a self-contained temp workspace with synthetic weights, calibrations, and manifests."""
     (tmp_path / "capability_manifests").mkdir(parents=True)
+    (tmp_path / "detectors" / "aasist").mkdir(parents=True)
     (tmp_path / "detectors" / "text-detector" / "models" / "desklib-base").mkdir(parents=True)
     (tmp_path / "detectors" / "text-detector" / "models" / "desklib-finetuned" / "lora_adapter").mkdir(parents=True)
     (tmp_path / "detectors" / "image" / "weights").mkdir(parents=True)
-    (tmp_path / "eval" / "calibration" / "checkpoints").mkdir(parents=True)
+    (tmp_path / "eval" / "calibration").mkdir(parents=True)
     (tmp_path / "eval" / "data" / "text").mkdir(parents=True)
     (tmp_path / "security" / "supply_chain").mkdir(parents=True)
     (tmp_path / "model_registry").mkdir(parents=True)
 
-    # Copy real manifests and calibrations
-    shutil.copy2(
-        REPO_ROOT / "capability_manifests" / "detector_text.json",
-        tmp_path / "capability_manifests" / "detector_text.json",
-    )
-    shutil.copy2(
-        REPO_ROOT / "capability_manifests" / "image.json",
-        tmp_path / "capability_manifests" / "image.json",
-    )
-    shutil.copy2(
-        REPO_ROOT / "eval" / "calibration" / "checkpoints" / "detector_text_platt_calibrator.json",
-        tmp_path / "eval" / "calibration" / "checkpoints" / "detector_text_platt_calibrator.json",
-    )
-    shutil.copy2(
-        REPO_ROOT / "eval" / "calibration" / "checkpoints" / "image_temperature_calibrator.json",
-        tmp_path / "eval" / "calibration" / "checkpoints" / "image_temperature_calibrator.json",
+    # Copy real manifests and calibrations (including v2/)
+    for man_name in ("detector_text.json", "image.json", "aasist.json", "video-classifier.json"):
+        shutil.copy2(
+            REPO_ROOT / "capability_manifests" / man_name,
+            tmp_path / "capability_manifests" / man_name,
+        )
+    shutil.copytree(
+        REPO_ROOT / "eval" / "calibration" / "checkpoints",
+        tmp_path / "eval" / "calibration" / "checkpoints",
+        dirs_exist_ok=True,
     )
     shutil.copy2(
         REPO_ROOT / "detectors" / "text-detector" / "models" / "signal_calibration.json",
@@ -105,10 +100,12 @@ def _build_isolated_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
     base_bytes = b"synthetic-desklib-base-weights-v1"
     lora_bytes = b"synthetic-desklib-lora-adapter-v1.1"
     commfor_bytes = b"synthetic-commfor-vit-weights-v1"
+    aasist_bytes = b"synthetic-aasist-weights-v1"
 
     (tmp_path / "detectors" / "text-detector" / "models" / "desklib-base" / "model.safetensors").write_bytes(base_bytes)
     (tmp_path / "detectors" / "text-detector" / "models" / "desklib-finetuned" / "lora_adapter" / "adapter_model.safetensors").write_bytes(lora_bytes)
     (tmp_path / "detectors" / "image" / "weights" / "model.safetensors").write_bytes(commfor_bytes)
+    (tmp_path / "detectors" / "aasist" / "AASIST.pth").write_bytes(aasist_bytes)
 
     weights_manifest = {
         "schema_version": "1.0",
@@ -122,6 +119,9 @@ def _build_isolated_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
             "detectors/image/weights/model.safetensors": {
                 "sha256": _sha256_bytes(commfor_bytes)
             },
+            "detectors/aasist/AASIST.pth": {
+                "sha256": _sha256_bytes(aasist_bytes)
+            },
         },
     }
     (tmp_path / "security" / "supply_chain" / "weights_sha256.json").write_text(
@@ -131,6 +131,8 @@ def _build_isolated_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
     reg_data = json.loads((REPO_ROOT / "model_registry" / "registry.json").read_text(encoding="utf-8"))
     reg_data["entries"]["image@1.0.0-commfor"]["checkpoint"]["sha256"] = _sha256_bytes(commfor_bytes)
     reg_data["entries"]["image@1.0.0-commfor"]["checkpoint"]["size_bytes"] = len(commfor_bytes)
+    reg_data["entries"]["aasist@1.0.0-asvspoof19"]["checkpoint"]["sha256"] = _sha256_bytes(aasist_bytes)
+    reg_data["entries"]["aasist@1.0.0-asvspoof19"]["checkpoint"]["size_bytes"] = len(aasist_bytes)
 
     for eid in ("detector_text@1.0.0-asis", "detector_text@1.1.0-lora-finetuned"):
         reg_data["entries"][eid]["checkpoint"]["sha256"] = _sha256_bytes(base_bytes)
@@ -151,13 +153,24 @@ def test_seeded_registry_schema_and_weights_manifest_consistency():
     assert "image@1.0.0-commfor" in entries
     assert "detector_text@1.0.0-asis" in entries
     assert "detector_text@1.1.0-lora-finetuned" in entries
+    assert "aasist@1.0.0-asvspoof19" in entries
     assert registry.data["active"]["image"] == "image@1.0.0-commfor"
     assert registry.data["active"]["detector_text"] == "detector_text@1.0.0-asis"
+    assert registry.data["active"]["aasist"] == "aasist@1.0.0-asvspoof19"
+
+    for det_name, eid in registry.data["active"].items():
+        cal = entries[eid]["calibration"]
+        assert cal.get("version") == "2.0.0", (det_name, cal)
+        assert cal.get("source") == "heldout_real", (det_name, cal)
+
+    cals = {c["calibrator_id"]: c for c in registry.list_calibrators()}
+    assert {"aasist@cal-2.0.0", "video-classifier@cal-2.0.0", "image@cal-2.0.0", "detector_text@cal-2.0.0"}.issubset(cals)
 
     weights = load_weights_manifest()
     assert entries["image@1.0.0-commfor"]["checkpoint"]["sha256"] == weights["detectors/image/weights/model.safetensors"]["sha256"]
     assert entries["detector_text@1.0.0-asis"]["checkpoint"]["sha256"] == weights["detectors/text-detector/models/desklib-base/model.safetensors"]["sha256"]
     assert entries["detector_text@1.1.0-lora-finetuned"]["checkpoint"]["adapter_sha256"] == weights["detectors/text-detector/models/desklib-finetuned/lora_adapter/adapter_model.safetensors"]["sha256"]
+    assert entries["aasist@1.0.0-asvspoof19"]["checkpoint"]["sha256"] == weights["detectors/aasist/AASIST.pth"]["sha256"]
 
     verification = registry.verify_all(require_local_hf=False)
     assert verification["all_verified"] is True, verification
@@ -208,13 +221,49 @@ def test_gate_blocks_on_tampered_hash_and_corrupt_calibration(tmp_path: Path):
 
     # 2. Restore adapter, corrupt calibration JSON -> Gate 1 fails
     adapter_file.write_bytes(b"synthetic-desklib-lora-adapter-v1.1")
-    cal_file = root / "eval" / "calibration" / "checkpoints" / "detector_text_platt_calibrator.json"
+    cal_rel = registry.get_entry("detector_text@1.1.0-lora-finetuned")["calibration"]["path"]
+    cal_file = root / cal_rel
     cal_file.write_text("{not-valid-json", encoding="utf-8")
 
     res2, act2 = gate.promote("detector_text@1.1.0-lora-finetuned")
     assert res2.passed is False
     assert act2 is None
     assert res2.checks[0].passed is False
+
+
+def test_gate_blocks_synthetic_placeholder_calibrator(tmp_path: Path):
+    root, registry = _build_isolated_workspace(tmp_path)
+    placeholder = {
+        "calibrator_type": "temperature",
+        "name": "temperature",
+        "temperature": 0.25,
+        "input_is_probability": True,
+        "metadata": {"num_samples": 100, "source": "synthetic_placeholder"},
+    }
+    placeholder_rel = "eval/calibration/checkpoints/fake_placeholder_cal.json"
+    placeholder_bytes = json.dumps(placeholder, indent=2).encode("utf-8")
+    (root / placeholder_rel).write_bytes(placeholder_bytes)
+
+    cand = copy.deepcopy(registry.get_entry("detector_text@1.1.0-lora-finetuned"))
+    cand["entry_id"] = "detector_text@1.2.0-placeholder-cal"
+    cand["version"] = "1.2.0-placeholder-cal"
+    cand["status"] = "staging"
+    cand["calibration"] = {
+        "path": placeholder_rel,
+        "sha256": _sha256_bytes(placeholder_bytes),
+        "calibrator_type": "temperature",
+        "preferred_method": "temperature",
+        "version": "0.1.0",
+        "source": "synthetic_placeholder",
+    }
+    registry.register_entry(cand, verify_files=True)
+
+    gate = PromotionGate(registry, contract_checker=_text_contract_checker_if_needed())
+    res, act = gate.promote("detector_text@1.2.0-placeholder-cal")
+    assert res.passed is False and act is None
+    assert res.checks[0].name == "integrity_and_calibration"
+    assert res.checks[0].passed is False
+    assert "synthetic placeholder" in res.checks[0].summary.lower()
 
 
 def test_gate_blocks_on_contract_regression_and_budget_failures(tmp_path: Path):
@@ -376,9 +425,10 @@ def _build_isolated_video_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry
         (tmp_path / sub).mkdir(parents=True, exist_ok=True)
 
     manifest_rel = "capability_manifests/video-classifier.json"
-    cal_rel = "eval/calibration/checkpoints/video_temperature_calibrator.json"
+    cal_rel = "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.0.0.json"
     eval_rel = "eval/manifests/video_gate_subset.jsonl"
 
+    (tmp_path / cal_rel).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO_ROOT / manifest_rel, tmp_path / manifest_rel)
     isolated_manifest = json.loads((tmp_path / manifest_rel).read_text(encoding="utf-8"))
     isolated_manifest["version"] = "efficientnet-b0-ffpp-v1.0"

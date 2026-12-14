@@ -507,11 +507,17 @@ class PromotionGate:
             try:
                 cal_digest = verify_file_sha256(cal_path, cal["sha256"])
                 loaded_cal = CalibratorRegistry.load_file(cal_path)
+                if loaded_cal.is_placeholder_synthetic:
+                    issues.append(
+                        f"Calibration artifact '{cal['path']}' is a synthetic placeholder; "
+                        "promote only with a real held-out calibrator."
+                    )
                 probe = loaded_cal.predict(0.5)
                 if not (0.0 <= probe <= 1.0):
                     issues.append(f"Calibration sanity probe out of [0,1]: {probe}")
                 details["calibration_sha256"] = cal_digest
                 details["calibration_probe_0.5"] = round(float(probe), 4)
+                details["calibrator_version"] = loaded_cal.calibrator_version
             except Exception as exc:
                 issues.append(f"Calibration check failed: {exc}")
 
@@ -1145,6 +1151,8 @@ class PromotionGate:
             "preferred_method": entry["calibration"]["preferred_method"],
             "checkpoint": entry["calibration"]["path"],
         }
+        if entry["calibration"].get("version"):
+            updated["calibration"]["version"] = entry["calibration"]["version"]
 
         meta = copy.deepcopy(updated.get("model_metadata", {}))
         meta["registry_entry_id"] = entry["entry_id"]

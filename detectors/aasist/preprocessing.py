@@ -5,11 +5,15 @@ mono conversion, normalization, and padding/truncation to 64,600 samples (4.0375
 """
 
 import io
+import math
 import os
 import soundfile as sf
 import numpy as np
 import torch
-import torchaudio.transforms as T
+try:
+    import torchaudio.transforms as T
+except ImportError:
+    T = None
 
 
 TARGET_SAMPLE_RATE = 16000
@@ -121,10 +125,18 @@ def resample_waveform(waveform: np.ndarray, orig_sr: int, target_sr: int = TARGE
     if orig_sr == target_sr:
         return waveform
 
-    waveform_tensor = torch.from_numpy(waveform).float().unsqueeze(0)  # (1, T)
-    resampler = T.Resample(orig_freq=orig_sr, new_freq=target_sr)
-    resampled_tensor = resampler(waveform_tensor)
-    return resampled_tensor.squeeze(0).numpy()
+    if T is not None:
+        waveform_tensor = torch.from_numpy(waveform).float().unsqueeze(0)  # (1, T)
+        resampler = T.Resample(orig_freq=orig_sr, new_freq=target_sr)
+        resampled_tensor = resampler(waveform_tensor)
+        return resampled_tensor.squeeze(0).numpy()
+
+    from scipy.signal import resample_poly
+
+    divisor = math.gcd(int(orig_sr), int(target_sr))
+    up = int(target_sr) // divisor
+    down = int(orig_sr) // divisor
+    return resample_poly(waveform, up, down).astype(np.float32)
 
 
 def preprocess_audio(source: str | bytes) -> torch.Tensor:
