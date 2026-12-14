@@ -1103,7 +1103,10 @@ def _verify_bundle_integrity(
                 "--key-file, --key-env or --key (no default key is assumed)."
             )
             checks.append(CheckResult("bundle_signature", False, detail))
-            return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
+            return VerificationResult(
+                target=target_str, is_valid=False, checks=checks, summary=meta,
+                error_reason=detail, failed_artifacts=["bundle_signature.sig"],
+            )
         signing_key = PUBLIC_DEV_SIGNING_KEY
     elif bundle_kid is not None and bundle_kid != hmac_key_id(signing_key):
         detail = (
@@ -1111,7 +1114,10 @@ def _verify_bundle_integrity(
             f"{hmac_key_id(signing_key)} (wrong or rotated key)."
         )
         checks.append(CheckResult("bundle_signature", False, detail))
-        return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
+        return VerificationResult(
+            target=target_str, is_valid=False, checks=checks, summary=meta,
+            error_reason=detail, failed_artifacts=["bundle_signature.sig"],
+        )
     meta.used_public_dev_key = hmac.compare_digest(signing_key, PUBLIC_DEV_SIGNING_KEY)
 
     expected_bundle_sig = hmac.new(signing_key, f"{hashes_sha}:{evidence_sha}".encode("utf-8"), hashlib.sha256).hexdigest()
