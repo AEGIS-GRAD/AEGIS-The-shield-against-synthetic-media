@@ -112,6 +112,7 @@ jobs:
             security/tests/test_live_inference_default.py \
             security/tests/test_verified_ring_buffer.py \
             security/tests/test_stream_quarantine.py \
+            security/tests/test_quarantine_loop_pentest.py \
             security/tests/test_failure_drills.py \
             security/tests/test_month3_pentest_live.py \
             security/tests/test_default_secrets_refusal.py \
