@@ -34,7 +34,8 @@
   "calibration": {
     "modality": "audio",
     "preferred_method": "temperature",
-    "checkpoint": "eval/calibration/checkpoints/audio_temperature_calibrator.json"
+    "version": "2.0.0",
+    "checkpoint": "eval/calibration/checkpoints/v2/aasist_temperature_v2.0.0.json"
   },
   "condition_reliability": {
     "nominal": {

@@ -95,5 +95,47 @@ def test_loaded_calibrator_supports_temperature_and_isotonic():
 def test_default_registry_applies_repo_heldout_text_calibrator():
     cal_val, outcome = apply_default_calibration("detector_text", 0.75, model_version="desklib-v1.01-fp16")
     assert outcome.calibrator_applied is True
-    assert outcome.checkpoint_name == "detector_text_platt_calibrator.json"
+    assert outcome.checkpoint_name == "detector_text_temperature_v2.0.0.json"
+    assert outcome.provenance == "heldout_real"
     assert 0.0 < cal_val < 1.0
+
+
+def test_default_registry_applies_v2_calibrators_and_guards_ood_image_compression():
+    reg = CalibratorRegistry()
+
+    # Audio, video, and text v2.0.0 calibrators are real held-out and preserve operational range
+    for det_id, mv, expected_ckpt in (
+        ("aasist", "aasist-v1.0", "aasist_temperature_v2.0.0.json"),
+        ("video-classifier", "efficientnet-b0-df40-v1.0", "video_classifier_temperature_v2.0.0.json"),
+        ("detector_text", "desklib-v1.01-fp16", "detector_text_temperature_v2.0.0.json"),
+    ):
+        out = reg.calibrate_score(det_id, 0.20, model_version=mv)
+        assert out.calibrator_applied is True, (det_id, out)
+        assert out.provenance == "heldout_real"
+        assert out.checkpoint_name == expected_ckpt
+        assert 0.0 < out.calibrated_confidence < 0.35
+
+    # Image v2.0.0 (T=8.79 fitted on M3-L11 OOD web set) is guarded by default to avoid
+    # collapsing [0.05, 0.95] inside [0.35, 0.65], but still applies when forced.
+    img_guarded = reg.calibrate_score("image", 0.08, model_version="commfor-model-384-fp16")
+    assert img_guarded.calibrator_applied is False
+    assert img_guarded.provenance == "ood_range_compression_guarded"
+    assert img_guarded.calibrated_confidence == 0.08
+    assert img_guarded.checkpoint_name == "image_temperature_v2.0.0.json"
+
+    img_forced = reg.calibrate_score("image", 0.08, model_version="commfor-model-384-fp16", force_apply=True)
+    assert img_forced.calibrator_applied is True
+    assert img_forced.provenance == "heldout_real"
+    assert 0.08 < img_forced.calibrated_confidence < 0.50
+
+
+def test_calibrator_skips_mismatched_model_version_unless_forced():
+    reg = CalibratorRegistry()
+    out = reg.calibrate_score("video-classifier", 0.62, model_version="v1")
+    assert out.calibrator_applied is False
+    assert out.calibrated_confidence == 0.62
+    assert out.provenance == "model_version_mismatch_skipped"
+
+    forced = reg.calibrate_score("video-classifier", 0.62, model_version="v1", force_apply=True)
+    assert forced.calibrator_applied is True
+    assert forced.calibrated_confidence != 0.62

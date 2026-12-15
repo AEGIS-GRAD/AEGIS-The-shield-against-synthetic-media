@@ -25,6 +25,7 @@ def plot_reliability_diagram(
     method: str,
     save_path: Optional[Union[str, Path]] = None,
     n_bins: int = 10,
+    subtitle: Optional[str] = None,
 ) -> Path:
     """
     Renders a publication-ready 2-panel figure:
@@ -99,9 +100,12 @@ def plot_reliability_diagram(
     ax_rel.set_xlim(-0.02, 1.02)
     ax_rel.set_ylim(-0.02, 1.02)
     ax_rel.set_ylabel("Empirical Accuracy P(Y=1 | Bin)", fontsize=11, fontweight="bold")
+    title_text = f"Reliability Diagram: {modality.upper()} Detector ({method.title()} Calibration)"
+    if subtitle:
+        title_text = f"{title_text}\n{subtitle}"
     ax_rel.set_title(
-        f"Reliability Diagram: {modality.upper()} Detector ({method.title()} Calibration)",
-        fontsize=13,
+        title_text,
+        fontsize=12 if subtitle else 13,
         fontweight="bold",
         pad=12,
     )

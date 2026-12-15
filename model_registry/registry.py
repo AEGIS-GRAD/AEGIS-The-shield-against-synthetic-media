@@ -23,6 +23,7 @@ from capability_manifests.Schema import DETECTOR_MANIFEST_SCHEMA  # noqa: E402
 from debate.calibration import CalibratorRegistry  # noqa: E402
 from model_registry.schema import (  # noqa: E402
     RegistryValidationError,
+    validate_calibrator_record,
     validate_entry_data,
     validate_registry_data,
 )
@@ -164,6 +165,38 @@ class ModelRegistry:
         ]
         entries.sort(key=lambda e: (e["detector_name"], e["version"], e["entry_id"]))
         return entries
+
+    def list_calibrators(self, detector_name: Optional[str] = None) -> List[Dict[str, Any]]:
+        cals = [
+            copy.deepcopy(c)
+            for c in self._data.get("calibrators", {}).values()
+            if detector_name is None or c["detector_name"] == detector_name
+        ]
+        cals.sort(key=lambda c: (c["detector_name"], c["version"], c["calibrator_id"]))
+        return cals
+
+    def register_calibrator(
+        self,
+        record: Dict[str, Any],
+        verify_file: bool = True,
+    ) -> Dict[str, Any]:
+        candidate = copy.deepcopy(record)
+        validate_calibrator_record(candidate)
+        cal_id = candidate["calibrator_id"]
+        if verify_file:
+            cal_path = self._resolve_repo_path(candidate["path"])
+            if not cal_path.is_file():
+                raise RegistryError(f"Calibrator file missing on disk: {cal_path}")
+            verify_file_sha256(cal_path, candidate["sha256"])
+            loaded_cal = CalibratorRegistry.load_file(cal_path)
+            _ = loaded_cal.predict(0.5)
+            if candidate["source"] == "heldout_real" and loaded_cal.is_placeholder_synthetic:
+                raise RegistryError(
+                    f"Calibrator {cal_id!r} claims source='heldout_real' but is a synthetic placeholder."
+                )
+        self._data.setdefault("calibrators", {})[cal_id] = candidate
+        self._save()
+        return copy.deepcopy(candidate)
 
     def register_entry(
         self,
@@ -323,7 +356,38 @@ class ModelRegistry:
                 }
             )
 
-        return {"all_verified": all_ok, "entries": results}
+        calibrator_results: List[Dict[str, Any]] = []
+        for cal_id, cal_rec in sorted(self._data.get("calibrators", {}).items()):
+            cal_issues: List[str] = []
+            cal_path = self._resolve_repo_path(cal_rec["path"])
+            if not cal_path.is_file():
+                cal_issues.append(f"Calibrator file missing on disk: {cal_path}")
+            else:
+                try:
+                    verify_file_sha256(cal_path, cal_rec["sha256"])
+                    loaded_cal = CalibratorRegistry.load_file(cal_path)
+                    probe = loaded_cal.predict(0.5)
+                    if not (0.0 <= probe <= 1.0):
+                        cal_issues.append(f"Calibrator probe out of [0,1]: {probe}")
+                    if cal_rec.get("source") == "heldout_real" and loaded_cal.is_placeholder_synthetic:
+                        cal_issues.append(
+                            f"Calibrator '{cal_id}' marked heldout_real but detected as synthetic placeholder"
+                        )
+                except Exception as exc:
+                    cal_issues.append(f"Calibrator verification failed: {exc}")
+            if cal_issues:
+                all_ok = False
+            calibrator_results.append(
+                {
+                    "calibrator_id": cal_id,
+                    "detector_name": cal_rec["detector_name"],
+                    "version": cal_rec["version"],
+                    "verified": len(cal_issues) == 0,
+                    "issues": cal_issues,
+                }
+            )
+
+        return {"all_verified": all_ok, "entries": results, "calibrators": calibrator_results}
 
     def record_gate_decision(
         self,

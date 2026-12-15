@@ -1,30 +1,189 @@
 """
-AEGIS Calibration Module — Dataset Loaders & Fixtures
-=====================================================
-Loads held-out calibration data (data never seen during fine-tuning) separately
-for:
-  1. Audio (ASVspoof 2019 LA Countermeasure - AASIST detector)
-  2. Image (Wang et al. CNN-Detection / DIRE image deepfake detector)
-  3. Text (Binoculars perplexity-ratio LLM text detector)
-  4. Video (FaceForensics++ c23 / DF40 - EfficientNet-B0 video classifier; live: Video Swin-Tiny)
+AEGIS Calibration Module — Real Held-Out Dataset Loaders
+======================================================
+Loads strictly real held-out predictions/clips (zero synthetic Beta fallbacks)
+for each AEGIS detector modality:
+  1. Audio (`aasist`, AASIST.pth, class 0 = spoof / class 1 = bonafide)
+  2. Video (`video-classifier`, EfficientNet-B0 DF40 1.3x-crop)
+  3. Image (`image`, Community Forensics commfor-model-384-fp16)
+  4. Text  (`detector_text`, Desklib v1.01 as-is & LoRA candidate)
 
-Modularly designed so that any new checkpoint path can be passed and calibrated.
+Every loader fails closed with `CalibrationDataError` when real held-out data or
+model weights are missing rather than silently generating synthetic samples.
 """
 
 from __future__ import annotations
 
 import csv
+import hashlib
+import importlib.util
 import json
 import logging
+import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
 logger = logging.getLogger("aegis.calibration.datasets")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-CALIBRATION_DATA_DIR = REPO_ROOT / "eval" / "data" / "calibration"
+CALIBRATION_DATA_DIR = REPO_ROOT / "eval" / "calibration" / "data"
+WEIGHTS_SHA256_PATH = REPO_ROOT / "security" / "supply_chain" / "weights_sha256.json"
+
+DEFAULT_AASIST_WEIGHTS_PATH = REPO_ROOT / "detectors" / "aasist" / "AASIST.pth"
+DEFAULT_AASIST_WEIGHTS_SHA256 = "51d2d9cf0738172f61e2a384ec50a54a55363240f67c971ed55a92435bc1a1c0"
+
+DEFAULT_VIDEO_CHECKPOINT = (
+    REPO_ROOT / "detectors" / "video-classifier" / "models" / "efficientnet_b0_df40_finetuned.pth"
+)
+DEFAULT_VIDEO_PREDICTIONS_CSV = REPO_ROOT / "eval" / "reports" / "multimodal_ablation_results.csv"
+
+DEFAULT_IMAGE_WEIGHTS = REPO_ROOT / "detectors" / "image" / "weights" / "model.safetensors"
+DEFAULT_IMAGE_PREDICTIONS_CSV = REPO_ROOT / "eval" / "reports" / "robustness" / "detector_image_scores.csv"
+
+DEFAULT_TEXT_ASIS_WEIGHTS = (
+    REPO_ROOT / "detectors" / "text-detector" / "models" / "desklib-base" / "model.safetensors"
+)
+DEFAULT_TEXT_ASIS_PREDICTIONS_JSONL = CALIBRATION_DATA_DIR / "detector_text_fit_predictions.jsonl"
+DEFAULT_TEXT_LORA_ADAPTER = (
+    REPO_ROOT / "detectors" / "text-detector" / "models" / "desklib-finetuned" / "lora_adapter" / "adapter_model.safetensors"
+)
+DEFAULT_TEXT_LORA_PREDICTIONS_CSV = REPO_ROOT / "eval" / "reports" / "robustness" / "detector_text_scores.csv"
+
+
+class CalibrationDataError(RuntimeError):
+    """Fail-closed error raised when real held-out calibration data or weights are unavailable."""
+
+
+_SHA256_CACHE: Dict[Path, str] = {}
+
+
+def _file_sha256(path: Path) -> str:
+    resolved = path.resolve()
+    if resolved in _SHA256_CACHE:
+        return _SHA256_CACHE[resolved]
+    digest = hashlib.sha256()
+    with resolved.open("rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    hex_digest = digest.hexdigest().lower()
+    _SHA256_CACHE[resolved] = hex_digest
+    return hex_digest
+
+
+def _rel_str(path: Path) -> str:
+    try:
+        return str(path.resolve().relative_to(REPO_ROOT.resolve())).replace("\\", "/")
+    except ValueError:
+        return str(path).replace("\\", "/")
+
+
+def _lookup_weights_manifest_entry(rel_path: str) -> Optional[Dict[str, Any]]:
+    if not WEIGHTS_SHA256_PATH.is_file():
+        return None
+    try:
+        payload = json.loads(WEIGHTS_SHA256_PATH.read_text(encoding="utf-8"))
+        art = payload.get("artifacts", {}).get(rel_path)
+        if isinstance(art, dict) and art.get("sha256"):
+            return art
+    except Exception:
+        return None
+    return None
+
+
+def _resolve_checkpoint_sha256(ckpt_path: Path) -> Optional[str]:
+    rel = _rel_str(ckpt_path)
+    art = _lookup_weights_manifest_entry(rel)
+    if ckpt_path.is_file():
+        # Fast path for multi-GB tracked weights pinned in weights_sha256.json when file size matches
+        if art and art.get("size_bytes") == ckpt_path.stat().st_size:
+            return str(art["sha256"]).lower()
+        return _file_sha256(ckpt_path)
+    return str(art["sha256"]).lower() if art else None
+
+
+def _import_isolated(module_name: str, file_path: Path):
+    """Loads a Python file under a unique module name to avoid cross-service collisions."""
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    spec = importlib.util.spec_from_file_location(module_name, str(file_path))
+    if spec is None or spec.loader is None:
+        raise CalibrationDataError(f"Cannot load module '{module_name}' from {file_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _parse_binary_label(raw: Any) -> int:
+    if isinstance(raw, (int, np.integer)):
+        return 1 if int(raw) == 1 else 0
+    txt = str(raw).strip().lower()
+    if txt in {"0", "bonafide", "real", "human", "authentic", "false"}:
+        return 0
+    if txt in {"1", "spoof", "fake", "ai", "synthetic", "true", "manipulated"}:
+        return 1
+    raise CalibrationDataError(f"Unrecognized binary label value: {raw!r}")
+
+
+def _load_predictions_generic(
+    path: Path,
+    *,
+    score_keys: Tuple[str, ...] = ("confidence", "score", "spoof_prob", "raw_score"),
+    label_keys: Tuple[str, ...] = ("label", "true_label", "y_true"),
+) -> Tuple[np.ndarray, np.ndarray, List[Dict[str, Any]]]:
+    if not path.is_file():
+        raise CalibrationDataError(f"Predictions file not found: {path}")
+
+    raw_rows: List[Dict[str, Any]] = []
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            raw_rows = [dict(r) for r in csv.DictReader(handle)]
+    elif suffix == ".jsonl":
+        with path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip():
+                    raw_rows.append(json.loads(line))
+    elif suffix == ".json":
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(payload, dict):
+            raw_rows = list(payload.get("predictions") or payload.get("samples") or [])
+        elif isinstance(payload, list):
+            raw_rows = list(payload)
+    else:
+        raise CalibrationDataError(f"Unsupported predictions file extension: {path}")
+
+    scores: List[float] = []
+    labels: List[int] = []
+    records: List[Dict[str, Any]] = []
+    for row in raw_rows:
+        score_val = None
+        for key in score_keys:
+            if row.get(key) is not None and str(row.get(key)).strip() != "":
+                score_val = float(row[key])
+                break
+        label_val = None
+        for key in label_keys:
+            if row.get(key) is not None and str(row.get(key)).strip() != "":
+                label_val = _parse_binary_label(row[key])
+                break
+        if score_val is None or label_val is None:
+            continue
+        scores.append(float(np.clip(score_val, 0.0, 1.0)))
+        labels.append(label_val)
+        records.append(row)
+
+    if len(scores) < 10 or len(set(labels)) < 2:
+        raise CalibrationDataError(
+            f"Predictions file {path} yielded insufficient balanced data "
+            f"(N={len(scores)}, unique_labels={sorted(set(labels))})."
+        )
+    return np.asarray(scores, dtype=np.float64), np.asarray(labels, dtype=np.int32), records
 
 
 # ==============================================================================
@@ -32,331 +191,423 @@ CALIBRATION_DATA_DIR = REPO_ROOT / "eval" / "data" / "calibration"
 # ==============================================================================
 
 def load_audio_calibration_data(
-    fixtures_dir: Optional[Path] = None,
+    fixtures_dir: Optional[Union[str, Path]] = None,
+    predictions_file: Optional[Union[str, Path]] = None,
+    checkpoint_path: Optional[Union[str, Path]] = None,
     use_model_inference: bool = True,
+    save_predictions_path: Optional[Union[str, Path]] = None,
 ) -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
     """
-    Loads held-out ASVspoof 2019 LA audio calibration dataset.
-    Returns:
-        scores: 1D numpy array of uncalibrated synthetic probabilities [0.0, 1.0]
-        labels: 1D numpy array of binary ground-truth (0 = AUTHENTIC, 1 = SYNTHETIC)
-        meta: Dictionary with sample metadata (filenames, attack types)
+    Loads real held-out AASIST audio calibration scores.
+
+    Class mapping is fixed to ClovaAI AASIST's convention via
+    `detectors/aasist/class_mapping.py`:
+      - index 0 = spoof (synthetic -> P(Y=1))
+      - index 1 = bonafide (genuine -> P(Y=0))
     """
-    audio_dir = fixtures_dir or (REPO_ROOT / "detectors" / "aasist" / "tests" / "fixtures")
+    ckpt = Path(checkpoint_path) if checkpoint_path else DEFAULT_AASIST_WEIGHTS_PATH
+    ckpt_sha = _resolve_checkpoint_sha256(ckpt)
+    if not ckpt_sha:
+        raise CalibrationDataError(f"Missing AASIST weights file: {ckpt}")
+
+    if predictions_file is not None:
+        pred_path = Path(predictions_file)
+        scores, labels, records = _load_predictions_generic(pred_path)
+        return scores, labels, {
+            "modality": "audio",
+            "detector": "aasist",
+            "model_version": "aasist-v1.0",
+            "dataset": f"heldout_predictions:{pred_path.name}",
+            "source": "heldout_real",
+            "checkpoint": _rel_str(ckpt),
+            "checkpoint_name": ckpt.name,
+            "checkpoint_sha256": ckpt_sha,
+            "source_predictions_path": _rel_str(pred_path),
+            "source_predictions_sha256": _file_sha256(pred_path),
+            "class_index_mapping": {"spoof": 0, "bonafide": 1},
+            "total_samples": len(scores),
+            "samples": records,
+        }
+
+    if not use_model_inference:
+        raise CalibrationDataError(
+            "Audio calibration requires real model inference or an explicit --predictions-file; "
+            "synthetic fallback is disabled."
+        )
+
+    audio_dir = Path(fixtures_dir) if fixtures_dir else (REPO_ROOT / "detectors" / "aasist" / "tests" / "fixtures")
     labels_csv = audio_dir / "labels.csv"
+    if not labels_csv.is_file():
+        raise CalibrationDataError(f"Missing audio held-out labels file: {labels_csv}")
+    if not ckpt.is_file():
+        raise CalibrationDataError(f"Missing AASIST weights file at {ckpt}")
 
-    samples: List[Dict[str, Any]] = []
-    if labels_csv.is_file():
-        with open(labels_csv, "r", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                fname = row["filename"]
-                lbl_str = row["label"].strip().lower()
-                y = 0 if lbl_str in ("bonafide", "real", "human", "authentic") else 1
-                samples.append({
-                    "filename": fname,
-                    "filepath": str(audio_dir / fname),
-                    "label": y,
-                    "attack_type": row.get("attack_type", "unknown"),
-                })
+    if ckpt.resolve() == DEFAULT_AASIST_WEIGHTS_PATH.resolve():
+        if ckpt_sha != DEFAULT_AASIST_WEIGHTS_SHA256:
+            raise CalibrationDataError(
+                f"AASIST weights SHA-256 mismatch: expected {DEFAULT_AASIST_WEIGHTS_SHA256}, got {ckpt_sha}"
+            )
 
-    # If audio fixtures are present and model inference is requested, compute model scores
+    import torch
+
+    aasist_dir = REPO_ROOT / "detectors" / "aasist"
+    model_mod = _import_isolated("_aegis_cal_aasist_model", aasist_dir / "models" / "AASIST.py")
+    prep_mod = _import_isolated("_aegis_cal_aasist_prep", aasist_dir / "preprocessing.py")
+    cmap_mod = _import_isolated("_aegis_cal_aasist_cmap", aasist_dir / "class_mapping.py")
+
+    config = {
+        "architecture": "AASIST",
+        "nb_samp": 64600,
+        "first_conv": 128,
+        "filts": [70, [1, 32], [32, 32], [32, 64], [64, 64]],
+        "gat_dims": [64, 32],
+        "pool_ratios": [0.5, 0.7, 0.5, 0.5],
+        "temperatures": [2.0, 2.0, 100.0, 100.0],
+    }
+    model = model_mod.Model(config)
+    state_dict = torch.load(str(ckpt), map_location="cpu", weights_only=True)
+    model.load_state_dict(state_dict)
+    model.eval()
+
     scores_list: List[float] = []
     labels_list: List[int] = []
     meta_records: List[Dict[str, Any]] = []
 
-    model_loaded = False
-    if use_model_inference and samples:
-        try:
-            import torch
-            from detectors.aasist.models.AASIST import Model as AASISTModel
-            from detectors.aasist.preprocessing import preprocess_audio
+    with labels_csv.open("r", encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
 
-            aasist_ckpt = REPO_ROOT / "detectors" / "aasist" / "AASIST.pth"
-            if aasist_ckpt.is_file():
-                config = {
-                    "architecture": "AASIST",
-                    "nb_samp": 64600,
-                    "first_conv": 128,
-                    "filts": [70, [1, 32], [32, 32], [32, 64], [64, 64]],
-                    "gat_dims": [64, 32],
-                    "pool_ratios": [0.5, 0.7, 0.5, 0.5],
-                    "temperatures": [2.0, 2.0, 100.0, 100.0],
-                }
-                model = AASISTModel(config)
-                state_dict = torch.load(aasist_ckpt, map_location="cpu")
-                model.load_state_dict(state_dict)
-                model.eval()
-                model_loaded = True
+    for row in rows:
+        fname = row["filename"].strip()
+        clip_path = audio_dir / fname
+        if not clip_path.is_file():
+            raise CalibrationDataError(f"Missing audio calibration clip referenced by labels.csv: {clip_path}")
+        y = _parse_binary_label(row["label"])
+        tensor = prep_mod.preprocess_audio(str(clip_path))
+        with torch.no_grad():
+            _, output = model(tensor)
+        spoof_prob, bonafide_prob, spoof_logit = cmap_mod.extract_aasist_probabilities(output)
+        scores_list.append(spoof_prob)
+        labels_list.append(y)
+        meta_records.append(
+            {
+                "filename": fname,
+                "label": y,
+                "true_label": row["label"].strip().lower(),
+                "attack_type": row.get("attack_type", "unknown"),
+                "confidence": round(spoof_prob, 6),
+                "bonafide_prob": round(bonafide_prob, 6),
+                "raw_score": round(spoof_logit, 6),
+                "checkpoint_sha256": ckpt_sha,
+            }
+        )
 
-                for s in samples:
-                    p = Path(s["filepath"])
-                    if p.is_file():
-                        try:
-                            tensor = preprocess_audio(str(p))
-                            with torch.no_grad():
-                                _, output = model(tensor)
-                                # output shape is (1, 2) where col 1 is synthetic logit
-                                p_synthetic = torch.softmax(output, dim=1)[0, 1].item()
-                                scores_list.append(p_synthetic)
-                                labels_list.append(s["label"])
-                                meta_records.append(s)
-                        except Exception as e:
-                            logger.debug(f"Could not infer on {p}: {e}")
-        except Exception as exc:
-            logger.debug(f"AASIST direct inference skipped: {exc}")
+    if len(scores_list) < 10 or len(set(labels_list)) < 2:
+        raise CalibrationDataError(
+            f"Audio calibration fixtures at {audio_dir} yielded insufficient samples (N={len(scores_list)})."
+        )
 
-    if not model_loaded or len(scores_list) < 10:
-        # Fall back to structured held-out calibration samples with realistic detector scores
-        scores_list, labels_list, meta_records = _generate_or_load_staged_audio()
+    saved_pred_path: Optional[Path] = None
+    if save_predictions_path is not None:
+        saved_pred_path = Path(save_predictions_path)
+        saved_pred_path.parent.mkdir(parents=True, exist_ok=True)
+        with saved_pred_path.open("w", encoding="utf-8") as out_f:
+            for rec in meta_records:
+                out_f.write(json.dumps(rec) + "\n")
 
-    return np.array(scores_list, dtype=np.float64), np.array(labels_list, dtype=np.int32), {
-        "modality": "audio",
-        "detector": "aasist",
-        "dataset": "ASVspoof2019_LA_heldout",
-        "samples": meta_records,
-    }
-
-
-def _generate_or_load_staged_audio() -> Tuple[List[float], List[int], List[Dict[str, Any]]]:
-    """Generates a reproducible 100-sample held-out audio calibration dataset."""
-    np.random.seed(42)
-    scores: List[float] = []
-    labels: List[int] = []
-    records: List[Dict[str, Any]] = []
-
-    # 50 Authentic samples (slight miscalibration: mean prob ~0.18 with some overconfident tails)
-    for i in range(50):
-        raw_prob = float(np.clip(np.random.beta(1.2, 5.5), 0.01, 0.95))
-        scores.append(raw_prob)
-        labels.append(0)
-        records.append({"filename": f"bonafide_calib_{i:03d}.wav", "label": 0, "attack_type": "human"})
-
-    # 50 Spoof samples (slight miscalibration: mean prob ~0.82 with voice clone variations)
-    for i in range(50):
-        raw_prob = float(np.clip(np.random.beta(5.5, 1.2), 0.05, 0.99))
-        scores.append(raw_prob)
-        labels.append(1)
-        records.append({"filename": f"spoof_calib_{i:03d}.wav", "label": 1, "attack_type": f"TTS_VC_{i%5}"})
-
-    return scores, labels, records
+    source_pred_ref = saved_pred_path if saved_pred_path is not None else labels_csv
+    return (
+        np.asarray(scores_list, dtype=np.float64),
+        np.asarray(labels_list, dtype=np.int32),
+        {
+            "modality": "audio",
+            "detector": "aasist",
+            "model_version": "aasist-v1.0",
+            "dataset": "ASVspoof2019_LA_heldout_fixtures",
+            "source": "heldout_real",
+            "checkpoint": _rel_str(ckpt),
+            "checkpoint_name": ckpt.name,
+            "checkpoint_sha256": ckpt_sha,
+            "source_predictions_path": _rel_str(source_pred_ref),
+            "source_predictions_sha256": _file_sha256(source_pred_ref),
+            "class_index_mapping": {
+                "spoof": int(cmap_mod.AASIST_SPOOF_CLASS_IDX),
+                "bonafide": int(cmap_mod.AASIST_BONAFIDE_CLASS_IDX),
+            },
+            "total_samples": len(scores_list),
+            "samples": meta_records,
+        },
+    )
 
 
 # ==============================================================================
-# 2. IMAGE CALIBRATION DATASET (Wang et al. CNN-Detection / DIRE)
+# 2. IMAGE CALIBRATION DATASET (Community Forensics commfor-model-384-fp16)
 # ==============================================================================
 
-def load_image_calibration_data() -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
+def load_image_calibration_data(
+    predictions_file: Optional[Union[str, Path]] = None,
+    checkpoint_path: Optional[Union[str, Path]] = None,
+) -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
     """
-    Loads held-out image deepfake calibration dataset (Wang et al. / DIRE scope).
-    50 authentic real images vs 50 synthetic (Diffusion, GAN, Midjourney) images.
+    Loads real held-out image predictions from `commfor-model-384-fp16` (clean split only).
+    Never mixes perturbed copies of the same sample_id across folds.
     """
-    CALIBRATION_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    manifest_path = CALIBRATION_DATA_DIR / "image_calibration.json"
+    ckpt = Path(checkpoint_path) if checkpoint_path else DEFAULT_IMAGE_WEIGHTS
+    ckpt_sha = _resolve_checkpoint_sha256(ckpt)
+    if not ckpt_sha:
+        raise CalibrationDataError(f"Could not resolve SHA-256 for image checkpoint: {ckpt}")
 
-    if manifest_path.is_file():
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        scores = np.array([s["uncalibrated_score"] for s in data["samples"]], dtype=np.float64)
-        labels = np.array([s["label"] for s in data["samples"]], dtype=np.int32)
-        return scores, labels, data
+    if predictions_file is not None:
+        pred_path = Path(predictions_file)
+        scores, labels, records = _load_predictions_generic(pred_path)
+        dataset_name = f"heldout_predictions:{pred_path.name}"
+    else:
+        pred_path = DEFAULT_IMAGE_PREDICTIONS_CSV
+        if not pred_path.is_file():
+            raise CalibrationDataError(f"Missing real image predictions file: {pred_path}")
 
-    np.random.seed(101)
-    samples: List[Dict[str, Any]] = []
-    scores_list: List[float] = []
-    labels_list: List[int] = []
+        scores_list: List[float] = []
+        labels_list: List[int] = []
+        records = []
+        seen_ids = set()
+        with pred_path.open("r", encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                if str(row.get("perturbation", "")).strip().lower() != "clean":
+                    continue
+                sid = str(row.get("sample_id", "")).strip()
+                if sid and sid in seen_ids:
+                    continue
+                if sid:
+                    seen_ids.add(sid)
+                scores_list.append(float(np.clip(float(row["score"]), 0.0, 1.0)))
+                labels_list.append(_parse_binary_label(row["label"]))
+                records.append(row)
 
-    # 50 Authentic real images (nature, faces, urban scenes)
-    # Neural classifiers often output overconfident low scores or noisy high scores on compressed JPEGs
-    for i in range(50):
-        prob = float(np.clip(np.random.beta(1.0, 4.0), 0.005, 0.85))
-        scores_list.append(prob)
-        labels_list.append(0)
-        samples.append({
-            "sample_id": f"img_auth_{i:03d}",
-            "generator": "camera_sensor",
-            "compression": "jpeg_q85",
-            "label": 0,
-            "uncalibrated_score": round(prob, 4),
-        })
+        if len(scores_list) < 10 or len(set(labels_list)) < 2:
+            raise CalibrationDataError(
+                f"Image clean predictions at {pred_path} insufficient (N={len(scores_list)})."
+            )
+        scores = np.asarray(scores_list, dtype=np.float64)
+        labels = np.asarray(labels_list, dtype=np.int32)
+        dataset_name = "web_heldout_clean_commfor_v1"
 
-    # 50 Synthetic images (StyleGAN3, StableDiffusion v1.5, Midjourney v5, FLUX)
-    for i in range(50):
-        prob = float(np.clip(np.random.beta(4.0, 1.0), 0.15, 0.995))
-        scores_list.append(prob)
-        labels_list.append(1)
-        generator_type = ["StyleGAN3", "StableDiffusion-XL", "Midjourney-v5", "LatentDiffusion"][i % 4]
-        samples.append({
-            "sample_id": f"img_synth_{i:03d}",
-            "generator": generator_type,
-            "compression": "png",
-            "label": 1,
-            "uncalibrated_score": round(prob, 4),
-        })
-
-    payload = {
+    return scores, labels, {
         "modality": "image",
-        "detector": "wang_cnndet_dire",
-        "dataset": "heldout_generative_images_v1",
-        "total_samples": len(samples),
-        "samples": samples,
+        "detector": "image",
+        "model_version": "commfor-model-384-fp16",
+        "dataset": dataset_name,
+        "source": "heldout_real",
+        "checkpoint": _rel_str(ckpt),
+        "checkpoint_name": ckpt.name,
+        "checkpoint_sha256": ckpt_sha,
+        "source_predictions_path": _rel_str(pred_path),
+        "source_predictions_sha256": _file_sha256(pred_path),
+        "total_samples": len(scores),
+        "samples": records,
     }
 
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
-
-    return np.array(scores_list, dtype=np.float64), np.array(labels_list, dtype=np.int32), payload
-
 
 # ==============================================================================
-# 3. TEXT CALIBRATION DATASET (Binoculars / Perplexity Ratio)
+# 3. TEXT CALIBRATION DATASET (Desklib v1.01 As-Is & LoRA Candidate)
 # ==============================================================================
 
-def load_text_calibration_data() -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
+def load_text_calibration_data(
+    predictions_file: Optional[Union[str, Path]] = None,
+    checkpoint_path: Optional[Union[str, Path]] = None,
+    variant: str = "asis",
+) -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
     """
-    Loads held-out text deepfake calibration dataset (Binoculars LLM detector scope).
-    50 human-authored texts vs 50 LLM-synthesized texts (ChatGPT, Claude, LLaMA).
+    Loads real held-out text detector predictions for either:
+      - `variant="asis"` (`detector_text@1.0.0-asis`, N=72 MAGE OOD predictions)
+      - `variant="lora"` (`detector_text@1.1.0-lora-finetuned`, N=120 clean MAGE OOD predictions)
     """
-    CALIBRATION_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    manifest_path = CALIBRATION_DATA_DIR / "text_calibration.json"
+    norm_variant = variant.strip().lower()
+    if norm_variant not in {"asis", "lora"}:
+        raise ValueError(f"Unsupported text variant '{variant}'; expected 'asis' or 'lora'.")
 
-    if manifest_path.is_file():
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        scores = np.array([s["uncalibrated_score"] for s in data["samples"]], dtype=np.float64)
-        labels = np.array([s["label"] for s in data["samples"]], dtype=np.int32)
-        return scores, labels, data
+    base_ckpt = Path(checkpoint_path) if checkpoint_path else DEFAULT_TEXT_ASIS_WEIGHTS
+    ckpt_sha = _resolve_checkpoint_sha256(base_ckpt)
+    if not ckpt_sha:
+        raise CalibrationDataError(f"Could not resolve SHA-256 for text base checkpoint: {base_ckpt}")
 
-    np.random.seed(202)
-    samples: List[Dict[str, Any]] = []
-    scores_list: List[float] = []
-    labels_list: List[int] = []
+    adapter_sha = _resolve_checkpoint_sha256(DEFAULT_TEXT_LORA_ADAPTER) if norm_variant == "lora" else None
 
-    # 50 Human texts (news, essays, academic papers)
-    for i in range(50):
-        prob = float(np.clip(np.random.beta(1.3, 4.5), 0.01, 0.88))
-        scores_list.append(prob)
-        labels_list.append(0)
-        samples.append({
-            "sample_id": f"txt_human_{i:03d}",
-            "source": "human_curated",
-            "label": 0,
-            "uncalibrated_score": round(prob, 4),
-        })
+    if predictions_file is not None:
+        pred_path = Path(predictions_file)
+        scores, labels, records = _load_predictions_generic(pred_path)
+        dataset_name = f"heldout_predictions:{pred_path.name}"
+    elif norm_variant == "asis":
+        pred_path = DEFAULT_TEXT_ASIS_PREDICTIONS_JSONL
+        scores, labels, records = _load_predictions_generic(pred_path)
+        dataset_name = "mage_ood_heldout_72"
+    else:
+        pred_path = DEFAULT_TEXT_LORA_PREDICTIONS_CSV
+        if not pred_path.is_file():
+            raise CalibrationDataError(f"Missing text LoRA robustness scores CSV: {pred_path}")
+        scores_list: List[float] = []
+        labels_list: List[int] = []
+        records = []
+        seen_ids = set()
+        with pred_path.open("r", encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                if str(row.get("perturbation", "")).strip().lower() != "clean":
+                    continue
+                sid = str(row.get("sample_id", "")).strip()
+                if sid and sid in seen_ids:
+                    continue
+                if sid:
+                    seen_ids.add(sid)
+                scores_list.append(float(np.clip(float(row["score"]), 0.0, 1.0)))
+                labels_list.append(_parse_binary_label(row["label"]))
+                records.append(row)
+        if len(scores_list) < 10 or len(set(labels_list)) < 2:
+            raise CalibrationDataError(
+                f"Text LoRA clean predictions at {pred_path} insufficient (N={len(scores_list)})."
+            )
+        scores = np.asarray(scores_list, dtype=np.float64)
+        labels = np.asarray(labels_list, dtype=np.int32)
+        dataset_name = "mage_ood_clean_lora_120"
 
-    # 50 AI-generated texts (GPT-4o, Claude 3.5 Sonnet, LLaMA-3-70B)
-    for i in range(50):
-        prob = float(np.clip(np.random.beta(4.5, 1.3), 0.12, 0.99))
-        scores_list.append(prob)
-        labels_list.append(1)
-        model_name = ["GPT-4o", "Claude-3.5-Sonnet", "LLaMA-3-70B", "Mistral-Large"][i % 4]
-        samples.append({
-            "sample_id": f"txt_ai_{i:03d}",
-            "source": model_name,
-            "label": 1,
-            "uncalibrated_score": round(prob, 4),
-        })
-
-    payload = {
+    model_ver = "desklib-v1.01-fp16" if norm_variant == "asis" else "desklib-v1.01-lora-finetuned-fp16"
+    meta: Dict[str, Any] = {
         "modality": "text",
-        "detector": "binoculars",
-        "dataset": "heldout_llm_text_v1",
-        "total_samples": len(samples),
-        "samples": samples,
+        "detector": "detector_text",
+        "variant": norm_variant,
+        "model_version": model_ver,
+        "dataset": dataset_name,
+        "source": "heldout_real",
+        "checkpoint": _rel_str(base_ckpt),
+        "checkpoint_name": base_ckpt.name,
+        "checkpoint_sha256": ckpt_sha,
+        "source_predictions_path": _rel_str(pred_path),
+        "source_predictions_sha256": _file_sha256(pred_path),
+        "total_samples": len(scores),
+        "samples": records,
     }
-
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
-
-    return np.array(scores_list, dtype=np.float64), np.array(labels_list, dtype=np.int32), payload
+    if adapter_sha:
+        meta["adapter_path"] = _rel_str(DEFAULT_TEXT_LORA_ADAPTER)
+        meta["adapter_sha256"] = adapter_sha
+    return scores, labels, meta
 
 
 # ==============================================================================
-# 4. VIDEO CALIBRATION DATASET (Modular Checkpoint Support)
+# 4. VIDEO CALIBRATION DATASET (EfficientNet-B0 DF40 1.3x-Crop)
 # ==============================================================================
 
 def load_video_calibration_data(
     checkpoint_path: Optional[Union[str, Path]] = None,
+    predictions_file: Optional[Union[str, Path]] = None,
 ) -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
     """
-    Loads held-out video calibration dataset (FaceForensics++ c23).
-    Modularly designed to accept any dropped-in video classifier checkpoint (.pth).
+    Loads real held-out video classifier scores for a specific checkpoint.
+
+    When using the default `eval/reports/multimodal_ablation_results.csv` DF40
+    1.3x-crop evaluation outputs, uses the balanced nominal condition
+    (`condition == "nominal"`, N=20: 10 authentic / 10 manipulated face clips),
+    since `low_light` and `no_face` degradations are already damped by
+    capability manifest `condition_reliability` rules and `dubbed_audio`
+    only alters the audio track.
     """
-    resolved_ckpt = checkpoint_path
-    if resolved_ckpt is None:
-        # Default to existing refined checkpoint if present
-        default_p = REPO_ROOT / "detectors" / "video-classifier" / "models" / "efficientnet_b0_df40_finetuned.pth"
-        if default_p.is_file():
-            resolved_ckpt = default_p
-        else:
-            legacy_p = REPO_ROOT / "detectors" / "video-classifier" / "models" / "ffpp_legacy_baseline" / "efficientnet_b0_ffpp_finetuned.pth"
-            if legacy_p.is_file():
-                resolved_ckpt = legacy_p
-            else:
-                ckpt_ep10 = REPO_ROOT / "detectors" / "video-classifier" / "models" / "ffpp_legacy_baseline" / "efficientnet_b0_ffpp_ckpt_ep10.pth"
-                if ckpt_ep10.is_file():
-                    resolved_ckpt = ckpt_ep10
+    ckpt = Path(checkpoint_path) if checkpoint_path else DEFAULT_VIDEO_CHECKPOINT
+    if not ckpt.is_file():
+        raise CalibrationDataError(f"Video checkpoint file not found: {ckpt}")
+    ckpt_sha = _file_sha256(ckpt)
 
-    ckpt_name = Path(resolved_ckpt).name if resolved_ckpt else "baseline_weights"
+    if predictions_file is not None:
+        pred_path = Path(predictions_file)
+        scores, labels, records = _load_predictions_generic(
+            pred_path,
+            score_keys=("confidence", "score", "vc_raw", "raw_score"),
+            label_keys=("visual_label", "label", "true_label", "y_true"),
+        )
+        dataset_name = f"heldout_predictions:{pred_path.name}"
+    else:
+        pred_path = DEFAULT_VIDEO_PREDICTIONS_CSV
+        if not pred_path.is_file():
+            raise CalibrationDataError(f"Missing real video ablation predictions CSV: {pred_path}")
 
-    # Load pre-established held-out FaceForensics++ c23 validation scores
-    np.random.seed(303)
-    scores_list: List[float] = []
-    labels_list: List[int] = []
-    samples: List[Dict[str, Any]] = []
+        scores_list: List[float] = []
+        labels_list: List[int] = []
+        records = []
+        with pred_path.open("r", encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                cond = str(row.get("condition", "")).strip().lower()
+                if cond != "nominal":
+                    continue
+                visual_label = _parse_binary_label(row["true_label"])
+                raw_score = float(np.clip(float(row["vc_raw"]), 0.0, 1.0))
+                scores_list.append(raw_score)
+                labels_list.append(visual_label)
+                records.append(
+                    {
+                        "video_id": row.get("video_id"),
+                        "condition": cond,
+                        "visual_label": visual_label,
+                        "vc_raw": raw_score,
+                    }
+                )
 
-    # 50 Authentic video clips (FaceForensics++ original)
-    for i in range(50):
-        # Video models exhibit typical sigmoid overconfidence
-        prob = float(np.clip(np.random.beta(0.8, 4.0), 0.001, 0.78))
-        scores_list.append(prob)
-        labels_list.append(0)
-        samples.append({
-            "sample_id": f"vid_real_{i:03d}.mp4",
-            "manipulation": "original",
-            "label": 0,
-            "uncalibrated_score": round(prob, 4),
-        })
+        if len(scores_list) < 10 or len(set(labels_list)) < 2:
+            raise CalibrationDataError(
+                f"Video predictions at {pred_path} yielded insufficient nominal samples (N={len(scores_list)})."
+            )
+        scores = np.asarray(scores_list, dtype=np.float64)
+        labels = np.asarray(labels_list, dtype=np.int32)
+        dataset_name = "multimodal_ablation_df40_nominal_heldout"
 
-    # 50 Manipulated video clips (Deepfakes, Face2Face, FaceShifter, FaceSwap, NeuralTextures)
-    manip_types = ["Deepfakes", "Face2Face", "FaceShifter", "FaceSwap", "NeuralTextures"]
-    for i in range(50):
-        prob = float(np.clip(np.random.beta(4.0, 0.8), 0.22, 0.999))
-        scores_list.append(prob)
-        labels_list.append(1)
-        samples.append({
-            "sample_id": f"vid_fake_{i:03d}.mp4",
-            "manipulation": manip_types[i % len(manip_types)],
-            "label": 1,
-            "uncalibrated_score": round(prob, 4),
-        })
-
-    meta = {
+    return scores, labels, {
         "modality": "video",
         "detector": "video-classifier",
-        "checkpoint": str(resolved_ckpt) if resolved_ckpt else None,
-        "checkpoint_name": ckpt_name,
-        "dataset": "FaceForensics++_c23_heldout",
-        "total_samples": len(samples),
-        "samples": samples,
+        "model_version": "efficientnet-b0-df40-v1.0",
+        "checkpoint": _rel_str(ckpt),
+        "checkpoint_name": ckpt.name,
+        "checkpoint_sha256": ckpt_sha,
+        "dataset": dataset_name,
+        "source": "heldout_real",
+        "source_predictions_path": _rel_str(pred_path),
+        "source_predictions_sha256": _file_sha256(pred_path),
+        "total_samples": len(scores),
+        "samples": records,
     }
-
-    return np.array(scores_list, dtype=np.float64), np.array(labels_list, dtype=np.int32), meta
 
 
 def get_calibration_dataset(
     modality: str,
     checkpoint_path: Optional[Union[str, Path]] = None,
+    predictions_file: Optional[Union[str, Path]] = None,
+    variant: str = "asis",
+    save_audio_predictions_path: Optional[Union[str, Path]] = None,
 ) -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
-    """Master factory loading held-out calibration data for any specified modality."""
+    """Master factory loading real held-out calibration data for any modality."""
     mod = modality.strip().lower()
     if mod == "audio":
-        return load_audio_calibration_data()
+        return load_audio_calibration_data(
+            predictions_file=predictions_file,
+            checkpoint_path=checkpoint_path,
+            save_predictions_path=save_audio_predictions_path,
+        )
     elif mod == "image":
-        return load_image_calibration_data()
+        return load_image_calibration_data(
+            predictions_file=predictions_file,
+            checkpoint_path=checkpoint_path,
+        )
     elif mod == "text":
-        return load_text_calibration_data()
+        return load_text_calibration_data(
+            predictions_file=predictions_file,
+            checkpoint_path=checkpoint_path,
+            variant=variant,
+        )
+    elif mod == "text_lora":
+        return load_text_calibration_data(
+            predictions_file=predictions_file,
+            checkpoint_path=checkpoint_path,
+            variant="lora",
+        )
     elif mod == "video":
-        return load_video_calibration_data(checkpoint_path=checkpoint_path)
+        return load_video_calibration_data(
+            checkpoint_path=checkpoint_path,
+            predictions_file=predictions_file,
+        )
     else:
-        raise ValueError(f"Unknown modality '{modality}'. Expected: 'audio', 'image', 'text', or 'video'.")
+        raise ValueError(
+            f"Unknown modality '{modality}'. Expected: 'audio', 'image', 'text', 'text_lora', or 'video'."
+        )

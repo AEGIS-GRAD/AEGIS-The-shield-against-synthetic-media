@@ -87,8 +87,9 @@
   "base_reliability_weight": 1.5,
   "calibration": {
     "modality": "text",
-    "preferred_method": "platt",
-    "checkpoint": "eval/calibration/checkpoints/detector_text_platt_calibrator.json"
+    "preferred_method": "temperature",
+    "version": "2.0.0",
+    "checkpoint": "eval/calibration/checkpoints/v2/detector_text_temperature_v2.0.0.json"
   },
   "condition_reliability": {
     "medium_or_long_150_plus_words": {
