@@ -1,0 +1,60 @@
+# AEGIS Task 3 — DeBERTa-v3 LoRA Fine-Tuning on OOD Human Hard Negatives
+# Aligns with Week 1 AI Task 7 (`eval/config/data_paths.yaml` hardneg.text)
+# and model_registry promotion gate conventions.
+
+model:
+  base_model_dir: "detectors/text-detector/models/desklib-base"
+  output_dir: "detectors/text-detector/models/desklib-finetuned"
+  lora_subdir: "lora_adapter"
+
+lora:
+  r: 8
+  lora_alpha: 16
+  lora_dropout: 0.05
+  target_modules:
+    - "query_proj"
+    - "value_proj"
+  bias: "none"
+  freeze_classifier_head: true
+
+training:
+  seed: 42
+  epochs: 4
+  batch_size: 4
+  grad_accum: 4
+  lr: 2.0e-5
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+  max_grad_norm: 1.0
+  max_len: 512
+  fp16: true
+  early_stopping_patience: 2
+  selection_metric: "ood_fpr_at_matched_recall"
+  ood_human_weight: 2.0
+  min_words: 40
+
+data:
+  data_paths_config: "eval/config/data_paths.yaml"
+  train_file: "eval/data/hardneg/text/train.jsonl"
+  val_file: "eval/data/hardneg/text/val.jsonl"
+  eval_file: "eval/data/text/text_eval_manifest.jsonl"
+  fresh_llm_file: ""
+  paraphrased_eval_file: ""
+  val_ratio: 0.15
+  enforce_task7_eval_index: true
+
+evaluation:
+  baseline_ood_fpr_ref: 0.27
+  target_recall: null
+  max_eval_samples: null
+  report_dir: "eval/reports"
+  report_prefix: "text_lora_task3_eval"
+
+registry:
+  registry_path: "model_registry/registry.json"
+  weights_manifest_path: "security/supply_chain/weights_sha256.json"
+  manifest_path: "capability_manifests/detector_text.json"
+  calibrator_path: "eval/calibration/checkpoints/v2/detector_text_lora_temperature_v2.0.0.json"
+  entry_id: "detector_text@1.2.0-lora-hardneg"
+  version: "1.2.0-lora-hardneg"
+  max_ood_human_fpr: 0.27

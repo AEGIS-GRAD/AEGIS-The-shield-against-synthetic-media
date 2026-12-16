@@ -6,15 +6,13 @@ import hashlib
 import re
 import unicodedata
 from pathlib import Path
-from typing import List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, List, Optional, Set, Tuple
 
-import cv2
-import numpy as np
-from PIL import Image
+if TYPE_CHECKING:
+    from PIL import Image
 
 _PUNCT_RE = re.compile(r"[^\w\s]", re.UNICODE)
 _WS_RE = re.compile(r"\s+")
-_LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
 
 
 def sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
@@ -69,9 +67,13 @@ def jaccard_similarity(a: Set[str], b: Set[str]) -> float:
     return inter / union if union > 0 else 0.0
 
 
-def compute_image_dhash(img: Image.Image, hash_size: int = 8) -> str:
+def compute_image_dhash(img: "Image.Image", hash_size: int = 8) -> str:
     """Compute 64-bit difference hash (dHash) as a 16-char hex string."""
-    gray = img.convert("L").resize((hash_size + 1, hash_size), _LANCZOS)
+    import numpy as np
+    from PIL import Image
+
+    lanczos = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
+    gray = img.convert("L").resize((hash_size + 1, hash_size), lanczos)
     pixels = np.asarray(gray, dtype=np.int16)
     diff = pixels[:, 1:] > pixels[:, :-1]
     bits = 0
@@ -83,6 +85,8 @@ def compute_image_dhash(img: Image.Image, hash_size: int = 8) -> str:
 
 def compute_image_file_dhash(path: Path, hash_size: int = 8) -> Optional[str]:
     """Compute dHash from an image file on disk, returning None if unreadable."""
+    from PIL import Image
+
     try:
         with Image.open(path) as img:
             return compute_image_dhash(img, hash_size=hash_size)
@@ -92,6 +96,9 @@ def compute_image_file_dhash(path: Path, hash_size: int = 8) -> Optional[str]:
 
 def compute_video_dhash(path: Path, hash_size: int = 8) -> Optional[str]:
     """Compute dHash of the representative middle frame of a video file."""
+    import cv2
+    from PIL import Image
+
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         cap.release()
