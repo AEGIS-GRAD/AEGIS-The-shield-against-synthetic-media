@@ -819,6 +819,29 @@ class PromotionGate:
             torch.cuda.empty_cache()
 
         metrics = _compute_classification_metrics(y_true, raw_probs, cal_probs)
+
+        human_probs = [p for rec, p in zip(subset, raw_probs) if int(rec["label"]) == 0]
+        if human_probs:
+            metrics["ood_human_fpr"] = round(
+                sum(1 for p in human_probs if p >= 0.5) / len(human_probs), 4
+            )
+        clean_ai_probs = [
+            p for rec, p in zip(subset, raw_probs)
+            if int(rec["label"]) == 1 and not bool(rec.get("paraphrased"))
+        ]
+        if clean_ai_probs:
+            metrics["clean_recall"] = round(
+                sum(1 for p in clean_ai_probs if p >= 0.5) / len(clean_ai_probs), 4
+            )
+        para_ai_probs = [
+            p for rec, p in zip(subset, raw_probs)
+            if int(rec["label"]) == 1 and bool(rec.get("paraphrased"))
+        ]
+        if para_ai_probs:
+            metrics["paraphrased_recall"] = round(
+                sum(1 for p in para_ai_probs if p >= 0.5) / len(para_ai_probs), 4
+            )
+
         metrics.update(
             {
                 "device": "cuda" if use_cuda else "cpu",
@@ -1020,6 +1043,26 @@ class PromotionGate:
                 issues.append(
                     f"Accuracy regressed by {base_acc - acc:.4f} > max_accuracy_drop {pol['max_accuracy_drop']:.4f}"
                 )
+
+        if "max_ood_human_fpr" in pol and pol["max_ood_human_fpr"] is not None:
+            if "ood_human_fpr" not in measured or measured["ood_human_fpr"] is None:
+                issues.append("Policy requires max_ood_human_fpr but ood_human_fpr was not measured")
+            else:
+                ood_fpr = float(measured["ood_human_fpr"])
+                if ood_fpr > float(pol["max_ood_human_fpr"]):
+                    issues.append(
+                        f"OOD human FPR {ood_fpr:.4f} > max_ood_human_fpr {float(pol['max_ood_human_fpr']):.4f}"
+                    )
+
+        if "min_paraphrased_recall" in pol and pol["min_paraphrased_recall"] is not None:
+            if "paraphrased_recall" not in measured or measured["paraphrased_recall"] is None:
+                issues.append("Policy requires min_paraphrased_recall but paraphrased_recall was not measured")
+            else:
+                para_rec = float(measured["paraphrased_recall"])
+                if para_rec < float(pol["min_paraphrased_recall"]):
+                    issues.append(
+                        f"Paraphrased recall {para_rec:.4f} < min_paraphrased_recall {float(pol['min_paraphrased_recall']):.4f}"
+                    )
 
         passed = len(issues) == 0
         summary = (
