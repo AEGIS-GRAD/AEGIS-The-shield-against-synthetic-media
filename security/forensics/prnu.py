@@ -186,16 +186,22 @@ class LivePRNUValidator:
         pce_threshold: float = 50.0,
         check_interval: int = 1,
         bootstrap_frames: int = 15,
-        target_shape: Optional[Tuple[int, int]] = (240, 320)
+        target_shape: Optional[Tuple[int, int]] = (240, 320),
+        low_margin_ratio: float = 1.25,
+        low_margin_streak: int = 3,
     ):
         self.extractor = PRNUExtractor(level=level, wavelet=wavelet)
         self.pce_threshold = pce_threshold
         self.check_interval = check_interval
         self.bootstrap_frames = bootstrap_frames
         self.target_shape = target_shape
+        self.low_margin_ratio = float(low_margin_ratio)
+        self.low_margin_streak = int(low_margin_streak)
         self.baselines: Dict[str, np.ndarray] = {}
         self.bootstrap_buffers: Dict[str, List[np.ndarray]] = defaultdict(list)
         self.frame_counts: Dict[str, int] = defaultdict(int)
+        self.healthy_pce_ema: Dict[str, float] = {}
+        self.low_margin_streaks: Dict[str, int] = defaultdict(int)
 
     def enroll_baseline(self, camera_id: str, baseline: np.ndarray) -> None:
         """Explicitly enrolls a known hardware baseline for a camera ID."""
@@ -273,6 +279,19 @@ class LivePRNUValidator:
 
         return None
 
+    @staticmethod
+    def _looks_like_corrupt_image(
+        frame_data: Union[bytes, bytearray],
+        width: Optional[int],
+        height: Optional[int],
+    ) -> bool:
+        raw = bytes(frame_data)
+        if raw.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"RIFF", b"BM")):
+            return True
+        if width and height and len(raw) >= 32:
+            return True
+        return False
+
     def verify_frame(
         self,
         camera_id: str,
@@ -289,7 +308,9 @@ class LivePRNUValidator:
         if isinstance(frame_data, (bytes, bytearray)):
             frame = self.decode_frame(frame_data, width, height)
             if frame is None:
-                # Payload is not an image (e.g. non-image test string); bypass PRNU safely
+                if self._looks_like_corrupt_image(frame_data, width, height):
+                    return False, 0.0, f"MALFORMED_IMAGE_PAYLOAD at seq {seq}"
+                # Payload is a small non-image test string (e.g. mock harness payload); preserve legacy behavior
                 return True, -1.0, "NON_IMAGE_PAYLOAD"
         elif isinstance(frame_data, np.ndarray):
             frame = frame_data
@@ -320,9 +341,32 @@ class LivePRNUValidator:
             if len(buf) < self.bootstrap_frames:
                 return True, 0.0, f"BOOTSTRAPPING ({len(buf)}/{self.bootstrap_frames})"
             
-            # Generate baseline from accumulated bootstrap frames
+            # Generate baseline from accumulated bootstrap frames and verify internal consistency
             try:
-                baseline_gen = self.extractor.generate_baseline(buf)
+                residuals = [self.extractor.extract_noise_residual(bf) for bf in buf]
+                baseline_gen = np.mean(residuals, axis=0)
+                if len(buf) >= 3:
+                    ref_res = residuals[0]
+                    pairwise_pces = [
+                        self.extractor.compute_pce(res, ref_res)
+                        for res in residuals[1:]
+                    ]
+                    min_pairwise_pce = float(min(pairwise_pces))
+                    sum_res = np.sum(residuals, axis=0)
+                    loo_pces = [
+                        self.extractor.compute_pce(
+                            residuals[i], (sum_res - residuals[i]) / float(len(buf) - 1)
+                        )
+                        for i in range(len(buf))
+                    ]
+                    min_loo_pce = float(min(loo_pces))
+                    if min_pairwise_pce < self.pce_threshold or min_loo_pce < self.pce_threshold:
+                        self.bootstrap_buffers[camera_id] = []
+                        worst_pce = min(min_pairwise_pce, min_loo_pce)
+                        return False, worst_pce, (
+                            f"BASELINE_POISONED: mixed sensor residuals during bootstrap "
+                            f"(min_pairwise={min_pairwise_pce:.2f}, min_loo={min_loo_pce:.2f} < {self.pce_threshold:.1f})"
+                        )
                 self.enroll_baseline(camera_id, baseline_gen)
                 self.bootstrap_buffers[camera_id] = []
                 return True, 1000.0, "BASELINE_ESTABLISHED"
@@ -334,12 +378,35 @@ class LivePRNUValidator:
         try:
             residual = self.extractor.extract_noise_residual(frame)
             pce = self.extractor.compute_pce(residual, baseline)
-            
+
             if pce < self.pce_threshold:
+                self.low_margin_streaks[camera_id] = 0
                 return False, pce, (
                     f"PRNU PCE {pce:.2f} below threshold {self.pce_threshold:.1f} "
                     f"at seq {seq} (foreign camera sensor detected)"
                 )
+
+            # Sub-threshold drift guard: catch blended/crafted splices hovering just above threshold
+            # when this camera previously produced strong hardware correlation (>= 2x threshold).
+            ema = self.healthy_pce_ema.get(camera_id)
+            if pce >= self.pce_threshold * 2.0:
+                self.healthy_pce_ema[camera_id] = pce if ema is None else (0.7 * ema + 0.3 * pce)
+                self.low_margin_streaks[camera_id] = 0
+            elif (
+                ema is not None
+                and ema >= self.pce_threshold * 2.0
+                and pce < self.pce_threshold * self.low_margin_ratio
+            ):
+                self.low_margin_streaks[camera_id] += 1
+                if self.low_margin_streaks[camera_id] >= self.low_margin_streak:
+                    return False, pce, (
+                        f"PRNU sub-threshold drift at seq {seq}: "
+                        f"{self.low_margin_streaks[camera_id]} consecutive borderline frames "
+                        f"(PCE={pce:.2f}, healthy_ema={ema:.1f}, threshold={self.pce_threshold:.1f})"
+                    )
+            else:
+                self.low_margin_streaks[camera_id] = 0
+
             return True, pce, None
         except Exception as e:
             logger.error(f"Error during PRNU computation for {camera_id}: {e}")

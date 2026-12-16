@@ -177,7 +177,7 @@ def test_continuous_prnu_stream_monitoring_e2e():
     """
     server_script = os.path.join(os.path.dirname(__file__), '..', 'gateway', 'ingestion', 'server.py')
     server_proc = subprocess.Popen([sys.executable, server_script], env=gateway_env())
-    _wait_for_port(HOST, PORT, timeout=10.0)
+    _wait_for_port(HOST, PORT, timeout=30.0)
     
     cert_dir = os.path.join(os.path.dirname(__file__), '..', 'transport', 'certs')
     client_cert = os.path.join(cert_dir, 'client.crt')

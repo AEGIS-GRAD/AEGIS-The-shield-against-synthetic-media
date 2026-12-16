@@ -65,6 +65,9 @@ DEFAULT_AUTO_RELEASE = os.environ.get("AEGIS_QUARANTINE_AUTO_RELEASE", "1").stri
     "true",
     "yes",
 }
+DEFAULT_FLAP_WINDOW_S = float(os.environ.get("AEGIS_QUARANTINE_FLAP_WINDOW_S", "300.0"))
+DEFAULT_MAX_AUTO_RELEASES = int(os.environ.get("AEGIS_QUARANTINE_MAX_AUTO_RELEASES", "1"))
+DEFAULT_STORM_COOLDOWN_S = float(os.environ.get("AEGIS_QUARANTINE_STORM_COOLDOWN_S", "5.0"))
 
 STANDBY_SAFE_FRAME_BYTES = b"AEGIS_STANDBY_SAFE_FRAME_NO_VERIFIED_HISTORY"
 
@@ -237,6 +240,9 @@ class StreamQuarantineController:
         release_clean_frames: int = DEFAULT_RELEASE_CLEAN_FRAMES,
         allow_auto_release: bool = DEFAULT_AUTO_RELEASE,
         max_memory_bytes: int = DEFAULT_RING_BUFFER_MAX_BYTES,
+        flapping_window_s: float = DEFAULT_FLAP_WINDOW_S,
+        max_auto_releases: int = DEFAULT_MAX_AUTO_RELEASES,
+        storm_cooldown_s: float = DEFAULT_STORM_COOLDOWN_S,
         evidence_vault: Optional[Any] = None,
         alert_router: Optional[Any] = None,
     ):
@@ -249,6 +255,10 @@ class StreamQuarantineController:
         self.n_frames = int(n_frames)
         self.release_clean_frames = int(release_clean_frames)
         self.allow_auto_release = bool(allow_auto_release)
+        self.max_memory_bytes = int(max_memory_bytes)
+        self.flapping_window_s = max(0.0, float(flapping_window_s))
+        self.max_auto_releases = max(1, int(max_auto_releases))
+        self.storm_cooldown_s = max(0.0, float(storm_cooldown_s))
         self.evidence_vault = evidence_vault
         self.alert_router = alert_router
 
@@ -257,12 +267,14 @@ class StreamQuarantineController:
         self.ring_buffer = AuthenticFrameRingBuffer(
             max_frames=self.n_frames,
             camera_id=camera_id,
-            max_memory_bytes=max_memory_bytes,
+            max_memory_bytes=self.max_memory_bytes,
         )
         self.verified_ring_buffer = self.ring_buffer.verified
         # Separate bounded fallback strictly for rPPG warmup (UNCERTAIN) display frames
         # before any full AUTHENTIC frame exists; never enters verified_ring_buffer.
         self._warmup_fallback: Deque[BufferedFrame] = deque(maxlen=self.n_frames)
+        self._last_warmup_seq: Optional[int] = None
+        self._last_warmup_ts: Optional[int] = None
 
         self._loop_snapshot: Tuple[BufferedFrame, ...] = ()
         self._loop_cursor: int = 0
@@ -272,10 +284,25 @@ class StreamQuarantineController:
         self.trigger_seq: Optional[int] = None
         self.triggered_at_utc: Optional[str] = None
         self.consecutive_clean_frames: int = 0
+        self._last_clean_seq: Optional[int] = None
+        self._last_clean_ts: Optional[int] = None
+
+        self._trip_monotonic_times: Deque[float] = deque()
+        self.auto_release_count: int = 0
+        self.auto_release_locked: bool = False
+        self.suppressed_storm_frames: int = 0
+        self._last_storm_trigger: Optional[AttackTrigger] = None
+        self._last_incident_monotonic: float = 0.0
 
         self.vault_incident_ids: List[str] = []
         self.alert_ids: List[str] = []
         self.transitions: List[StateTransition] = []
+
+    def _effective_release_clean_frames_locked(self) -> int:
+        # Exponential hysteresis across repeated quarantine trips within flapping_window_s.
+        trips = len(self._trip_monotonic_times)
+        exponent = max(0, min(4, trips - 1))
+        return self.release_clean_frames * (2 ** exponent)
 
     @property
     def is_quarantined(self) -> bool:
@@ -323,23 +350,51 @@ class StreamQuarantineController:
                 return self._next_loop_frame_locked()
 
             raw = bytes(frame_bytes)
-            buf_frame = BufferedFrame(
-                sequence_number=int(sequence_number),
-                timestamp_ms=int(timestamp_ms),
-                frame_bytes=raw,
-                frame_sha256=hashlib.sha256(raw).hexdigest(),
-                width=width,
-                height=height,
-            )
-            self._warmup_fallback.append(buf_frame)
+            seq = int(sequence_number)
+            ts = int(timestamp_ms)
             self._display_seq += 1
+
+            # Fail closed on malformed/empty/oversized or regressed warmup frames
+            seq_ok = self._last_warmup_seq is None or seq > self._last_warmup_seq
+            ts_ok = self._last_warmup_ts is None or ts >= self._last_warmup_ts
+            if raw and len(raw) <= self.max_memory_bytes and seq_ok and ts_ok:
+                buf_frame = BufferedFrame(
+                    sequence_number=seq,
+                    timestamp_ms=ts,
+                    frame_bytes=raw,
+                    frame_sha256=hashlib.sha256(raw).hexdigest(),
+                    width=width,
+                    height=height,
+                )
+                self._warmup_fallback.append(buf_frame)
+                self._last_warmup_seq = seq
+                self._last_warmup_ts = ts
+                return AttackerFacingFrame(
+                    camera_id=self.camera_id,
+                    frame_bytes=buf_frame.frame_bytes,
+                    width=buf_frame.width,
+                    height=buf_frame.height,
+                    display_seq=self._display_seq,
+                    display_timestamp_ms=buf_frame.timestamp_ms,
+                )
+
+            latest = self.ring_buffer.latest() or (self._warmup_fallback[-1] if self._warmup_fallback else None)
+            if latest is not None:
+                return AttackerFacingFrame(
+                    camera_id=self.camera_id,
+                    frame_bytes=latest.frame_bytes,
+                    width=latest.width,
+                    height=latest.height,
+                    display_seq=self._display_seq,
+                    display_timestamp_ms=latest.timestamp_ms,
+                )
             return AttackerFacingFrame(
                 camera_id=self.camera_id,
-                frame_bytes=buf_frame.frame_bytes,
-                width=buf_frame.width,
-                height=buf_frame.height,
+                frame_bytes=STANDBY_SAFE_FRAME_BYTES,
+                width=None,
+                height=None,
                 display_seq=self._display_seq,
-                display_timestamp_ms=buf_frame.timestamp_ms,
+                display_timestamp_ms=ts,
             )
 
     def record_authentic_frame(
@@ -361,25 +416,42 @@ class StreamQuarantineController:
         loop continues playing until release criteria are met.
         """
         with self._lock:
+            seq = int(sequence_number)
+            ts = int(timestamp_ms)
             if self.state == QuarantineState.QUARANTINED:
-                if verification is None or verification.all_checks_passed()[0]:
+                seq_monotonic = self._last_clean_seq is None or seq > self._last_clean_seq
+                ts_monotonic = self._last_clean_ts is None or ts >= self._last_clean_ts
+                checks_ok = verification is None or verification.all_checks_passed()[0]
+                if checks_ok and seq_monotonic and ts_monotonic:
                     self.consecutive_clean_frames += 1
+                    self._last_clean_seq = seq
+                    self._last_clean_ts = ts
+                elif not seq_monotonic or not ts_monotonic:
+                    # Replay or timestamp regression during recovery resets clean streak.
+                    self.consecutive_clean_frames = 0
                 loop_frame = self._next_loop_frame_locked()
-                if self.allow_auto_release and self.consecutive_clean_frames >= self.release_clean_frames:
+                req_clean = self._effective_release_clean_frames_locked()
+                if (
+                    self.allow_auto_release
+                    and not self.auto_release_locked
+                    and self.consecutive_clean_frames >= req_clean
+                ):
                     prev_state = self.state.value
                     self.state = QuarantineState.RELEASED
+                    self.auto_release_count += 1
                     self.consecutive_clean_frames = 0
                     self._loop_snapshot = ()
                     self._loop_cursor = 0
+                    self._warmup_fallback.clear()
                     self.transitions.append(
                         StateTransition(
                             from_state=prev_state,
                             to_state=self.state.value,
                             timestamp_utc=_utc_iso(),
-                            reason=f"Auto-released after {self.release_clean_frames} consecutive clean frames",
+                            reason=f"Auto-released after {req_clean} consecutive clean frames",
                             trigger_type=self.trigger_type.value if self.trigger_type else None,
                             actor="auto_clean_frames",
-                            sequence_number=sequence_number,
+                            sequence_number=seq,
                         )
                     )
                 return loop_frame
@@ -387,18 +459,22 @@ class StreamQuarantineController:
             raw = bytes(frame_bytes)
             frame_sha = hashlib.sha256(raw).hexdigest()
             buf_frame = BufferedFrame(
-                sequence_number=int(sequence_number),
-                timestamp_ms=int(timestamp_ms),
+                sequence_number=seq,
+                timestamp_ms=ts,
                 frame_bytes=raw,
                 frame_sha256=frame_sha,
                 width=width,
                 height=height,
             )
-            self.ring_buffer.push(
+            if self.ring_buffer.push(
                 buf_frame,
                 chain_hash=chain_hash or frame_sha,
                 verification=verification,
-            )
+            ):
+                if self._last_clean_seq is None or seq > self._last_clean_seq:
+                    self._last_clean_seq = seq
+                if self._last_clean_ts is None or ts >= self._last_clean_ts:
+                    self._last_clean_ts = ts
             self._display_seq += 1
             return AttackerFacingFrame(
                 camera_id=self.camera_id,
@@ -435,8 +511,13 @@ class StreamQuarantineController:
         frame_sha = forensic_hash or hashlib.sha256(malicious_frame_bytes).hexdigest()
 
         with self._lock:
+            now_mono = time.monotonic()
             already_quarantined = self.state == QuarantineState.QUARANTINED
             prev_state = self.state.value
+            seq_i = int(sequence_number)
+            if self._last_clean_seq is None or seq_i > self._last_clean_seq:
+                self._last_clean_seq = seq_i
+
             if not already_quarantined:
                 snap: Tuple[BufferedFrame, ...] = ()
                 tampered = False
@@ -463,12 +544,45 @@ class StreamQuarantineController:
                         height=height,
                     )
                     self._loop_snapshot = (standby,)
+                self._warmup_fallback.clear()
                 self._loop_cursor = 0
                 self.state = QuarantineState.QUARANTINED
                 self.triggered_at_utc = _utc_iso()
                 self.trigger_type = trig
-                self.trigger_seq = int(sequence_number)
+                self.trigger_seq = seq_i
 
+                if self.flapping_window_s > 0:
+                    while (
+                        self._trip_monotonic_times
+                        and (now_mono - self._trip_monotonic_times[0]) > self.flapping_window_s
+                    ):
+                        self._trip_monotonic_times.popleft()
+                self._trip_monotonic_times.append(now_mono)
+                if len(self._trip_monotonic_times) > self.max_auto_releases:
+                    self.auto_release_locked = True
+            else:
+                if (
+                    self.storm_cooldown_s > 0
+                    and self._last_storm_trigger == trig
+                    and (now_mono - self._last_incident_monotonic) < self.storm_cooldown_s
+                ):
+                    self.suppressed_storm_frames += 1
+                    self.consecutive_clean_frames = 0
+                    attacker_frame = self._next_loop_frame_locked()
+                    return {
+                        "state": QuarantineState.QUARANTINED.value,
+                        "is_quarantined": True,
+                        "trigger_type": trig.value,
+                        "threat_classification": threat_cls,
+                        "incident_id": self.vault_incident_ids[-1] if self.vault_incident_ids else None,
+                        "alert_id": self.alert_ids[-1] if self.alert_ids else None,
+                        "loop_buffer_size": len(self._loop_snapshot),
+                        "attacker_frame": attacker_frame,
+                        "storm_coalesced": True,
+                    }
+
+            self._last_storm_trigger = trig
+            self._last_incident_monotonic = now_mono
             self.consecutive_clean_frames = 0
             context_frames = [
                 f.frame_bytes for f in self._loop_snapshot[-3:]
@@ -595,6 +709,9 @@ class StreamQuarantineController:
 
     def release_manual(self, operator_id: str, reason: str = "Manual SOC clearance") -> StateTransition:
         """Explicit manual SOC release from QUARANTINED -> RELEASED."""
+        op_id = str(operator_id or "").strip()
+        if not op_id:
+            raise ValueError("operator_id must be a non-empty string")
         with self._lock:
             if self.state != QuarantineState.QUARANTINED:
                 raise ValueError(
@@ -604,14 +721,17 @@ class StreamQuarantineController:
             self.state = QuarantineState.RELEASED
             self._loop_snapshot = ()
             self._loop_cursor = 0
+            self._warmup_fallback.clear()
             self.consecutive_clean_frames = 0
+            self.auto_release_locked = False
+            self._trip_monotonic_times.clear()
             tr = StateTransition(
                 from_state=prev_state,
                 to_state=self.state.value,
                 timestamp_utc=_utc_iso(),
                 reason=reason,
                 trigger_type=self.trigger_type.value if self.trigger_type else None,
-                actor=operator_id or "soc_operator",
+                actor=op_id,
                 sequence_number=self.trigger_seq,
             )
             self.transitions.append(tr)
@@ -634,7 +754,11 @@ class StreamQuarantineController:
                 "ring_buffer": self.verified_ring_buffer.get_stats(),
                 "consecutive_clean_frames": self.consecutive_clean_frames,
                 "release_clean_frames": self.release_clean_frames,
+                "effective_release_clean_frames": self._effective_release_clean_frames_locked(),
                 "allow_auto_release": self.allow_auto_release,
+                "auto_release_locked": self.auto_release_locked,
+                "flap_count": len(self._trip_monotonic_times),
+                "suppressed_storm_frames": self.suppressed_storm_frames,
                 "vault_incident_ids": list(self.vault_incident_ids),
                 "alert_ids": list(self.alert_ids),
                 "transitions": [t.to_dict() for t in self.transitions],
