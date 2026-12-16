@@ -1,6 +1,6 @@
 # AEGIS SecDevOps & Cybersecurity Documentation Hub
 
-Chronologically organized documentation tree covering **67 Cybersecurity, Digital Forensics, and DevSecOps tasks** across **Weeks 1–14** (Months 1–4), complete with task owner, completion date, git commit attribution, operational runbooks, and supporting architecture specs.
+Chronologically organized documentation tree covering **68 Cybersecurity, Digital Forensics, and DevSecOps tasks** across **Weeks 1–14** (Months 1–4), complete with task owner, completion date, git commit attribution, operational runbooks, and supporting architecture specs.
 
 ---
 
@@ -93,7 +93,8 @@ security/docs/
 │   ├── task05_court_admissible_report_bundles_and_offline_verifier.md
 │   └── task06_rebuild_surveillance_fixtures_from_real_bytes.md
 ├── week14/
-│   └── task02_quarantine_loop_red_team_and_hardening.md
+│   ├── task02_quarantine_loop_red_team_and_hardening.md
+│   └── task06_ci_7_security_gates_verification.md
 ├── runbooks/
 │   ├── RB-01_detector_down.md
 │   ├── RB-02_certificate_expiry.md
@@ -120,7 +121,7 @@ security/docs/
 
 ---
 
-## Complete Week-by-Week Task Index (Weeks 1–14 · 67 Tasks)
+## Complete Week-by-Week Task Index (Weeks 1–14 · 68 Tasks)
 
 | Task | Documentation | Owner | Completed | Commit(s) | Primary Code / Artifact |
 |---|---|---|---|---|---|
@@ -190,7 +191,8 @@ security/docs/
 | **W13·T4** | [Enforce Non-Default Vault Signing Keys & MCP Auth (M3-L18/19)](week13/task04_enforce_non_default_vault_signing_keys_and_mcp_auth.md) | Yassine Yasser | `2026-12-07..14` | `6cbdb97 PR #128` | `security/forensics/secret_policy.py` |
 | **W13·T5** | [Court-Admissible Report Bundles (v2.0) & Offline Verifier](week13/task05_court_admissible_report_bundles_and_offline_verifier.md) | Ahmed Hassanen | `2026-12-08` | `2af1704 PR #124` | `security/forensics/court_report.py` |
 | **W13·T6** | [Rebuild Surveillance Ground-Truth & Judge Fixtures from Real Bytes](week13/task06_rebuild_surveillance_fixtures_from_real_bytes.md) | Yassine Yasser | `2026-12-07..13` | `05a6498 PR #127` | `security/stream_integrity/byte_integrity.py` |
-| **W14·T2** | [Red-Team & Pen-Test the N-Frame Quarantine Loop (26 Vectors)](week14/task02_quarantine_loop_red_team_and_hardening.md) | Omar Alaa | `2026-12-15` | `feat/m4-w2-cyber-t2-quarantine-pentest` | `security/attacks/quarantine_loop_pentest.py` |
+| **W14·T2** | [Red-Team & Pen-Test the N-Frame Quarantine Loop (26 Vectors)](week14/task02_quarantine_loop_red_team_and_hardening.md) | Omar Alaa | `2026-12-15` | `0af7d76 PR #133` | `security/attacks/quarantine_loop_pentest.py` |
+| **W14·T6** | [Verify All 7 CI Security Gates Pass & Blocked-PR Guide](week14/task06_ci_7_security_gates_verification.md) | Omar Alaa | `2026-12-16` *(local audit)* | `ci/m4-w2-cyber-t6-verify-7-gates` | `.github/workflows/ci-security-gates.yml` |
 
 ---
 

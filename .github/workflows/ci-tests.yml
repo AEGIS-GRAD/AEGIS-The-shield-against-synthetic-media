@@ -21,6 +21,7 @@ jobs:
 
       - name: Install system multimedia & GL dependencies
         run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg libsndfile1 libgl1 libglib2.0-0
 
@@ -68,6 +69,7 @@ jobs:
 
       - name: Install system multimedia dependencies
         run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
 
@@ -129,6 +131,7 @@ jobs:
 
       - name: Install system audio/video dependencies
         run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg libsndfile1
 
