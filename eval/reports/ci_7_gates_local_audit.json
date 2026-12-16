@@ -1,0 +1,94 @@
+{
+  "audit": "week14_task6_7_ci_security_gates",
+  "generated_utc": "2026-12-16T10:02:44+00:00",
+  "all_unconditional": true,
+  "all_fail_closed": true,
+  "local_run_executed": true,
+  "local_passed_count": 7,
+  "gates": [
+    {
+      "gate_number": 1,
+      "gate_name": "Gitleaks Secret Scan",
+      "workflow_file": "ci-security-supply-chain.yml",
+      "job_id": "secrets-scan",
+      "unconditional_triggers": true,
+      "fail_closed_configured": true,
+      "local_verification_mode": "policy+ci_runner_only",
+      "local_passed": true,
+      "elapsed_s": 1.11,
+      "detail": ".                                                                        [100%] | 1 passed, 5 deselected in 0.16s"
+    },
+    {
+      "gate_number": 2,
+      "gate_name": "Python & npm Dependency Audit",
+      "workflow_file": "ci-security-supply-chain.yml",
+      "job_id": "dependency-audit",
+      "unconditional_triggers": true,
+      "fail_closed_configured": true,
+      "local_verification_mode": "policy+pin_tests",
+      "local_passed": true,
+      "elapsed_s": 5.49,
+      "detail": ".                                                                        [100%] | 1 passed, 8 deselected in 4.07s"
+    },
+    {
+      "gate_number": 3,
+      "gate_name": "Trivy Misconfig, Container Scan & CycloneDX SBOM",
+      "workflow_file": "ci-security-supply-chain.yml",
+      "job_id": "trivy-and-sbom",
+      "unconditional_triggers": true,
+      "fail_closed_configured": true,
+      "local_verification_mode": "policy+container_tests",
+      "local_passed": true,
+      "elapsed_s": 16.36,
+      "detail": " | -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html | 9 passed, 3 warnings in 14.32s"
+    },
+    {
+      "gate_number": 4,
+      "gate_name": "Prompt & Payload Injection Suite",
+      "workflow_file": "ci-security-gates.yml",
+      "job_id": "injection-suite",
+      "unconditional_triggers": true,
+      "fail_closed_configured": true,
+      "local_verification_mode": "full_local_pytest",
+      "local_passed": true,
+      "elapsed_s": 17.89,
+      "detail": "........................................................................ [ 56%] | ........................................................                 [100%] | 128 passed in 16.18s"
+    },
+    {
+      "gate_number": 5,
+      "gate_name": "Gateway Validator Suite",
+      "workflow_file": "ci-security-gates.yml",
+      "job_id": "validator-suite",
+      "unconditional_triggers": true,
+      "fail_closed_configured": true,
+      "local_verification_mode": "full_local_pytest",
+      "local_passed": true,
+      "elapsed_s": 8.53,
+      "detail": "........................................................................ [ 91%] | .......                                                                  [100%] | 79 passed in 7.33s"
+    },
+    {
+      "gate_number": 6,
+      "gate_name": "Adversarial Robustness Smoke Tests",
+      "workflow_file": "ci-security-gates.yml",
+      "job_id": "robustness-smoke",
+      "unconditional_triggers": true,
+      "fail_closed_configured": true,
+      "local_verification_mode": "full_local_pytest",
+      "local_passed": true,
+      "elapsed_s": 9.9,
+      "detail": "...................                                                      [100%] | 19 passed in 7.79s"
+    },
+    {
+      "gate_number": 7,
+      "gate_name": "mTLS Connection Audit",
+      "workflow_file": "ci-security-gates.yml",
+      "job_id": "mtls-connection-audit",
+      "unconditional_triggers": true,
+      "fail_closed_configured": true,
+      "local_verification_mode": "full_local_pytest+audit",
+      "local_passed": true,
+      "elapsed_s": 48.67,
+      "detail": "..............................................                           [100%] | 46 passed in 47.47s"
+    }
+  ]
+}
