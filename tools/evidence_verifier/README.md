@@ -141,6 +141,38 @@ python tools/evidence_verifier/aegis_verify.py bundle.zip --trusted-keys trusted
 
 ---
 
+### Air-gapped court verification (Month 4 Task 4)
+
+`--trusted-keys` and `--tsa-cert` also work with **only this file**: when the AEGIS
+repository modules and `cryptography` are not installed, the verifier checks Ed25519
+seals, ECDSA P-256 / RSA / Ed25519 TSA signatures and the TSA certificate's
+time-stamping EKU and validity window in pure Python. Copy `aegis_verify.py`,
+this README, the deployment HMAC key file, `trusted_keys.json` and the TSA
+certificate to the examiner machine, then run:
+
+```bash
+python aegis_verify.py exhibit.zip --key-file deployment.key \
+  --trusted-keys trusted_keys.json --tsa-cert tsa.pem \
+  --require-authenticity --require-court-bundle --require-timestamp \
+  --expect-record-id VER-... --expect-input-sha256 <sha256 of the disputed media> --verbose
+```
+
+`--expect-record-id` / `--expect-input-sha256` bind the run to the case: a genuine
+bundle for another record or other media (a replayed bundle) then fails with
+`case_binding` and names `evidence.json`.
+
+The verifier also cross-checks every court artifact that restates the locked
+`evidence.json` record (`artifacts/narrative.json`, `artifacts/debate_transcript.json`,
+`artifacts/versions.json`, `artifacts/timeline.json`, the Grad-CAM PNGs, and the
+verdict / narrative in `report.html` and `report.md`), so an edit is named even when
+the attacker re-hashed the manifest and re-signed with the HMAC key.
+
+The full tamper matrix (8 tamper types, 28 variants, 3 genuine bundles) runs in
+`tests/test_offline_tamper_matrix.py`; results are in
+[`security/docs/week14/task04_offline_verifier_tamper_matrix.md`](../../security/docs/week14/task04_offline_verifier_tamper_matrix.md).
+
+---
+
 ## 5. Independent Teammate Verification Protocol (Demo Sign-Off)
 
 To validate zero-reliance portability, a second team member should perform this test on a clean shell (without starting Docker, Orchestrator, or reading `aegis_verify.py` source code):
