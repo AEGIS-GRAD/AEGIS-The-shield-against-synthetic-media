@@ -41,6 +41,7 @@ jobs:
 
       - name: Install system media libraries
         run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             ffmpeg \
@@ -177,6 +178,7 @@ jobs:
 
       - name: Install system OpenCV libraries
         run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgl1 \
@@ -211,6 +213,7 @@ jobs:
 
       - name: Install system OpenCV libraries
         run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgl1 \
@@ -260,6 +263,7 @@ jobs:
 
       - name: Install system OpenCV libraries
         run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgl1 \
