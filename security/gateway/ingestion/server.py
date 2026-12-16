@@ -284,7 +284,9 @@ class CRLEnforcer:
         try:
             from cryptography import x509 as _x509
 
-            crl = _x509.load_pem_x509_crl(open(self.path, "rb").read())
+            with open(self.path, "rb") as _crl_fh:
+                crl_bytes = _crl_fh.read()
+            crl = _x509.load_pem_x509_crl(crl_bytes)
             self.revoked_serials = {f"{r.serial_number:x}" for r in crl}
         except Exception as exc:
             logger.warning(f"CRL parsed by OpenSSL but not by cryptography: {exc}")
@@ -1088,6 +1090,12 @@ def initialize_live_inference() -> LiveInferenceStatus:
 
 
 async def start_server():
+    dump_path = os.environ.get("AEGIS_TRACEMALLOC_DUMP_PATH", "").strip()
+    if dump_path:
+        import tracemalloc
+        if not tracemalloc.is_tracing():
+            tracemalloc.start(10)
+
     initialize_live_inference()
 
     cert_dir = os.path.join(os.path.dirname(__file__), '..', '..', 'transport', 'certs')
@@ -1160,10 +1168,30 @@ async def start_server():
             print(f"[AEGIS GATEWAY] Note: Telemetry SSE server could not be started: {e}")
 
     async with server:
-        if telemetry_task:
-            await asyncio.gather(server.serve_forever(), telemetry_task)
-        else:
-            await server.serve_forever()
+        try:
+            if telemetry_task:
+                await asyncio.gather(server.serve_forever(), telemetry_task)
+            else:
+                await server.serve_forever()
+        finally:
+            if dump_path:
+                try:
+                    import tracemalloc
+                    if tracemalloc.is_tracing():
+                        snap = tracemalloc.take_snapshot()
+                        top = [
+                            {
+                                "file": str(st.traceback[0].filename),
+                                "line": st.traceback[0].lineno,
+                                "size_kb": round(st.size / 1024.0, 2),
+                                "count": st.count,
+                            }
+                            for st in snap.statistics("lineno")[:15]
+                        ]
+                        with open(dump_path, "w", encoding="utf-8") as dfh:
+                            json.dump({"top_allocations": top}, dfh, indent=2)
+                except Exception as tm_err:
+                    logger.warning(f"Failed to write tracemalloc snapshot: {tm_err}")
 
 
 if __name__ == "__main__":

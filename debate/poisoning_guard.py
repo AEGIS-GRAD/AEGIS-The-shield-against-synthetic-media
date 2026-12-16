@@ -31,6 +31,7 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+from debate.citation_validator import validate_claim_score_consistency
 from debate.schemas import ClaimAdjudication, ClaimPolarity, ForensicClaim
 
 
@@ -135,10 +136,17 @@ def detect_outlier_detectors(
 def inspect_claim_miscalibration(claim: ForensicClaim, cfg: PoisoningMitigationConfig) -> Tuple[bool, Optional[str]]:
     """
     Detects anomalous discrepancy between normalized synthetic confidence and raw_score
-    (for probability-scaled raw scores in [0.0, 1.0]) or non-finite values.
+    (for probability-scaled raw scores in [0.0, 1.0]), non-finite values, or
+    internally inverted polarity/claim semantics.
     """
     if not math.isfinite(claim.confidence):
         return True, "non-finite confidence"
+    pol_str = claim.polarity.value if hasattr(claim.polarity, "value") else str(claim.polarity)
+    consistent_ok, consistent_reason = validate_claim_score_consistency(
+        claim.detector_id, claim.confidence, pol_str, claim.claim
+    )
+    if not consistent_ok:
+        return True, consistent_reason
     if claim.raw_score is not None:
         if not math.isfinite(claim.raw_score):
             return True, "non-finite raw_score"

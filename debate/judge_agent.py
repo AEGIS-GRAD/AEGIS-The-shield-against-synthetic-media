@@ -43,6 +43,7 @@ from debate.manifest_reliability import ManifestReliabilityEngine
 from debate.poisoning_guard import PoisoningMitigationConfig
 from debate.prompt_security import (
     MAX_FORENSIC_CLAIM_LEN,
+    EvidenceGroundTruth,
     sanitize_claim_text,
     sanitize_flags,
     validate_judge_output,
@@ -220,6 +221,24 @@ class JudgeAgent:
 
         if self.mode == "llm":
             prompt_ver = JUDGE_PROMPT_VERSION
+            detector_scores = {
+                c.detector_id: float(c.effective_confidence)
+                for c in claims
+                if not is_coverage_gap(c)
+            }
+            valid_frames = set()
+            valid_hashes = set()
+            if guarded_verdict.evidence_manifest_hash:
+                valid_hashes.add(str(guarded_verdict.evidence_manifest_hash).lower())
+            ground_truth = EvidenceGroundTruth(
+                locked_verdict=guarded_verdict.final_verdict.value,
+                calibrated_score=float(guarded_verdict.calibrated_score),
+                active_detectors=set(active_detector_ids),
+                detector_scores=detector_scores,
+                valid_frame_indices=valid_frames,
+                valid_hashes=valid_hashes,
+                valid_incident_ids={str(job_id)},
+            )
             prompt = build_judge_prompt(
                 job_id=job_id,
                 claims=claims,
@@ -236,6 +255,7 @@ class JudgeAgent:
                 calibrated_score=guarded_verdict.calibrated_score,
                 applied_rules=applied_rules_in_ruling,
                 guards_applied=guards_applied,
+                ground_truth=ground_truth,
             )
 
             if llm_res and not err:
@@ -243,6 +263,7 @@ class JudgeAgent:
                     llm_res,
                     locked_verdict_str=guarded_verdict.final_verdict.value,
                     active_detector_ids=active_detector_ids,
+                    ground_truth=ground_truth,
                 )
                 if policy_ok:
                     llm_model = model_name
