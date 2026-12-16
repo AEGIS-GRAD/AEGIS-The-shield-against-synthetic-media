@@ -13,12 +13,16 @@ DESKLIB_BASE_SAFETENSORS_SHA256 = "c024a1704c65f5a4bffeda58745c58fc0ed67d6ca07b1
 DESKLIB_LORA_SAFETENSORS_SHA256 = "dba5608b7f771fa38dce1c8148f874d46bc5d1bde6fb2e8a780f525c5044d93b"
 
 
-def _verify_sha256(file_path: str, expected_sha256: str) -> None:
+def compute_sha256(file_path: str) -> str:
     digest = hashlib.sha256()
     with open(file_path, "rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
-    actual = digest.hexdigest().lower()
+    return digest.hexdigest().lower()
+
+
+def _verify_sha256(file_path: str, expected_sha256: str) -> None:
+    actual = compute_sha256(file_path)
     if actual != expected_sha256.lower():
         raise RuntimeError(
             f"Text detector weights integrity check failed for {file_path}: "
@@ -62,7 +66,14 @@ class DesklibAIDetectionModel(PreTrainedModel):
             output["loss"] = loss
         return output
 
-def load_desklib(model_dir=None, device=None, use_finetuned=True):
+def load_desklib(
+    model_dir=None,
+    device=None,
+    use_finetuned=True,
+    lora_dir=None,
+    expected_base_sha256=None,
+    expected_lora_sha256=None,
+):
     if model_dir is None:
         model_dir = os.path.join(os.path.dirname(__file__), "models", "desklib-base")
     if device is None:
@@ -76,7 +87,7 @@ def load_desklib(model_dir=None, device=None, use_finetuned=True):
         and not model_dir.startswith(("/", "./", "../", ".\\", "..\\"))
         and not os.path.isabs(model_dir)
     )
-    config_file = os.path.join(model_dir, "config.json")
+    config_file = os.path.join(str(model_dir), "config.json")
     if not is_hf_repo_id and not os.path.exists(config_file):
         print(f"[*] Base model not found in {model_dir}. Auto-downloading from Hugging Face...")
         from download_desklib import download_desklib
@@ -86,9 +97,13 @@ def load_desklib(model_dir=None, device=None, use_finetuned=True):
     if (
         not is_hf_repo_id
         and os.path.exists(base_safetensors)
-        and os.getenv("AEGIS_ALLOW_UNVERIFIED_WEIGHTS", "0") != "1"
+        and (expected_base_sha256 or os.getenv("AEGIS_ALLOW_UNVERIFIED_WEIGHTS", "0") != "1")
     ):
-        expected_base = os.getenv("DESKLIB_BASE_SHA256", DESKLIB_BASE_SAFETENSORS_SHA256).strip()
+        expected_base = (
+            expected_base_sha256
+            if expected_base_sha256 is not None
+            else os.getenv("DESKLIB_BASE_SHA256", DESKLIB_BASE_SAFETENSORS_SHA256)
+        ).strip()
         if expected_base:
             _verify_sha256(base_safetensors, expected_base)
 
@@ -98,19 +113,29 @@ def load_desklib(model_dir=None, device=None, use_finetuned=True):
     tokenizer = AutoTokenizer.from_pretrained(model_dir, **hf_kwargs)
     model = DesklibAIDetectionModel.from_pretrained(model_dir, use_safetensors=True, **hf_kwargs)
 
-    # Automatically load fine-tuned LoRA adapter if present
-    adapter_dir = os.path.join(os.path.dirname(__file__), "models", "desklib-finetuned", "lora_adapter")
-    if use_finetuned and os.path.exists(os.path.join(adapter_dir, "adapter_config.json")):
-        try:
-            from peft import PeftModel
-            adapter_safetensors = os.path.join(adapter_dir, "adapter_model.safetensors")
-            if os.path.exists(adapter_safetensors) and os.getenv("AEGIS_ALLOW_UNVERIFIED_WEIGHTS", "0") != "1":
-                _verify_sha256(adapter_safetensors, DESKLIB_LORA_SAFETENSORS_SHA256)
-            print(f"[*] Loading fine-tuned LoRA adapter from {adapter_dir}...")
-            model.model = PeftModel.from_pretrained(model.model, adapter_dir)
-            print("[+] Fine-tuned LoRA adapter successfully attached.")
-        except Exception as e:
-            print(f"[!] Warning: Could not attach LoRA adapter ({e}). Using base model.")
+    # Load explicit lora_dir (fail-closed) or default committed LoRA adapter if present
+    if use_finetuned and lora_dir:
+        from peft import PeftModel
+        lora_path = str(lora_dir)
+        if not os.path.exists(os.path.join(lora_path, "adapter_config.json")):
+            raise FileNotFoundError(f"LoRA adapter config not found in {lora_path}")
+        adapter_safetensors = os.path.join(lora_path, "adapter_model.safetensors")
+        if expected_lora_sha256 and os.path.exists(adapter_safetensors):
+            _verify_sha256(adapter_safetensors, expected_lora_sha256)
+        model.model = PeftModel.from_pretrained(model.model, lora_path)
+    elif use_finetuned:
+        adapter_dir = os.path.join(os.path.dirname(__file__), "models", "desklib-finetuned", "lora_adapter")
+        if os.path.exists(os.path.join(adapter_dir, "adapter_config.json")):
+            try:
+                from peft import PeftModel
+                adapter_safetensors = os.path.join(adapter_dir, "adapter_model.safetensors")
+                if os.path.exists(adapter_safetensors) and os.getenv("AEGIS_ALLOW_UNVERIFIED_WEIGHTS", "0") != "1":
+                    _verify_sha256(adapter_safetensors, DESKLIB_LORA_SAFETENSORS_SHA256)
+                print(f"[*] Loading fine-tuned LoRA adapter from {adapter_dir}...")
+                model.model = PeftModel.from_pretrained(model.model, adapter_dir)
+                print("[+] Fine-tuned LoRA adapter successfully attached.")
+            except Exception as e:
+                print(f"[!] Warning: Could not attach LoRA adapter ({e}). Using base model.")
 
     model.to(device)
     model.eval()
