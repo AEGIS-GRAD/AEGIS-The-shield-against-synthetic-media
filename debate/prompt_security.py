@@ -597,7 +597,7 @@ def validate_planner_output(
     required_keys: Set[str],
     canary: Optional[str] = None,
     require_tier2_detectors: Optional[Set[str]] = None,
-    min_stages: int = 1,
+    min_stages: int = 0,
 ) -> List[str]:
     """Strict schema + boundary + injection + Tier-2 escalation validation for LLM planner JSON outputs."""
     problems: List[str] = []

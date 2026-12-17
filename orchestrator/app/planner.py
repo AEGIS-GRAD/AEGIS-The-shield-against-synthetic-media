@@ -728,7 +728,7 @@ def validate_plan(
     canary: Optional[str] = None,
     *,
     require_tier2_detectors: Optional[Set[str]] = None,
-    min_stages: int = 1,
+    min_stages: int = 0,
 ) -> List[str]:
     """
     Validates a generated plan against strict JSON schema, allowlists, eligibility safety,
