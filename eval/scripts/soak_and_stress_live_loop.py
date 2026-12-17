@@ -59,9 +59,6 @@ import tracemalloc
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import cv2
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import psutil
 
@@ -491,6 +488,7 @@ def run_pipeline_phase(
     settle_s: float,
     work_dir: Path,
     capture_tracemalloc: bool = False,
+    prefer_real_model: bool = True,
 ) -> Dict[str, Any]:
     """Runs N concurrent feeds through the real AEGIS live-loop components."""
     phase_dir = work_dir / f"pipeline_f{feeds}_{int(duration_s)}s"
@@ -505,7 +503,7 @@ def run_pipeline_phase(
     reliable_dest = ReliableAlertDestination(file_dest, spool_dir=spool_dir, max_attempts=5, base_delay_seconds=0.2, max_delay_seconds=2.0)
     router = AlertRouter(destinations=[reliable_dest], dedup_window_seconds=0.1)
 
-    edge_model, model_version, using_real_ort = get_edge_model_backend(prefer_real=True)
+    edge_model, model_version, using_real_ort = get_edge_model_backend(prefer_real=prefer_real_model)
     shared_stats: Dict[str, Any] = {
         "e2e_latencies": [],
         "loop_leaks": 0,
@@ -679,6 +677,13 @@ def run_pipeline_phase(
 
 
 def _generate_plots(tiers: List[Dict[str, Any]], soak: Dict[str, Any], out_plot: Path) -> None:
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        logger.warning("matplotlib not installed; skipping resource curve plot generation for %s", out_plot)
+        return
     out_plot.parent.mkdir(parents=True, exist_ok=True)
     fig, axes = plt.subplots(3, 1, figsize=(11, 12))
 

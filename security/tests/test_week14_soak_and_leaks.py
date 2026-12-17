@@ -167,6 +167,7 @@ def test_mini_multi_feed_soak_zero_leaks_and_zero_lost_alerts(tmp_path):
         settle_s=2.0,
         work_dir=tmp_path,
         capture_tracemalloc=True,
+        prefer_real_model=False,
     )
     assert res["quarantine_cycles"] >= 4, f"Expected >= 4 quarantine cycles across 2 feeds, got {res}"
     assert res["loop_leaks"] == 0, f"Post-trigger frame leak detected: {res}"
