@@ -68,6 +68,7 @@ DEFAULT_AUTO_RELEASE = os.environ.get("AEGIS_QUARANTINE_AUTO_RELEASE", "1").stri
 DEFAULT_FLAP_WINDOW_S = float(os.environ.get("AEGIS_QUARANTINE_FLAP_WINDOW_S", "300.0"))
 DEFAULT_MAX_AUTO_RELEASES = int(os.environ.get("AEGIS_QUARANTINE_MAX_AUTO_RELEASES", "1"))
 DEFAULT_STORM_COOLDOWN_S = float(os.environ.get("AEGIS_QUARANTINE_STORM_COOLDOWN_S", "5.0"))
+DEFAULT_MAX_AUDIT_HISTORY = int(os.environ.get("AEGIS_QUARANTINE_MAX_AUDIT_HISTORY", "500"))
 
 STANDBY_SAFE_FRAME_BYTES = b"AEGIS_STANDBY_SAFE_FRAME_NO_VERIFIED_HISTORY"
 
@@ -243,6 +244,7 @@ class StreamQuarantineController:
         flapping_window_s: float = DEFAULT_FLAP_WINDOW_S,
         max_auto_releases: int = DEFAULT_MAX_AUTO_RELEASES,
         storm_cooldown_s: float = DEFAULT_STORM_COOLDOWN_S,
+        max_audit_history: int = DEFAULT_MAX_AUDIT_HISTORY,
         evidence_vault: Optional[Any] = None,
         alert_router: Optional[Any] = None,
     ):
@@ -259,6 +261,7 @@ class StreamQuarantineController:
         self.flapping_window_s = max(0.0, float(flapping_window_s))
         self.max_auto_releases = max(1, int(max_auto_releases))
         self.storm_cooldown_s = max(0.0, float(storm_cooldown_s))
+        self.max_audit_history = max(1, int(max_audit_history))
         self.evidence_vault = evidence_vault
         self.alert_router = alert_router
 
@@ -287,7 +290,7 @@ class StreamQuarantineController:
         self._last_clean_seq: Optional[int] = None
         self._last_clean_ts: Optional[int] = None
 
-        self._trip_monotonic_times: Deque[float] = deque()
+        self._trip_monotonic_times: Deque[float] = deque(maxlen=max(64, self.max_auto_releases * 4))
         self.auto_release_count: int = 0
         self.auto_release_locked: bool = False
         self.suppressed_storm_frames: int = 0
@@ -297,6 +300,14 @@ class StreamQuarantineController:
         self.vault_incident_ids: List[str] = []
         self.alert_ids: List[str] = []
         self.transitions: List[StateTransition] = []
+        self.total_incidents: int = 0
+        self.total_alerts: int = 0
+        self.total_transitions: int = 0
+
+    def _append_bounded(self, target: List[Any], item: Any) -> None:
+        target.append(item)
+        if len(target) > self.max_audit_history:
+            del target[: len(target) - self.max_audit_history]
 
     def _effective_release_clean_frames_locked(self) -> int:
         # Exponential hysteresis across repeated quarantine trips within flapping_window_s.
@@ -443,7 +454,9 @@ class StreamQuarantineController:
                     self._loop_snapshot = ()
                     self._loop_cursor = 0
                     self._warmup_fallback.clear()
-                    self.transitions.append(
+                    self.total_transitions += 1
+                    self._append_bounded(
+                        self.transitions,
                         StateTransition(
                             from_state=prev_state,
                             to_state=self.state.value,
@@ -452,7 +465,7 @@ class StreamQuarantineController:
                             trigger_type=self.trigger_type.value if self.trigger_type else None,
                             actor="auto_clean_frames",
                             sequence_number=seq,
-                        )
+                        ),
                     )
                 return loop_frame
 
@@ -655,11 +668,15 @@ class StreamQuarantineController:
 
         with self._lock:
             if incident_id:
-                self.vault_incident_ids.append(incident_id)
+                self.total_incidents += 1
+                self._append_bounded(self.vault_incident_ids, incident_id)
             if alert_id:
-                self.alert_ids.append(alert_id)
+                self.total_alerts += 1
+                self._append_bounded(self.alert_ids, alert_id)
             if not already_quarantined:
-                self.transitions.append(
+                self.total_transitions += 1
+                self._append_bounded(
+                    self.transitions,
                     StateTransition(
                         from_state=prev_state,
                         to_state=QuarantineState.QUARANTINED.value,
@@ -670,7 +687,7 @@ class StreamQuarantineController:
                         sequence_number=int(sequence_number),
                         vault_incident_id=incident_id,
                         alert_id=alert_id,
-                    )
+                    ),
                 )
 
         return {
@@ -734,7 +751,8 @@ class StreamQuarantineController:
                 actor=op_id,
                 sequence_number=self.trigger_seq,
             )
-            self.transitions.append(tr)
+            self.total_transitions += 1
+            self._append_bounded(self.transitions, tr)
             return tr
 
     def get_soc_state(self) -> Dict[str, Any]:
@@ -762,6 +780,9 @@ class StreamQuarantineController:
                 "vault_incident_ids": list(self.vault_incident_ids),
                 "alert_ids": list(self.alert_ids),
                 "transitions": [t.to_dict() for t in self.transitions],
+                "total_incidents": self.total_incidents,
+                "total_alerts": self.total_alerts,
+                "total_transitions": self.total_transitions,
             }
 
 

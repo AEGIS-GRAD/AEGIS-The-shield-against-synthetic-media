@@ -28,6 +28,7 @@ if str(_REPO_ROOT) not in sys.path:
 from debate.prompt_security import (
     sanitize_exif_metadata,
     sanitize_filename,
+    sanitize_text_content,
     sanitize_untrusted_text,
     wrap_untrusted_evidence,
 )
@@ -179,6 +180,8 @@ def _sanitize_input_summary(input_summary: dict) -> dict:
         elif key == "operating_conditions" and isinstance(val, (list, tuple)):
             allowed = {"low_light", "short_clip", "dubbed_audio", "nominal"}
             safe[key] = [str(v).strip().lower() for v in val if str(v).strip().lower() in allowed]
+        elif key in ("text_preview", "text_content", "transcript"):
+            safe[key] = sanitize_text_content(None if val is None else str(val), max_len=1000, source=f"planner_input:{key}").sanitized
         elif isinstance(val, str) and key not in ("modality",):
             safe[key] = sanitize_untrusted_text(val, max_len=100, source=f"planner_input:{key}").sanitized
         else:

@@ -21,6 +21,7 @@ Complies with:
 from __future__ import annotations
 
 import abc
+from collections import OrderedDict
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -412,6 +413,34 @@ class MTLSAlertDestination(BaseAlertDestination):
             return False
 
 
+class _BoundedIdCache:
+    """Bounded FIFO/LRU id cache preserving set-like membership semantics."""
+
+    def __init__(self, max_size: int = 10_000):
+        self.max_size = max(1, int(max_size))
+        self._store: OrderedDict[str, None] = OrderedDict()
+
+    def add(self, item: str) -> None:
+        if item in self._store:
+            self._store.move_to_end(item)
+            return
+        self._store[item] = None
+        while len(self._store) > self.max_size:
+            self._store.popitem(last=False)
+
+    def __contains__(self, item: object) -> bool:
+        return item in self._store
+
+    def __len__(self) -> int:
+        return len(self._store)
+
+    def __iter__(self):
+        return iter(self._store)
+
+    def clear(self) -> None:
+        self._store.clear()
+
+
 class ReliableAlertDestination(BaseAlertDestination):
     """
     Loss-proof delivery wrapper (Month 3 / Week 9 Task 5).
@@ -443,6 +472,7 @@ class ReliableAlertDestination(BaseAlertDestination):
         max_attempts: int = 6,
         base_delay_seconds: float = 1.0,
         max_delay_seconds: float = 60.0,
+        max_delivered_cache: int = 10_000,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
     ):
@@ -452,6 +482,7 @@ class ReliableAlertDestination(BaseAlertDestination):
         self.max_attempts = max_attempts
         self.base_delay_seconds = base_delay_seconds
         self.max_delay_seconds = max_delay_seconds
+        self.max_delivered_cache = max(1, int(max_delivered_cache))
         self._clock = clock
         self._sleep = sleep
 
@@ -462,7 +493,7 @@ class ReliableAlertDestination(BaseAlertDestination):
         self.dlq_dir.mkdir(parents=True, exist_ok=True)
 
         self._lock = threading.RLock()
-        self._delivered_ids: set = set()
+        self._delivered_ids: _BoundedIdCache = _BoundedIdCache(max_size=self.max_delivered_cache)
         self._worker: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self.stats: Dict[str, int] = {
@@ -742,6 +773,11 @@ class AlertRouter:
         now = time.monotonic()
         key = f"{alert.camera_metadata.camera_id}:{alert.threat_classification}"
         with self._lock:
+            if len(self._recent_signatures) > 500:
+                cutoff = now - max(self.dedup_window_seconds, 1.0)
+                expired = [k for k, ts in self._recent_signatures.items() if ts < cutoff]
+                for k in expired:
+                    del self._recent_signatures[k]
             last_time = self._recent_signatures.get(key, 0.0)
             if now - last_time < self.dedup_window_seconds and alert.severity != "P1_CRITICAL":
                 self.total_dropped_dedup += 1

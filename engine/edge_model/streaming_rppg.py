@@ -35,6 +35,7 @@ class StreamingRppgDetector:
 
         self._buffer: deque = deque(maxlen=self.window_size)
         self._frames_since_calc: int = 0
+        self._sos: Optional[np.ndarray] = None
         self._last_result: Dict[str, Any] = self._warmup_response(0)
 
     # ------------------------------------------------------------------
@@ -191,16 +192,20 @@ class StreamingRppgDetector:
 
     def _bandpass(self, s: np.ndarray) -> np.ndarray:
         from scipy import signal as sp_signal  # local import to keep module importable without scipy
-        nyq = self.fps / 2.0
-        low = float(np.clip(0.7 / nyq, 1e-4, 0.9999))
-        high = float(np.clip(4.0 / nyq, 1e-4, 0.9999))
-        if low >= high:
+        if self._sos is None:
+            nyq = self.fps / 2.0
+            low = float(np.clip(0.7 / nyq, 1e-4, 0.9999))
+            high = float(np.clip(4.0 / nyq, 1e-4, 0.9999))
+            if low >= high:
+                self._sos = False
+            else:
+                self._sos = sp_signal.butter(3, [low, high], btype="bandpass", output="sos")
+        if self._sos is False:
             return s - s.mean()
-        sos = sp_signal.butter(3, [low, high], btype="bandpass", output="sos")
         padlen = min(15, len(s) - 1) if len(s) > 2 else 0
         if padlen <= 0:
             return s - s.mean()
-        return sp_signal.sosfiltfilt(sos, s, padlen=padlen)
+        return sp_signal.sosfiltfilt(self._sos, s, padlen=padlen)
 
     def _bpm_and_quality(self, pulse: np.ndarray) -> Tuple[float, float]:
         n = len(pulse)
