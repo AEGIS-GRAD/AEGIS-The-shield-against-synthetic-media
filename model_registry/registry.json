@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-20T21:27:01.531297+00:00",
+  "updated_at": "2026-12-20T21:48:37.973781+00:00",
   "active": {
     "image": "image@1.0.0-commfor",
     "detector_text": "detector_text@1.0.0-asis",
@@ -477,7 +477,7 @@
       },
       "calibration": {
         "path": "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.1.0.json",
-        "sha256": "53d2f66430147c208b0883117c718b858cbf97f966d735e4de37312950550330",
+        "sha256": "2da87038744d1e76d415a382f01a18bcf67652fdf866a094615495194d34733f",
         "calibrator_type": "temperature",
         "preferred_method": "temperature",
         "version": "2.1.0",

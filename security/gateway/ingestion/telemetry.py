@@ -610,6 +610,14 @@ async def inject_attack(
     )
     soc_state = ctrl.get_soc_state()
 
+    # Preserve legacy threat_type taxonomy expected by gateway tests while exposing trigger_type for SOC UI
+    legacy_threat_type_map = {
+        AttackTrigger.PRNU_SPLICE: "PRNU_TAMPERING",
+        AttackTrigger.HASH_CHAIN_BREAK: "HASH_MISMATCH",
+        AttackTrigger.REPLAY: "REPLAY",
+        AttackTrigger.DEEPFAKE_BREACH: "DEEPFAKE_BREACH",
+    }
+
     # Broadcast event directly to telemetry hub so SSE clients update immediately
     event = {
         "event": "QUARANTINE_TRIGGERED",
@@ -617,7 +625,7 @@ async def inject_attack(
         "camera_id": body.camera_id,
         "seq": attack_seq,
         "status": "COMPROMISED" if profile == "prod" else "AUDIT_WARNING",
-        "threat_type": trig.value,
+        "threat_type": legacy_threat_type_map[trig],
         "trigger_type": trig.value,
         "quarantine_state": soc_state["state"],
         "triggered_at_utc": soc_state["triggered_at_utc"],

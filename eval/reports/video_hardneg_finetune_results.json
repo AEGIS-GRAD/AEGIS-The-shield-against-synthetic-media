@@ -7,7 +7,7 @@
   "finetuned_sha256": "726aead1aaa748a3e65c1f55e082096fea89a5c65019855a0a9bc0cf043e8a99",
   "finetuned_size_bytes": 16327706,
   "calibrator_path": "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.1.0.json",
-  "calibrator_sha256": "53d2f66430147c208b0883117c718b858cbf97f966d735e4de37312950550330",
+  "calibrator_sha256": "2da87038744d1e76d415a382f01a18bcf67652fdf866a094615495194d34733f",
   "calibrator": {
     "schema_version": "1.0",
     "modality": "video",

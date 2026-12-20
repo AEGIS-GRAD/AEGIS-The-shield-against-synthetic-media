@@ -575,20 +575,31 @@ def fit_temperature_calibrator(
     uncal_ece = round(_ece(probs, labels), 4)
     cal_ece = round(_ece(cal_probs, labels), 4)
 
+    fitted_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
     payload = {
-        "schema_version": "1.0",
-        "modality": "video",
-        "detector": "video-classifier",
-        "method": "temperature",
-        "version": "2.1.0",
+        "schema_version": "2.0",
+        "calibrator_version": "2.1.0",
+        "calibrator_type": "temperature",
+        "name": "temperature",
         "temperature": round(best_t, 6),
-        "params": {"temperature": round(best_t, 6)},
-        "source": "heldout_real",
-        "checkpoint_sha256": checkpoint_sha256,
-        "n_samples": int(len(val_rows)),
-        "uncalibrated_ece": uncal_ece,
-        "calibrated_ece": cal_ece,
-        "fitted_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "input_is_probability": True,
+        "is_fitted": True,
+        "metadata": {
+            "source": "heldout_real",
+            "calibrator_version": "2.1.0",
+            "detector_id": "video-classifier",
+            "registry_entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+            "model_version": "efficientnet-b0-df40-hardneg-v2.1",
+            "checkpoint_path": "detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth",
+            "checkpoint_sha256": checkpoint_sha256,
+            "adapter_path": None,
+            "adapter_sha256": None,
+            "dataset": "df40_hardneg_wav2lip_lowlight_val_heldout",
+            "num_samples": int(len(val_rows)),
+            "uncalibrated_ece": uncal_ece,
+            "calibrated_ece": cal_ece,
+            "fitted_at_utc": fitted_at,
+        },
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
