@@ -166,6 +166,9 @@ services:
       - NEXT_PUBLIC_GATEWAY_URL=http://localhost:8081
       - NEXT_PUBLIC_ORCHESTRATOR_URL=http://localhost:8000
       - ORCHESTRATOR_URL=http://orchestrator:8000
+      - INGESTION_TELEMETRY_URL=http://ingestion:8444
+      - AEGIS_SOC_TOKEN=${AEGIS_SOC_TOKEN:-}
+      - AEGIS_TELEMETRY_INJECT_TOKEN=${AEGIS_TELEMETRY_INJECT_TOKEN:-}
       - NPM_CONFIG_CACHE=/tmp/.npm
     networks:
       - aegis_net
@@ -501,6 +504,8 @@ services:
       # a verbatim replay of any earlier session from a valid camera cert.
       - AEGIS_SESSION_BINDING=${AEGIS_SESSION_BINDING:-enforce}
       - AEGIS_TELEMETRY_INJECT_TOKEN=${AEGIS_TELEMETRY_INJECT_TOKEN:-}
+      - AEGIS_SOC_TOKEN=${AEGIS_SOC_TOKEN:-}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:-}
       - AEGIS_LIVE_INFERENCE=${AEGIS_LIVE_INFERENCE:-1}
       - AEGIS_LIVE_INFERENCE_OVERRIDE_REASON=${AEGIS_LIVE_INFERENCE_OVERRIDE_REASON:-}
     networks:

@@ -32,6 +32,7 @@ import { Chip, ConfidenceMeter, PageHeader, Panel } from "@/components/aegis/ui"
 import { ComingSoon } from "@/components/aegis/ComingSoon";
 import { cn } from "@/lib/utils";
 import LiveAlertDetailModal from "@/components/LiveAlertDetailModal";
+import LiveQuarantinePanel from "@/components/live/LiveQuarantinePanel";
 
 type Cam = (typeof cameras)[number] | {
   id: string;
@@ -81,7 +82,7 @@ export default function LivePage() {
     if (next) {
       try {
         setInjectFeedback("Injecting attack...");
-        const res = await fetch("http://localhost:8444/telemetry/inject", {
+        const res = await fetch("/api/live/inject", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ attack_type: "prnu_splice", camera_id: sel.id || "camera-001", frames: 30 }),
@@ -617,6 +618,9 @@ export default function LivePage() {
           </ul>
         </Panel>
       </div>
+
+      {/* SOC Live Quarantine & N-Frame Loop Panel (SSE-driven) */}
+      <LiveQuarantinePanel selectedCameraId={sel.id} />
 
       {/* Fused Alert Detail Modal for Live Surveillance */}
       {activeAlert && (

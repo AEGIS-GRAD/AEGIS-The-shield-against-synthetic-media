@@ -304,6 +304,11 @@ class StreamQuarantineController:
         self.total_alerts: int = 0
         self.total_transitions: int = 0
 
+        # SOC-only sealed latest real frame snapshot (NEVER exposed on attacker plane)
+        self._last_real_frame: Optional[BufferedFrame] = None
+        self._last_real_frame_is_malicious: bool = False
+        self._last_real_incident_id: Optional[str] = None
+
     def _append_bounded(self, target: List[Any], item: Any) -> None:
         target.append(item)
         if len(target) > self.max_audit_history:
@@ -378,6 +383,8 @@ class StreamQuarantineController:
                     height=height,
                 )
                 self._warmup_fallback.append(buf_frame)
+                self._last_real_frame = buf_frame
+                self._last_real_frame_is_malicious = False
                 self._last_warmup_seq = seq
                 self._last_warmup_ts = ts
                 return AttackerFacingFrame(
@@ -430,6 +437,17 @@ class StreamQuarantineController:
             seq = int(sequence_number)
             ts = int(timestamp_ms)
             if self.state == QuarantineState.QUARANTINED:
+                raw_q = bytes(frame_bytes)
+                if raw_q and len(raw_q) <= self.max_memory_bytes:
+                    self._last_real_frame = BufferedFrame(
+                        sequence_number=seq,
+                        timestamp_ms=ts,
+                        frame_bytes=raw_q,
+                        frame_sha256=hashlib.sha256(raw_q).hexdigest(),
+                        width=width,
+                        height=height,
+                    )
+                    self._last_real_frame_is_malicious = False
                 seq_monotonic = self._last_clean_seq is None or seq > self._last_clean_seq
                 ts_monotonic = self._last_clean_ts is None or ts >= self._last_clean_ts
                 checks_ok = verification is None or verification.all_checks_passed()[0]
@@ -479,6 +497,9 @@ class StreamQuarantineController:
                 width=width,
                 height=height,
             )
+            if raw and len(raw) <= self.max_memory_bytes:
+                self._last_real_frame = buf_frame
+                self._last_real_frame_is_malicious = False
             if self.ring_buffer.push(
                 buf_frame,
                 chain_hash=chain_hash or frame_sha,
@@ -530,6 +551,17 @@ class StreamQuarantineController:
             seq_i = int(sequence_number)
             if self._last_clean_seq is None or seq_i > self._last_clean_seq:
                 self._last_clean_seq = seq_i
+            raw_mal = bytes(malicious_frame_bytes)
+            bounded_mal = raw_mal[: self.max_memory_bytes] if raw_mal else b""
+            self._last_real_frame = BufferedFrame(
+                sequence_number=seq_i,
+                timestamp_ms=int(timestamp_ms),
+                frame_bytes=bounded_mal,
+                frame_sha256=frame_sha,
+                width=width,
+                height=height,
+            )
+            self._last_real_frame_is_malicious = True
 
             if not already_quarantined:
                 snap: Tuple[BufferedFrame, ...] = ()
@@ -670,6 +702,7 @@ class StreamQuarantineController:
             if incident_id:
                 self.total_incidents += 1
                 self._append_bounded(self.vault_incident_ids, incident_id)
+                self._last_real_incident_id = incident_id
             if alert_id:
                 self.total_alerts += 1
                 self._append_bounded(self.alert_ids, alert_id)
@@ -755,9 +788,43 @@ class StreamQuarantineController:
             self._append_bounded(self.transitions, tr)
             return tr
 
+    def get_soc_real_frame(self) -> Optional[Dict[str, Any]]:
+        """
+        SOC-only accessor for the latest sealed real camera frame.
+        Strictly isolated from the attacker-facing ``/live/frame/{camera_id}`` plane.
+        """
+        with self._lock:
+            frame = self._last_real_frame
+            if frame is None:
+                frame = self.ring_buffer.latest() or (
+                    self._warmup_fallback[-1] if self._warmup_fallback else None
+                )
+            if frame is None:
+                return None
+            return {
+                "camera_id": self.camera_id,
+                "soc_only": True,
+                "state": self.state.value,
+                "is_quarantined": self.state == QuarantineState.QUARANTINED,
+                "is_malicious": self._last_real_frame_is_malicious,
+                "trigger_type": self.trigger_type.value if self.trigger_type else None,
+                "triggered_at_utc": self.triggered_at_utc,
+                "vault_incident_id": (
+                    self._last_real_incident_id
+                    or (self.vault_incident_ids[-1] if self.vault_incident_ids else None)
+                ),
+                "sequence_number": frame.sequence_number,
+                "timestamp_ms": frame.timestamp_ms,
+                "frame_sha256": frame.frame_sha256,
+                "frame_data_hex": frame.frame_bytes.hex(),
+                "width": frame.width,
+                "height": frame.height,
+            }
+
     def get_soc_state(self) -> Dict[str, Any]:
         """SOC-only diagnostic view of the camera's quarantine state machine."""
         with self._lock:
+            real_frame = self._last_real_frame
             return {
                 "camera_id": self.camera_id,
                 "soc_only": True,
@@ -770,6 +837,9 @@ class StreamQuarantineController:
                 "loop_frame_hashes": [f.frame_sha256 for f in self._loop_snapshot],
                 "ring_buffer_size": len(self.ring_buffer),
                 "ring_buffer": self.verified_ring_buffer.get_stats(),
+                "latest_real_frame_seq": real_frame.sequence_number if real_frame else None,
+                "latest_real_frame_sha256": real_frame.frame_sha256 if real_frame else None,
+                "latest_real_frame_is_malicious": self._last_real_frame_is_malicious,
                 "consecutive_clean_frames": self.consecutive_clean_frames,
                 "release_clean_frames": self.release_clean_frames,
                 "effective_release_clean_frames": self._effective_release_clean_frames_locked(),

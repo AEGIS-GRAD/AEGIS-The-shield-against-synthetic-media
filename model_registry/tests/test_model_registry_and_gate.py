@@ -160,7 +160,7 @@ def test_seeded_registry_schema_and_weights_manifest_consistency():
 
     for det_name, eid in registry.data["active"].items():
         cal = entries[eid]["calibration"]
-        assert cal.get("version") == "2.0.0", (det_name, cal)
+        assert str(cal.get("version", "")).startswith("2."), (det_name, cal)
         assert cal.get("source") == "heldout_real", (det_name, cal)
 
     cals = {c["calibrator_id"]: c for c in registry.list_calibrators()}

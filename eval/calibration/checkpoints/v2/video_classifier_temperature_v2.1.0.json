@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "modality": "video",
+  "detector": "video-classifier",
+  "method": "temperature",
+  "version": "2.1.0",
+  "temperature": 0.74,
+  "params": {
+    "temperature": 0.74
+  },
+  "source": "heldout_real",
+  "checkpoint_sha256": "726aead1aaa748a3e65c1f55e082096fea89a5c65019855a0a9bc0cf043e8a99",
+  "n_samples": 342,
+  "uncalibrated_ece": 0.0959,
+  "calibrated_ece": 0.053,
+  "fitted_at": "2026-12-20T21:22:59.827768+00:00"
+}
