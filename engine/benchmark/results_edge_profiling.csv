@@ -1,4 +1,3 @@
-configuration,precision,kernel_fusion,latency_b1_ms,window_16f_ms,realtime_ratio,throughput_b16_fps,peak_ram_mb,eer,status,emulation_tag
-Video Swin-Tiny FP32 (Baseline),FP32,Disabled,12.3,340.64,1.2774,70.8,281.88,0.052,FAIL,[EMULATION - EDGE CAPPED]
-Video Swin-Tiny INT8 (Quantized),INT8,Disabled,15.3,373.52,1.4007,60.6,294.81,0.055,FAIL,[EMULATION - EDGE CAPPED]
-Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,6.18,217.34,0.815,172.5,291.0,0.055,PASS (RTR <= 1.0),[EMULATION - EDGE CAPPED]
+configuration,precision,kernel_fusion,latency_b1_ms,window_16f_ms,p50_window_ms,p95_window_ms,spatial_mean_ms,rppg_mean_ms,realtime_ratio,throughput_b16_fps,peak_throughput_fps,peak_ram_mb,eer,spatial_ai_eer,n_eval_windows,status,emulation_tag,source_scores_csv,source_sample_video
+Video Swin-Tiny INT8 (Quantized),INT8,Disabled,1073.65,1002.72,1002.72,1015.04,973.35,29.36,3.7602,15.2,16.6,5168.44,0.0,0.3304,136,FAIL (RTR > 1.0),[EMULATION - HOST CPU],eval/reports/surveillance_benchmark_windows.csv,web/public/sample_videos/authentic_feed.mp4
+Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,492.28,598.36,598.36,607.83,554.27,44.08,2.2438,34.1,38.9,4049.43,0.0,0.3304,136,FAIL (RTR > 1.0),[EMULATION - HOST CPU],eval/reports/surveillance_benchmark_windows.csv,web/public/sample_videos/authentic_feed.mp4

@@ -10,7 +10,25 @@ from typing import Dict, List, Tuple, Any, Optional
 
 import cv2
 import numpy as np
-from tabulate import tabulate
+
+try:
+    from tabulate import tabulate as _tabulate
+except ImportError:
+    _tabulate = None
+
+
+def _format_github_table(rows: List[List[Any]], headers: List[str]) -> str:
+    if _tabulate is not None:
+        return _tabulate(rows, headers=headers, tablefmt="github")
+    str_rows = [[str(c) for c in r] for r in rows]
+    widths = [max(len(headers[i]), *(len(r[i]) for r in str_rows)) for i in range(len(headers))]
+    hdr_line = "| " + " | ".join(headers[i].ljust(widths[i]) for i in range(len(headers))) + " |"
+    sep_line = "|-" + "-|-".join("-" * widths[i] for i in range(len(headers))) + "-|"
+    body_lines = [
+        "| " + " | ".join(r[i].ljust(widths[i]) for i in range(len(headers))) + " |"
+        for r in str_rows
+    ]
+    return "\n".join([hdr_line, sep_line, *body_lines])
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENGINE_DIR = Path(__file__).resolve().parents[1]
@@ -54,7 +72,9 @@ DUAL_MODEL_RESULTS_PATH = REPO_ROOT / "engine" / "benchmark" / "results_dual_mod
 def compute_eer(labels: np.ndarray, scores: np.ndarray) -> float:
     """Computes Equal Error Rate (EER) given true labels (0/1) and predicted scores [0.0, 1.0]."""
     if len(labels) == 0 or len(np.unique(labels)) < 2:
-        return 0.0
+        raise ValueError(
+            "compute_eer requires non-empty ground-truth labels containing both classes (0 and 1)."
+        )
 
     thresholds = np.linspace(0.0, 1.0, 101)
     far_list = []
@@ -85,26 +105,35 @@ def compute_eer(labels: np.ndarray, scores: np.ndarray) -> float:
 def compute_accuracy(labels: np.ndarray, scores: np.ndarray) -> float:
     """Computes binary classification accuracy percentage given true labels (0/1) and predicted scores."""
     if len(labels) == 0 or len(scores) == 0:
-        return 0.0
+        raise ValueError("compute_accuracy requires non-empty labels and scores.")
     preds = (scores >= 0.5).astype(int)
     return float(np.mean(preds == labels) * 100.0)
 
 
-def load_video_dataset(limit: int = 50) -> List[Tuple[Path, int]]:
-    """Loads video sample paths and integer labels (1=fake, 0=real) from manifest."""
+def load_video_dataset(limit: int = 50, manifest_path: Path = MANIFEST_PATH) -> List[Tuple[Path, int]]:
+    """Loads video sample paths and integer labels (1=fake, 0=real) from manifest. Fails closed if missing."""
+    if not manifest_path.is_file():
+        raise FileNotFoundError(
+            f"Required video benchmark manifest not found at {manifest_path}. "
+            "Refusing to run without real staged evaluation videos."
+        )
     samples: List[Tuple[Path, int]] = []
-    if MANIFEST_PATH.exists():
-        with open(MANIFEST_PATH, "r", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                if row.get("modality") == "video":
-                    file_path = REPO_ROOT / row["sample_path"]
-                    label_str = row.get("true_label", "").lower()
-                    if file_path.exists() and label_str in ("real", "fake"):
-                        label_val = 1 if label_str == "fake" else 0
-                        samples.append((file_path, label_val))
-                        if len(samples) >= limit:
-                            break
+    with open(manifest_path, "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            if row.get("modality") == "video":
+                file_path = REPO_ROOT / row["sample_path"]
+                label_str = row.get("true_label", "").lower()
+                if file_path.exists() and label_str in ("real", "fake"):
+                    label_val = 1 if label_str == "fake" else 0
+                    samples.append((file_path, label_val))
+                    if len(samples) >= limit:
+                        break
+    if not samples:
+        raise RuntimeError(
+            f"No existing video files resolved from {manifest_path}. "
+            "Refusing to fall back to synthetic frames."
+        )
     return samples
 
 
@@ -166,10 +195,6 @@ def run_full_benchmark():
     samples = load_video_dataset(limit=10)
     logger.info(f"Loaded {len(samples)} video samples for benchmarking.")
 
-    if not samples:
-        logger.error("No valid video samples found for benchmark.")
-        return
-
     # Preprocess all video frames once to measure pure model inference speed fairly across backends
     logger.info("Preprocessing video frames...")
     preprocessor = VideoPreprocessor(target_size=(224, 224))
@@ -208,7 +233,7 @@ def run_full_benchmark():
         for r in results
     ]
 
-    table_str = tabulate(rows, headers=headers, tablefmt="github")
+    table_str = _format_github_table(rows, headers=headers)
 
     report = (
         "=====================================================================\n"
@@ -369,6 +394,7 @@ def run_surveillance_benchmark() -> None:
       - Baseline: Video Swin-Tiny spatiotemporal classifier only
       - Dual-model: Video Swin-Tiny + Streaming rPPG (fused 60/40)
 
+    Fails closed if real video samples are absent (synthetic smoke-test fallback removed).
     Outputs a report table and saves to engine/benchmark/results_dual_model.txt.
     """
     logger.info("=" * 65)
@@ -376,135 +402,17 @@ def run_surveillance_benchmark() -> None:
     logger.info("=" * 65)
 
     samples = load_video_dataset(limit=10)
-    if not samples:
-        logger.error(
-            "No video samples found in eval_manifest.csv.\n"
-            "Make sure eval/data/eval_manifest.csv exists and "
-            "points to real video files (run eval/scripts/make_subset.py first).\n"
-            "Running with SYNTHETIC data for smoke-test..."
-        )
-        # --- Smoke-test with synthetic numpy videos ---
-        _run_synthetic_smoke_test()
-        return
-
     logger.info("Loaded %d video samples. Running dual-model benchmark...", len(samples))
     metrics = benchmark_surveillance_dual_model(samples, fps=30.0)
 
     _print_and_save_surveillance_report(metrics)
 
 
-def _run_synthetic_smoke_test() -> None:
-    """Runs a quick smoke-test using synthetic numpy frames (no real videos needed).
-
-    Generates 10 fake 'videos' of 60 frames each at 30fps and verifies the
-    dual-model pipeline runs without errors, producing valid score ranges.
-    """
-    logger.info("Generating synthetic frames for smoke-test (10 videos × 60 frames)...")
-
-    rng = np.random.default_rng(42)
-    NUM_VIDEOS = 10
-    FRAMES_PER_VIDEO = 240  # 8.0 seconds @ 30 FPS (ensures 6-sec warmup completes)
-    FPS = 30.0
-
-    spatial_detector = SlidingWindowDetector(backend="pytorch", window_size=16, stride=8)
-    rppg_detector = StreamingRppgDetector(fps=FPS, window_seconds=6.0, stride_frames=15)
-
-    _IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-    _IMAGENET_STD  = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-
-    all_fused: List[float] = []
-    all_spatial: List[float] = []
-    labels: List[int] = []
-    rppg_active = 0
-    total_frames = 0
-    total_time_s = 0.0
-
-    for vid_idx in range(NUM_VIDEOS):
-        rppg_detector.reset()
-        # Alternate real (0) vs fake (1)
-        is_fake = (vid_idx % 2 == 1)
-        labels.append(1 if is_fake else 0)
-        frame_scores_fused: List[float] = []
-        frame_scores_spatial: List[float] = []
-
-        for frame_i in range(FRAMES_PER_VIDEO):
-            start = time.perf_counter()
-
-            # Synthetic BGR frame (224×224)
-            if is_fake:
-                frame_bgr = rng.integers(50, 200, (224, 224, 3), dtype=np.uint8)
-            else:
-                # Realistic face-like skin tone with heartbeat micro-variation
-                t = frame_i / FPS
-                hz = 72 / 60.0
-                r = int(np.clip(150 + 5 * np.sin(2 * np.pi * hz * t), 0, 255))
-                g = int(np.clip(100 + 3 * np.sin(2 * np.pi * hz * t + 0.1), 0, 255))
-                b = int(np.clip(80  + 2 * np.sin(2 * np.pi * hz * t + 0.2), 0, 255))
-                frame_bgr = np.full((224, 224, 3), [b, g, r], dtype=np.uint8)
-
-            # Spatial classifier input
-            rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-            normed = ((rgb - _IMAGENET_MEAN) / _IMAGENET_STD).transpose(2, 0, 1)
-            spatial_raw = spatial_detector.push_frame(normed)
-            spatial_score = spatial_raw if spatial_raw is not None else 0.5
-
-            # rPPG input (use center crop as "face")
-            mean_rgb = frame_bgr.reshape(-1, 3).mean(axis=0)[[2, 1, 0]].astype(np.float32)  # BGR→RGB order
-            rppg_result = rppg_detector.process_frame(mean_rgb, face_detected=True)
-            rppg_score = rppg_result.get("score")
-            rppg_status = rppg_result.get("status", "")
-
-            # Fusion
-            if rppg_score is not None:
-                fused = float(np.clip(0.6 * spatial_score + 0.4 * rppg_score, 0.0, 1.0))
-                rppg_active += 1
-            else:
-                fused = float(np.clip(spatial_score, 0.0, 1.0))
-
-            elapsed = time.perf_counter() - start
-            total_time_s += elapsed
-            total_frames += 1
-            frame_scores_fused.append(fused)
-            frame_scores_spatial.append(spatial_score)
-
-        all_fused.append(float(np.mean(frame_scores_fused)))
-        all_spatial.append(float(np.mean(frame_scores_spatial)))
-
-    avg_latency_ms: float = 0.0
-    rppg_pct: float = 0.0
-    throughput_fps: float = 0.0
-
-    if total_frames > 0:
-        avg_latency_ms = float(total_time_s / total_frames * 1000.0)
-        rppg_pct = float(rppg_active / total_frames * 100.0)
-
-    if total_time_s > 0:
-        throughput_fps = float(total_frames / total_time_s)
-
-    labels_arr = np.array(labels)
-    fused_arr = np.array(all_fused)
-    spatial_arr = np.array(all_spatial)
-
-    metrics = {
-        "videos": NUM_VIDEOS,
-        "total_frames": total_frames,
-        "avg_latency_ms": round(avg_latency_ms, 2),
-        "throughput_fps": round(throughput_fps, 1),
-        "accuracy_fused": round(compute_accuracy(labels_arr, fused_arr), 1),
-        "accuracy_spatial_only": round(compute_accuracy(labels_arr, spatial_arr), 1),
-        "eer_fused": round(compute_eer(labels_arr, fused_arr), 1),
-        "eer_spatial_only": round(compute_eer(labels_arr, spatial_arr), 1),
-        "rppg_engagement_pct": round(rppg_pct, 1),
-    }
-    _print_and_save_surveillance_report(metrics, smoke_test=True)
-
-
 def _print_and_save_surveillance_report(
     metrics: Dict[str, Any],
-    smoke_test: bool = False,
 ) -> None:
     """Formats and prints the surveillance benchmark report."""
-    mode_note = "(SMOKE-TEST — synthetic simulated streams)" if smoke_test else "(FaceForensics++ subset)"
+    mode_note = "(FaceForensics++ subset — measured)"
 
     comparison_rows = [
         [
@@ -526,7 +434,7 @@ def _print_and_save_surveillance_report(
     ]
 
     headers = ["Pipeline", "Accuracy", "EER", "Avg Latency", "Throughput", "rPPG Active"]
-    table_str = tabulate(comparison_rows, headers=headers, tablefmt="github")
+    table_str = _format_github_table(comparison_rows, headers=headers)
 
     report = (
         "=====================================================================\n"
