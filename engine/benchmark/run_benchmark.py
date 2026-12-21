@@ -38,28 +38,39 @@ for _p in [str(REPO_ROOT), str(ENGINE_DIR), str(VC_DIR)]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-try:
-    from preprocess import VideoPreprocessor  # type: ignore[import-not-found,import-untyped]
-except Exception:
-    import importlib.util
-    _spec = importlib.util.spec_from_file_location("vc_preprocess", str(VC_DIR / "preprocess.py"))
-    if _spec and _spec.loader:
-        _mod = importlib.util.module_from_spec(_spec)
-        _spec.loader.exec_module(_mod)
-        VideoPreprocessor = _mod.VideoPreprocessor  # type: ignore[assignment]
-    else:
-        VideoPreprocessor = None  # type: ignore[assignment,misc]
+def _load_video_preprocessor():
+    try:
+        from preprocess import VideoPreprocessor  # type: ignore[import-not-found,import-untyped]
+        return VideoPreprocessor
+    except Exception:
+        import importlib.util
+        _spec = importlib.util.spec_from_file_location("vc_preprocess", str(VC_DIR / "preprocess.py"))
+        if _spec and _spec.loader:
+            _mod = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(_mod)
+            return _mod.VideoPreprocessor
+        raise ImportError(f"Could not load VideoPreprocessor from {VC_DIR / 'preprocess.py'}")
 
-try:
-    from engine.edge_model.sliding_window import SlidingWindowDetector
-    from engine.edge_model.build_edge_model import DEFAULT_WEIGHTS_PATH
-    from engine.edge_model.export_onnx import FP32_ONNX_PATH, INT8_ONNX_PATH, run_export_pipeline
-    from engine.edge_model.streaming_rppg import StreamingRppgDetector  # Role 5
-except ImportError:
-    from edge_model.sliding_window import SlidingWindowDetector  # type: ignore[no-redef]
-    from edge_model.build_edge_model import DEFAULT_WEIGHTS_PATH  # type: ignore[no-redef]
-    from edge_model.export_onnx import FP32_ONNX_PATH, INT8_ONNX_PATH, run_export_pipeline  # type: ignore[no-redef]
-    from edge_model.streaming_rppg import StreamingRppgDetector  # type: ignore[no-redef]
+
+def _load_edge_components():
+    try:
+        from engine.edge_model.sliding_window import SlidingWindowDetector
+        from engine.edge_model.build_edge_model import DEFAULT_WEIGHTS_PATH
+        from engine.edge_model.export_onnx import FP32_ONNX_PATH, INT8_ONNX_PATH, run_export_pipeline
+        from engine.edge_model.streaming_rppg import StreamingRppgDetector  # Role 5
+    except ImportError:
+        from edge_model.sliding_window import SlidingWindowDetector  # type: ignore[no-redef]
+        from edge_model.build_edge_model import DEFAULT_WEIGHTS_PATH  # type: ignore[no-redef]
+        from edge_model.export_onnx import FP32_ONNX_PATH, INT8_ONNX_PATH, run_export_pipeline  # type: ignore[no-redef]
+        from edge_model.streaming_rppg import StreamingRppgDetector  # type: ignore[no-redef]
+    return (
+        SlidingWindowDetector,
+        DEFAULT_WEIGHTS_PATH,
+        FP32_ONNX_PATH,
+        INT8_ONNX_PATH,
+        run_export_pipeline,
+        StreamingRppgDetector,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +153,7 @@ def benchmark_backend(
     preprocessed_dataset: List[Tuple[List[Any], int]],
 ) -> Dict[str, Any]:
     """Runs latency and accuracy benchmark for a specific backend."""
+    SlidingWindowDetector = _load_edge_components()[0]
     detector = SlidingWindowDetector(backend=backend, window_size=16, stride=8)
 
     total_frames = 0
@@ -189,6 +201,16 @@ def get_file_size_mb(path: Path) -> float:
 
 def run_full_benchmark():
     """Runs export pipeline, preprocesses video subset, and executes 3-backend benchmark."""
+    (
+        _SlidingWindowDetector,
+        DEFAULT_WEIGHTS_PATH,
+        FP32_ONNX_PATH,
+        INT8_ONNX_PATH,
+        run_export_pipeline,
+        _StreamingRppgDetector,
+    ) = _load_edge_components()
+    VideoPreprocessor = _load_video_preprocessor()
+
     logger.info("Ensuring ONNX models are exported and quantized...")
     run_export_pipeline()
 
@@ -292,6 +314,7 @@ def benchmark_surveillance_dual_model(
     Returns metrics dict with latency, throughput, accuracy, EER,
     and rPPG engagement rate (% of frames where rPPG was active, not warming up).
     """
+    SlidingWindowDetector, _, _, _, _, StreamingRppgDetector = _load_edge_components()
     spatial_detector = SlidingWindowDetector(backend="pytorch", window_size=16, stride=8)
     rppg_detector = StreamingRppgDetector(fps=fps, window_seconds=6.0, stride_frames=15)
 
