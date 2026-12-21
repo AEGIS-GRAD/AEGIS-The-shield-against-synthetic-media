@@ -1,169 +1,202 @@
 {
   "target_far": 0.01,
+  "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv",
   "checkpoints": {
-    "baseline_ep10": {
-      "name": "EfficientNet-B0 (FF++ Epoch 10 Checkpoint)",
-      "path": "detectors/video-classifier/models/efficientnet_b0_ffpp_ckpt_ep10.pth",
+    "baseline_2.0.0_df40": {
+      "name": "EfficientNet-B0 (DF40 Baseline v2.0.0)",
+      "path": "detectors/video-classifier/models/efficientnet_b0_df40_finetuned.pth",
+      "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv",
       "evaluations": {
-        "FaceForensics++": {
-          "dataset": "FaceForensics++",
+        "FFpp-DF40-Seen": {
+          "dataset": "FFpp-DF40-Seen",
           "is_seen": true,
-          "sample_count": 100,
-          "auc": 1.0,
-          "dr_at_1pct_far": 1.0,
-          "dr_at_1pct_far_pct": "100.0%",
-          "operating_thresh": 0.6415
+          "sample_count": 439,
+          "real_count": 199,
+          "fake_count": 240,
+          "auc": 0.9974,
+          "dr_at_1pct_far": 0.9417,
+          "dr_at_1pct_far_pct": "94.17%",
+          "operating_thresh": 0.595,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         },
-        "Celeb-DF-v2": {
-          "dataset": "Celeb-DF-v2",
+        "DF40-LOMO-Wav2Lip": {
+          "dataset": "DF40-LOMO-Wav2Lip",
           "is_seen": false,
-          "sample_count": 100,
-          "auc": 0.9544,
-          "dr_at_1pct_far": 0.78,
-          "dr_at_1pct_far_pct": "78.0%",
-          "operating_thresh": 0.5381
+          "sample_count": 473,
+          "real_count": 199,
+          "fake_count": 274,
+          "auc": 0.8614,
+          "dr_at_1pct_far": 0.1168,
+          "dr_at_1pct_far_pct": "11.68%",
+          "operating_thresh": 0.5892,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         },
-        "Wild-Deepfake": {
-          "dataset": "Wild-Deepfake",
+        "DF40-LOMO-UniFace": {
+          "dataset": "DF40-LOMO-UniFace",
           "is_seen": false,
-          "sample_count": 100,
-          "auc": 0.8768,
-          "dr_at_1pct_far": 0.46,
-          "dr_at_1pct_far_pct": "46.0%",
-          "operating_thresh": 0.6466
+          "sample_count": 312,
+          "real_count": 199,
+          "fake_count": 113,
+          "auc": 0.9999,
+          "dr_at_1pct_far": 0.9912,
+          "dr_at_1pct_far_pct": "99.12%",
+          "operating_thresh": 0.8496,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         },
-        "DF40": {
-          "dataset": "DF40",
+        "Low-Light-Optical-OOD": {
+          "dataset": "Low-Light-Optical-OOD",
           "is_seen": false,
-          "sample_count": 160,
-          "auc": 0.9414,
-          "dr_at_1pct_far": 0.5875,
-          "dr_at_1pct_far_pct": "58.75%",
-          "operating_thresh": 0.5984
-        },
-        "Deepfake-Eval-2024": {
-          "dataset": "Deepfake-Eval-2024",
-          "is_seen": false,
-          "sample_count": 100,
-          "auc": 0.8024,
-          "dr_at_1pct_far": 0.34,
-          "dr_at_1pct_far_pct": "34.0%",
-          "operating_thresh": 0.6728
+          "sample_count": 299,
+          "real_count": 149,
+          "fake_count": 150,
+          "auc": 0.776,
+          "dr_at_1pct_far": 0.2067,
+          "dr_at_1pct_far_pct": "20.67%",
+          "operating_thresh": 0.9076,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         }
       }
     },
-    "finetuned": {
-      "name": "EfficientNet-B0 (AEGIS Fine-Tuned Checkpoint)",
-      "path": "detectors/video-classifier/models/efficientnet_b0_ffpp_finetuned.pth",
+    "finetuned_2.1.0_hardneg": {
+      "name": "EfficientNet-B0 (Hard-Negative Fine-Tuned v2.1.0)",
+      "path": "detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth",
+      "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv",
       "evaluations": {
-        "FaceForensics++": {
-          "dataset": "FaceForensics++",
+        "FFpp-DF40-Seen": {
+          "dataset": "FFpp-DF40-Seen",
           "is_seen": true,
-          "sample_count": 100,
+          "sample_count": 439,
+          "real_count": 199,
+          "fake_count": 240,
+          "auc": 0.9938,
+          "dr_at_1pct_far": 0.9542,
+          "dr_at_1pct_far_pct": "95.42%",
+          "operating_thresh": 0.3909,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
+        },
+        "DF40-LOMO-Wav2Lip": {
+          "dataset": "DF40-LOMO-Wav2Lip",
+          "is_seen": false,
+          "sample_count": 473,
+          "real_count": 199,
+          "fake_count": 274,
+          "auc": 0.9993,
+          "dr_at_1pct_far": 0.9927,
+          "dr_at_1pct_far_pct": "99.27%",
+          "operating_thresh": 0.3789,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
+        },
+        "DF40-LOMO-UniFace": {
+          "dataset": "DF40-LOMO-UniFace",
+          "is_seen": false,
+          "sample_count": 312,
+          "real_count": 199,
+          "fake_count": 113,
           "auc": 1.0,
           "dr_at_1pct_far": 1.0,
           "dr_at_1pct_far_pct": "100.0%",
-          "operating_thresh": 0.781
+          "operating_thresh": 0.674,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         },
-        "Celeb-DF-v2": {
-          "dataset": "Celeb-DF-v2",
+        "Low-Light-Optical-OOD": {
+          "dataset": "Low-Light-Optical-OOD",
           "is_seen": false,
-          "sample_count": 100,
-          "auc": 1.0,
-          "dr_at_1pct_far": 1.0,
-          "dr_at_1pct_far_pct": "100.0%",
-          "operating_thresh": 0.5617
-        },
-        "Wild-Deepfake": {
-          "dataset": "Wild-Deepfake",
-          "is_seen": false,
-          "sample_count": 100,
-          "auc": 1.0,
-          "dr_at_1pct_far": 1.0,
-          "dr_at_1pct_far_pct": "100.0%",
-          "operating_thresh": 0.462
-        },
-        "DF40": {
-          "dataset": "DF40",
-          "is_seen": false,
-          "sample_count": 160,
-          "auc": 1.0,
-          "dr_at_1pct_far": 1.0,
-          "dr_at_1pct_far_pct": "100.0%",
-          "operating_thresh": 0.5119
-        },
-        "Deepfake-Eval-2024": {
-          "dataset": "Deepfake-Eval-2024",
-          "is_seen": false,
-          "sample_count": 100,
-          "auc": 0.996,
-          "dr_at_1pct_far": 0.92,
-          "dr_at_1pct_far_pct": "92.0%",
-          "operating_thresh": 0.4866
+          "sample_count": 299,
+          "real_count": 149,
+          "fake_count": 150,
+          "auc": 0.9487,
+          "dr_at_1pct_far": 0.5933,
+          "dr_at_1pct_far_pct": "59.33%",
+          "operating_thresh": 0.6562,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         }
       }
     }
   },
   "matrix": [
     {
-      "checkpoint": "EfficientNet-B0 (FF++ Epoch 10 Checkpoint)",
-      "checkpoint_id": "baseline_ep10",
+      "checkpoint": "EfficientNet-B0 (DF40 Baseline v2.0.0)",
+      "checkpoint_id": "baseline_2.0.0_df40",
+      "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv",
       "scores": {
-        "FaceForensics++": {
-          "auc": 1.0,
-          "dr_at_1pct_far": 1.0,
-          "is_seen": true
+        "FFpp-DF40-Seen": {
+          "auc": 0.9974,
+          "dr_at_1pct_far": 0.9417,
+          "sample_count": 439,
+          "real_count": 199,
+          "fake_count": 240,
+          "is_seen": true,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         },
-        "Celeb-DF-v2": {
-          "auc": 0.9544,
-          "dr_at_1pct_far": 0.78,
-          "is_seen": false
+        "DF40-LOMO-Wav2Lip": {
+          "auc": 0.8614,
+          "dr_at_1pct_far": 0.1168,
+          "sample_count": 473,
+          "real_count": 199,
+          "fake_count": 274,
+          "is_seen": false,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         },
-        "Wild-Deepfake": {
-          "auc": 0.8768,
-          "dr_at_1pct_far": 0.46,
-          "is_seen": false
+        "DF40-LOMO-UniFace": {
+          "auc": 0.9999,
+          "dr_at_1pct_far": 0.9912,
+          "sample_count": 312,
+          "real_count": 199,
+          "fake_count": 113,
+          "is_seen": false,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         },
-        "DF40": {
-          "auc": 0.9414,
-          "dr_at_1pct_far": 0.5875,
-          "is_seen": false
-        },
-        "Deepfake-Eval-2024": {
-          "auc": 0.8024,
-          "dr_at_1pct_far": 0.34,
-          "is_seen": false
+        "Low-Light-Optical-OOD": {
+          "auc": 0.776,
+          "dr_at_1pct_far": 0.2067,
+          "sample_count": 299,
+          "real_count": 149,
+          "fake_count": 150,
+          "is_seen": false,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         }
       }
     },
     {
-      "checkpoint": "EfficientNet-B0 (AEGIS Fine-Tuned Checkpoint)",
-      "checkpoint_id": "finetuned",
+      "checkpoint": "EfficientNet-B0 (Hard-Negative Fine-Tuned v2.1.0)",
+      "checkpoint_id": "finetuned_2.1.0_hardneg",
+      "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv",
       "scores": {
-        "FaceForensics++": {
+        "FFpp-DF40-Seen": {
+          "auc": 0.9938,
+          "dr_at_1pct_far": 0.9542,
+          "sample_count": 439,
+          "real_count": 199,
+          "fake_count": 240,
+          "is_seen": true,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
+        },
+        "DF40-LOMO-Wav2Lip": {
+          "auc": 0.9993,
+          "dr_at_1pct_far": 0.9927,
+          "sample_count": 473,
+          "real_count": 199,
+          "fake_count": 274,
+          "is_seen": false,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
+        },
+        "DF40-LOMO-UniFace": {
           "auc": 1.0,
           "dr_at_1pct_far": 1.0,
-          "is_seen": true
+          "sample_count": 312,
+          "real_count": 199,
+          "fake_count": 113,
+          "is_seen": false,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         },
-        "Celeb-DF-v2": {
-          "auc": 1.0,
-          "dr_at_1pct_far": 1.0,
-          "is_seen": false
-        },
-        "Wild-Deepfake": {
-          "auc": 1.0,
-          "dr_at_1pct_far": 1.0,
-          "is_seen": false
-        },
-        "DF40": {
-          "auc": 1.0,
-          "dr_at_1pct_far": 1.0,
-          "is_seen": false
-        },
-        "Deepfake-Eval-2024": {
-          "auc": 0.996,
-          "dr_at_1pct_far": 0.92,
-          "is_seen": false
+        "Low-Light-Optical-OOD": {
+          "auc": 0.9487,
+          "dr_at_1pct_far": 0.5933,
+          "sample_count": 299,
+          "real_count": 149,
+          "fake_count": 150,
+          "is_seen": false,
+          "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         }
       }
     }
