@@ -29,8 +29,10 @@ import base64
 import datetime as dt
 import hashlib
 import hmac
+import html
 import json
 import os
+import re
 import sys
 import zipfile
 from dataclasses import asdict, dataclass, field
@@ -230,8 +232,10 @@ def _verify_optional_ed25519_seal(
         from security.forensics.keyring import TrustedKeys
         from security.forensics.sealing import verify_record_seal
         from security.forensics.timestamping import load_trusted_tsa_certs
-    except Exception as exc:
-        return False, f"Asymmetric seal check requires AEGIS keyring module + cryptography: {exc}"
+        repo_modules = True
+    except Exception:
+        # Only this file on an air-gapped machine: use the pure-stdlib Ed25519 check.
+        repo_modules = False
 
     try:
         doc = json.loads(files["seal.json"].decode("utf-8"))
@@ -240,6 +244,10 @@ def _verify_optional_ed25519_seal(
 
     if doc.get("record_id") != record_id or doc.get("record_hash") != record_hash:
         return False, "seal.json record_id/record_hash does not match evidence.json (possible replay)."
+
+    if not repo_modules:
+        message = f"AEGIS-SEAL-v1|{record_id}|{record_hash}".encode("utf-8")
+        return _verify_seal_stdlib(doc.get("seal"), message, trusted_keys_path, tsa_cert_paths, claimed_time)
 
     trusted = TrustedKeys.load(trusted_keys_path)
     tsa_trust = load_trusted_tsa_certs(list(tsa_cert_paths)) if tsa_cert_paths else None
@@ -272,6 +280,8 @@ def verify_bundle(
     require_authenticity: bool = False,
     require_court_bundle: bool = False,
     require_timestamp: bool = False,
+    expected_record_id: Optional[str] = None,
+    expected_input_sha256: Optional[str] = None,
 ) -> VerificationResult:
     """Verifies integrity (hashes, HMAC chain) and classifies authenticity.
 
@@ -306,6 +316,22 @@ def verify_bundle(
         res.is_valid = False
         res.error_reason = "Authenticity not established: " + s.authenticity_detail
         res.checks.append(CheckResult("authenticity", False, res.error_reason))
+
+    # Case binding (M4 Task 4, replayed bundle): a genuine bundle for a different
+    # record or different media must not be accepted as the exhibit under review.
+    if res.is_valid and (expected_record_id or expected_input_sha256):
+        problems = []
+        if expected_record_id and s.record_id != expected_record_id:
+            problems.append(f"record_id is '{s.record_id}', expected '{expected_record_id}'")
+        if expected_input_sha256 and s.input_sha256.lower() != expected_input_sha256.strip().lower():
+            problems.append(f"payload SHA-256 is {s.input_sha256[:16]}..., expected {expected_input_sha256.strip()[:16]}...")
+        if problems:
+            res.is_valid = False
+            res.error_reason = "Bundle is not the expected exhibit (replayed or substituted bundle): " + "; ".join(problems)
+            res.failed_artifacts = ["evidence.json"]
+            res.checks.append(CheckResult("case_binding", False, res.error_reason))
+        else:
+            res.checks.append(CheckResult("case_binding", True, "Bundle matches the expected record ID / media hash"))
     return res
 
 
@@ -476,6 +502,307 @@ def _parse_and_verify_rfc3161_der(
         return False, f"Malformed RFC 3161 timestamp token: {exc}", None, b"", b"", None
 
 
+
+# ── Pure-stdlib public-key verification (air-gapped fallback) ────────────────
+# Used for --trusted-keys (Ed25519 seals) and --tsa-cert (RFC 3161 TSA anchors)
+# when neither the AEGIS repository modules nor `cryptography` are importable,
+# so a reviewer with only this file and Python 3.10+ can still check authenticity.
+# Verification only (no secret keys): constant-time behaviour is not required.
+
+_ED_P = 2**255 - 19
+_ED_L = 2**252 + 27742317777372353535851937790883648493
+_ED_D = (-121665 * pow(121666, _ED_P - 2, _ED_P)) % _ED_P
+_ED_SQRT_M1 = pow(2, (_ED_P - 1) // 4, _ED_P)
+
+
+def _ed_recover_x(y: int, sign: int) -> Optional[int]:
+    if y >= _ED_P:
+        return None
+    x2 = (y * y - 1) * pow(_ED_D * y * y + 1, _ED_P - 2, _ED_P) % _ED_P
+    if x2 == 0:
+        return None if sign else 0
+    x = pow(x2, (_ED_P + 3) // 8, _ED_P)
+    if (x * x - x2) % _ED_P != 0:
+        x = x * _ED_SQRT_M1 % _ED_P
+    if (x * x - x2) % _ED_P != 0:
+        return None
+    if (x & 1) != sign:
+        x = _ED_P - x
+    return x
+
+
+def _ed_add(p1: Tuple[int, int, int, int], p2: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
+    a = (p1[1] - p1[0]) * (p2[1] - p2[0]) % _ED_P
+    b = (p1[1] + p1[0]) * (p2[1] + p2[0]) % _ED_P
+    c = 2 * p1[3] * p2[3] * _ED_D % _ED_P
+    d = 2 * p1[2] * p2[2] % _ED_P
+    e, f, g, h = b - a, d - c, d + c, b + a
+    return (e * f % _ED_P, g * h % _ED_P, f * g % _ED_P, e * h % _ED_P)
+
+
+def _ed_mul(s: int, pt: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
+    q = (0, 1, 1, 0)
+    while s > 0:
+        if s & 1:
+            q = _ed_add(q, pt)
+        pt = _ed_add(pt, pt)
+        s >>= 1
+    return q
+
+
+def _ed_decode_point(raw: bytes) -> Optional[Tuple[int, int, int, int]]:
+    if len(raw) != 32:
+        return None
+    y = int.from_bytes(raw, "little")
+    sign = y >> 255
+    y &= (1 << 255) - 1
+    x = _ed_recover_x(y, sign)
+    if x is None:
+        return None
+    return (x, y, 1, x * y % _ED_P)
+
+
+def _ed_equal(p1: Tuple[int, int, int, int], p2: Tuple[int, int, int, int]) -> bool:
+    return (p1[0] * p2[2] - p2[0] * p1[2]) % _ED_P == 0 and (p1[1] * p2[2] - p2[1] * p1[2]) % _ED_P == 0
+
+
+_ED_BY = 4 * pow(5, _ED_P - 2, _ED_P) % _ED_P
+_ED_B = (_ed_recover_x(_ED_BY, 0) or 0, _ED_BY, 1, (_ed_recover_x(_ED_BY, 0) or 0) * _ED_BY % _ED_P)
+
+
+def ed25519_verify_stdlib(public_key: bytes, signature: bytes, message: bytes) -> bool:
+    """RFC 8032 Ed25519 signature verification in pure Python."""
+    if len(public_key) != 32 or len(signature) != 64:
+        return False
+    a_pt = _ed_decode_point(public_key)
+    r_pt = _ed_decode_point(signature[:32])
+    if a_pt is None or r_pt is None:
+        return False
+    s = int.from_bytes(signature[32:], "little")
+    if s >= _ED_L:
+        return False
+    h = int.from_bytes(hashlib.sha512(signature[:32] + public_key + message).digest(), "little") % _ED_L
+    return _ed_equal(_ed_mul(s, _ED_B), _ed_add(r_pt, _ed_mul(h, a_pt)))
+
+
+# NIST P-256 (secp256r1) for ECDSA-SHA256 TSA signatures
+_P256_P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
+_P256_A = _P256_P - 3
+_P256_B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
+_P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+_P256_G = (
+    0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
+    0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5,
+)
+
+
+def _p256_add(p1: Optional[Tuple[int, int]], p2: Optional[Tuple[int, int]]) -> Optional[Tuple[int, int]]:
+    if p1 is None:
+        return p2
+    if p2 is None:
+        return p1
+    if p1[0] == p2[0]:
+        if (p1[1] + p2[1]) % _P256_P == 0:
+            return None
+        lam = (3 * p1[0] * p1[0] + _P256_A) * pow(2 * p1[1], -1, _P256_P) % _P256_P
+    else:
+        lam = (p2[1] - p1[1]) * pow(p2[0] - p1[0], -1, _P256_P) % _P256_P
+    x3 = (lam * lam - p1[0] - p2[0]) % _P256_P
+    return (x3, (lam * (p1[0] - x3) - p1[1]) % _P256_P)
+
+
+def _p256_mul(k: int, pt: Optional[Tuple[int, int]]) -> Optional[Tuple[int, int]]:
+    acc: Optional[Tuple[int, int]] = None
+    while k > 0:
+        if k & 1:
+            acc = _p256_add(acc, pt)
+        pt = _p256_add(pt, pt)
+        k >>= 1
+    return acc
+
+
+def ecdsa_p256_sha256_verify_stdlib(point: bytes, der_signature: bytes, message: bytes) -> bool:
+    """ECDSA P-256 / SHA-256 verification in pure Python (uncompressed SEC1 public point)."""
+    try:
+        if len(point) != 65 or point[0] != 0x04:
+            return False
+        qx, qy = int.from_bytes(point[1:33], "big"), int.from_bytes(point[33:], "big")
+        if (qy * qy - (qx * qx * qx + _P256_A * qx + _P256_B)) % _P256_P != 0:
+            return False
+        tag, _, val, end = _der_read_tlv(der_signature, 0)
+        if tag != 0x30 or end != len(der_signature):
+            return False
+        parts = _der_iter_children(val)
+        if len(parts) != 2 or parts[0][0] != 0x02 or parts[1][0] != 0x02:
+            return False
+        r, s = int.from_bytes(parts[0][2], "big"), int.from_bytes(parts[1][2], "big")
+        if not (1 <= r < _P256_N and 1 <= s < _P256_N):
+            return False
+        e = int.from_bytes(hashlib.sha256(message).digest(), "big")
+        w = pow(s, -1, _P256_N)
+        xy = _p256_add(_p256_mul(e * w % _P256_N, _P256_G), _p256_mul(r * w % _P256_N, (qx, qy)))
+        return xy is not None and xy[0] % _P256_N == r
+    except Exception:
+        return False
+
+
+def rsa_pkcs1v15_sha256_verify_stdlib(modulus: int, exponent: int, signature: bytes, message: bytes) -> bool:
+    k = (modulus.bit_length() + 7) // 8
+    if len(signature) != k:
+        return False
+    em = pow(int.from_bytes(signature, "big"), exponent, modulus).to_bytes(k, "big")
+    digest_info = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(message).digest()
+    expected = b"\x00\x01" + b"\xff" * (k - len(digest_info) - 3) + b"\x00" + digest_info
+    return hmac.compare_digest(em, expected)
+
+
+def _der_time(tag: int, raw: bytes) -> dt.datetime:
+    s = raw.decode("ascii")
+    if tag == 0x17:  # UTCTime YYMMDDHHMMSSZ
+        yy = int(s[:2])
+        s = ("19" if yy >= 50 else "20") + s
+    return dt.datetime.strptime(s[:14], "%Y%m%d%H%M%S").replace(tzinfo=dt.timezone.utc)
+
+
+def _load_cert_ders_stdlib(paths: Sequence[str]) -> List[bytes]:
+    out: List[bytes] = []
+    for p in paths:
+        raw = Path(p).read_bytes()
+        if b"-----BEGIN CERTIFICATE-----" in raw:
+            for block in raw.split(b"-----BEGIN CERTIFICATE-----")[1:]:
+                body = block.split(b"-----END CERTIFICATE-----", 1)[0]
+                out.append(base64.b64decode(b"".join(body.split())))
+        else:
+            out.append(raw)
+    return out
+
+
+def _parse_cert_stdlib(cert_der: bytes) -> Dict[str, Any]:
+    """Minimal X.509 parse: validity window, subject DER, EKU OIDs and public key."""
+    _, _, cert_val, _ = _der_read_tlv(cert_der, 0)
+    tbs = _der_iter_children(_der_iter_children(cert_val)[0][2])
+    if tbs and tbs[0][0] == 0xA0:  # explicit version
+        tbs = tbs[1:]
+    validity = _der_iter_children(tbs[3][2])
+    spki = _der_iter_children(tbs[5][2])
+    alg = _der_iter_children(spki[0][2])
+    alg_oid = _der_decode_oid(alg[0][2])
+    key_bits = spki[1][2][1:]  # BIT STRING: skip unused-bits byte
+    eku: List[str] = []
+    for node in tbs[6:]:
+        if node[0] != 0xA3:
+            continue
+        for ext in _der_iter_children(_der_iter_children(node[2])[0][2]):
+            ext_parts = _der_iter_children(ext[2])
+            if _der_decode_oid(ext_parts[0][2]) == "2.5.29.37":
+                _, _, eku_val, _ = _der_read_tlv(ext_parts[-1][2], 0)
+                eku = [_der_decode_oid(c[2]) for c in _der_iter_children(eku_val)]
+    info: Dict[str, Any] = {
+        "not_before": _der_time(validity[0][0], validity[0][2]),
+        "not_after": _der_time(validity[1][0], validity[1][2]),
+        "subject_der": tbs[4][1],
+        "eku": eku,
+        "key_alg": alg_oid,
+        "key": key_bits,
+    }
+    if alg_oid == "1.2.840.113549.1.1.1":
+        _, _, rsa_val, _ = _der_read_tlv(key_bits, 0)
+        n_e = _der_iter_children(rsa_val)
+        info["rsa"] = (int.from_bytes(n_e[0][2], "big"), int.from_bytes(n_e[1][2], "big"))
+    return info
+
+
+def _verify_tsa_trust_anchors_stdlib(
+    signed_attrs_der: bytes, sig_bytes: bytes, gen_time: dt.datetime, tsa_cert_paths: Sequence[str]
+) -> Tuple[bool, str]:
+    """Checks that a supplied time-stamping certificate signed the token's signedAttrs."""
+    try:
+        cert_ders = _load_cert_ders_stdlib(tsa_cert_paths)
+    except Exception as exc:
+        return False, f"Cannot read --tsa-cert: {exc}"
+    for cert_der in cert_ders:
+        try:
+            info = _parse_cert_stdlib(cert_der)
+        except Exception:
+            continue
+        if "1.3.6.1.5.5.7.3.8" not in info["eku"]:
+            continue
+        if not (info["not_before"] <= gen_time <= info["not_after"]):
+            continue
+        alg = info["key_alg"]
+        if alg == "1.2.840.10045.2.1":
+            ok = ecdsa_p256_sha256_verify_stdlib(info["key"], sig_bytes, signed_attrs_der)
+        elif alg == "1.3.101.112":
+            ok = ed25519_verify_stdlib(info["key"], sig_bytes, signed_attrs_der)
+        elif alg == "1.2.840.113549.1.1.1":
+            ok = rsa_pkcs1v15_sha256_verify_stdlib(info["rsa"][0], info["rsa"][1], sig_bytes, signed_attrs_der)
+        else:
+            continue
+        if ok:
+            return True, f"RFC 3161 TSA cert trusted (stdlib check, genTime={gen_time.isoformat()})"
+    return False, "timestamp.tsr signature does not chain to any supplied --tsa-cert anchor"
+
+
+def _verify_seal_stdlib(
+    seal: Any,
+    message: bytes,
+    trusted_keys_path: str,
+    tsa_cert_paths: Optional[Sequence[str]],
+    claimed_time: str,
+    max_clock_skew_s: float = 120.0,
+) -> Tuple[bool, str]:
+    """Stdlib mirror of security.forensics.sealing.verify_message_seal (keyring lifecycle rules)."""
+    if not isinstance(seal, dict):
+        return False, "Ed25519 seal verification FAILED: record is not sealed (no Ed25519 seal present)"
+    if seal.get("alg") != "Ed25519" or seal.get("v") != 1:
+        return False, f"Ed25519 seal verification FAILED: unsupported seal format alg={seal.get('alg')} v={seal.get('v')}"
+    kid, sig_b64 = str(seal.get("kid", "")), str(seal.get("sig", ""))
+    try:
+        keyring_doc = json.loads(Path(trusted_keys_path).read_text(encoding="utf-8"))
+        records = {k["kid"]: k for k in keyring_doc.get("keys", [])}
+        sig_raw = base64.b64decode(sig_b64)
+    except Exception as exc:
+        return False, f"Ed25519 seal verification FAILED: unreadable keyring or seal ({exc})"
+
+    tsa_time: Optional[dt.datetime] = None
+    tsa_trusted = False
+    if seal.get("tst"):
+        tst_digest = hashlib.sha256(message + sig_raw).digest()
+        ok, why, gen_time, sa_der, sig_b, _ = _parse_and_verify_rfc3161_der(base64.b64decode(seal["tst"]), tst_digest)
+        if not ok or gen_time is None:
+            return False, f"Ed25519 seal verification FAILED: trusted timestamp invalid: {why}"
+        tsa_time = gen_time
+        if tsa_cert_paths:
+            ok_tsa, tsa_msg = _verify_tsa_trust_anchors_stdlib(sa_der, sig_b, gen_time, tsa_cert_paths)
+            if not ok_tsa:
+                return False, f"Ed25519 seal verification FAILED: trusted timestamp invalid: {tsa_msg}"
+            tsa_trusted = True
+    elif tsa_cert_paths:
+        return False, "Ed25519 seal verification FAILED: seal has no trusted timestamp"
+
+    rec = records.get(kid)
+    if rec is None:
+        return False, f"Ed25519 seal verification FAILED: unknown signing key '{kid}' (not in the trusted keyring)"
+    if not ed25519_verify_stdlib(base64.b64decode(rec.get("public_key_b64", "")), sig_raw, message):
+        return False, f"Ed25519 seal verification FAILED: Ed25519 signature invalid for key '{kid}'"
+    signed_at = tsa_time if tsa_trusted else None
+    status = rec.get("status", "active")
+    if status == "revoked":
+        revoked_at = _parse_iso_utc(str(rec.get("revoked_at") or ""))
+        if signed_at is None or revoked_at is None or signed_at >= revoked_at:
+            return False, f"Ed25519 seal verification FAILED: key '{kid}' is revoked"
+    if status == "retired" and signed_at is not None:
+        retired_at = _parse_iso_utc(str(rec.get("retired_at") or ""))
+        if retired_at is not None and signed_at > retired_at + dt.timedelta(minutes=5):
+            return False, f"Ed25519 seal verification FAILED: key '{kid}' was retired before it signed"
+    if claimed_time and tsa_trusted and tsa_time is not None:
+        claimed = _parse_iso_utc(claimed_time)
+        if claimed is not None and abs((claimed - tsa_time).total_seconds()) > max_clock_skew_s:
+            return False, "Ed25519 seal verification FAILED: claimed creation time differs from trusted timestamp"
+    tsa_note = f", TSA time={tsa_time.isoformat()}" if tsa_trusted and tsa_time else ""
+    return True, f"Ed25519 kid={kid} (node={seal.get('node_id') or rec.get('node_id')}{tsa_note}, stdlib check)"
+
+
 def _verify_tsa_trust_anchors(
     token_der: bytes,
     expected_imprint: bytes,
@@ -506,7 +833,11 @@ def _verify_tsa_trust_anchors(
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
         from cryptography.x509.oid import ExtendedKeyUsageOID
+    except ImportError:
+        # Air-gapped machine with only this file: verify the anchor in pure Python.
+        return _verify_tsa_trust_anchors_stdlib(signed_attrs_der, sig_bytes, gen_time, tsa_cert_paths)
 
+    try:
         trusted_certs: List[x509.Certificate] = []
         for p in tsa_cert_paths:
             raw = Path(p).read_bytes()
@@ -536,6 +867,84 @@ def _verify_tsa_trust_anchors(
         return False, "timestamp.tsr signature does not chain to any supplied --tsa-cert anchor"
     except Exception as exc:
         return False, f"TSA certificate verification unavailable: {exc}"
+
+
+def _check_restated_artifacts(
+    files: Dict[str, bytes], evidence: Dict[str, Any], record_id: str
+) -> Optional[Tuple[str, str]]:
+    """Cross-checks court artifacts that restate the locked evidence.json record.
+
+    Returns ``(detail, failing_artifact)`` on the first divergence, else ``None``.
+    """
+    for rel in ("artifacts/narrative.json", "artifacts/versions.json"):
+        if rel not in files:
+            continue
+        try:
+            doc = json.loads(files[rel].decode("utf-8"))
+        except Exception as exc:
+            return f"Invalid {rel}: {exc}", rel
+        if "record_id" in doc and str(doc.get("record_id")) != str(record_id):
+            return f"{rel} belongs to record '{doc.get('record_id')}', not '{record_id}' (artifact replayed from another bundle)", rel
+
+    if "artifacts/versions.json" in files and "verification_id" in evidence:
+        ver_doc = json.loads(files["artifacts/versions.json"].decode("utf-8"))
+        for field_name, default in (("model_versions", {}), ("model_fingerprints", {}), ("calibration_version", None)):
+            if field_name not in evidence:
+                continue
+            locked = evidence.get(field_name)
+            if (ver_doc.get(field_name) or default) != (locked or default):
+                return (
+                    f"artifacts/versions.json {field_name} diverges from locked evidence.json (swapped model version)",
+                    "artifacts/versions.json",
+                )
+
+    if "artifacts/timeline.json" in files and "verification_id" in evidence:
+        try:
+            tl_doc = json.loads(files["artifacts/timeline.json"].decode("utf-8"))
+        except Exception as exc:
+            return f"Invalid artifacts/timeline.json: {exc}", "artifacts/timeline.json"
+        locked_tl = None
+        for det_out in evidence.get("detector_outputs") or []:
+            ev_blk = det_out.get("evidence") if isinstance(det_out, dict) else None
+            if isinstance(ev_blk, dict) and ev_blk.get("timeline"):
+                locked_tl = ev_blk["timeline"]
+                break
+        if locked_tl is None:
+            locked_tl = {"scores": [], "flagged_frames": [], "threshold": 0.65}
+        if tl_doc != locked_tl:
+            return (
+                "artifacts/timeline.json diverges from the timeline locked in evidence.json (modified timeline)",
+                "artifacts/timeline.json",
+            )
+
+    # The human-readable reports restate the locked verdict and narrative: an edited
+    # report must be named even when the attacker re-hashed and re-signed the bundle.
+    if "verification_id" in evidence:
+        transcript = evidence.get("judge_transcript") or {}
+        locked_narrative = str(
+            (transcript.get("forensic_justification") if isinstance(transcript, dict) else "")
+            or evidence.get("reasoning_narrative", "")
+            or "No narrative recorded."
+        )
+        locked_verdict = str(evidence.get("verdict") or evidence.get("threat_type", ""))
+        if "report.html" in files:
+            page = files["report.html"].decode("utf-8", errors="replace")
+            nar_m = re.search(r'<p id="forensic-narrative">(.*?)</p>', page, re.S)
+            ver_m = re.search(r'<span class="verdict">(.*?)</span>', page, re.S)
+            if nar_m and nar_m.group(1) != html.escape(locked_narrative):
+                return "report.html forensic narrative diverges from locked evidence.json justification", "report.html"
+            if ver_m and ver_m.group(1) != html.escape(locked_verdict):
+                return "report.html verdict diverges from locked evidence.json verdict", "report.html"
+        if "report.md" in files:
+            md = files["report.md"].decode("utf-8", errors="replace")
+            for line in md.splitlines():
+                if line.startswith("- **Final Verdict:** ") and line != f"- **Final Verdict:** **{locked_verdict}**":
+                    return "report.md verdict diverges from locked evidence.json verdict", "report.md"
+                if line.startswith("- **Forensic Justification:** ") and line.rstrip() != (
+                    f"- **Forensic Justification:** {transcript.get('forensic_justification', '')}".rstrip()
+                ):
+                    return "report.md forensic justification diverges from locked evidence.json", "report.md"
+    return None
 
 
 def _verify_bundle_integrity(
@@ -694,7 +1103,10 @@ def _verify_bundle_integrity(
                 "--key-file, --key-env or --key (no default key is assumed)."
             )
             checks.append(CheckResult("bundle_signature", False, detail))
-            return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
+            return VerificationResult(
+                target=target_str, is_valid=False, checks=checks, summary=meta,
+                error_reason=detail, failed_artifacts=["bundle_signature.sig"],
+            )
         signing_key = PUBLIC_DEV_SIGNING_KEY
     elif bundle_kid is not None and bundle_kid != hmac_key_id(signing_key):
         detail = (
@@ -702,7 +1114,10 @@ def _verify_bundle_integrity(
             f"{hmac_key_id(signing_key)} (wrong or rotated key)."
         )
         checks.append(CheckResult("bundle_signature", False, detail))
-        return VerificationResult(target=target_str, is_valid=False, checks=checks, summary=meta, error_reason=detail)
+        return VerificationResult(
+            target=target_str, is_valid=False, checks=checks, summary=meta,
+            error_reason=detail, failed_artifacts=["bundle_signature.sig"],
+        )
     meta.used_public_dev_key = hmac.compare_digest(signing_key, PUBLIC_DEV_SIGNING_KEY)
 
     expected_bundle_sig = hmac.new(signing_key, f"{hashes_sha}:{evidence_sha}".encode("utf-8"), hashlib.sha256).hexdigest()
@@ -980,6 +1395,17 @@ def _verify_bundle_integrity(
                     error_reason=detail, failed_artifacts=["artifacts/debate_transcript.json"],
                 )
 
+        # M4 Task 4: artifacts/versions.json and artifacts/timeline.json must restate the
+        # locked evidence.json record, so a re-hashed swap of either names the artifact.
+        cross_fail = _check_restated_artifacts(files, evidence, record_id)
+        if cross_fail is not None:
+            detail, bad_path = cross_fail
+            checks.append(CheckResult("artifact_chain", False, detail))
+            return VerificationResult(
+                target=target_str, is_valid=False, checks=checks, summary=meta,
+                error_reason=detail, failed_artifacts=[bad_path],
+            )
+
         for det_out in evidence.get("detector_outputs") or []:
             ev_blk = det_out.get("evidence") if isinstance(det_out, dict) else None
             if not isinstance(ev_blk, dict):
@@ -1077,18 +1503,22 @@ def _verify_bundle_integrity(
                 error_reason=detail, failed_artifacts=["ledger_excerpt.jsonl"],
             )
 
+        checkpoint_note = ""
         if "checkpoint.json" in files:
             try:
                 cp_doc = json.loads(files["checkpoint.json"].decode("utf-8"))
                 cp_size = int(cp_doc.get("ledger_size", 0))
+                # The exporter writes a fresh checkpoint at export time, so a bundle for an
+                # older record legitimately carries a checkpoint taken AFTER that record
+                # (ledger_size > excerpt length). That is not truncation: the excerpt must
+                # end at this record (enforced above). Rejecting it was a false reject
+                # (M4 Task 4). A dropped tail record is still caught by the final-entry check.
                 if cp_size > len(excerpt_entries):
-                    detail = f"Ledger truncated: checkpoint attests {cp_size} records, ledger_excerpt.jsonl has only {len(excerpt_entries)}"
-                    checks.append(CheckResult("ledger_continuity", False, detail))
-                    return VerificationResult(
-                        target=target_str, is_valid=False, checks=checks, summary=meta,
-                        error_reason=detail, failed_artifacts=["ledger_excerpt.jsonl"],
+                    checkpoint_note = (
+                        f"; checkpoint.json was taken later (ledger_size={cp_size}), "
+                        f"this record is #{len(excerpt_entries)}"
                     )
-                if cp_size >= 1 and excerpt_entries[cp_size - 1].get("record_hash") != cp_doc.get("head_hash"):
+                elif cp_size >= 1 and excerpt_entries[cp_size - 1].get("record_hash") != cp_doc.get("head_hash"):
                     detail = "ledger_excerpt.jsonl disagrees with checkpoint.json head_hash"
                     checks.append(CheckResult("ledger_continuity", False, detail))
                     return VerificationResult(
@@ -1107,7 +1537,7 @@ def _verify_bundle_integrity(
             CheckResult(
                 "ledger_continuity",
                 True,
-                f"Contiguous ledger chain verified ({len(excerpt_entries)} record(s) from GENESIS)",
+                f"Contiguous ledger chain verified ({len(excerpt_entries)} record(s) from GENESIS){checkpoint_note}",
             )
         )
 
@@ -1347,6 +1777,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Require a valid RFC 3161 TimeStampToken (timestamp.tsr).",
     )
     parser.add_argument(
+        "--expect-record-id",
+        default=None,
+        help="Fail unless the bundle is for this record ID (detects a replayed genuine bundle of another record).",
+    )
+    parser.add_argument(
+        "--expect-input-sha256",
+        default=None,
+        help="Fail unless the bundle's payload has this SHA-256 (binds the bundle to the media under review).",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -1401,6 +1841,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 require_authenticity=args.require_authenticity,
                 require_court_bundle=args.require_court_bundle,
                 require_timestamp=args.require_timestamp,
+                expected_record_id=args.expect_record_id,
+                expected_input_sha256=args.expect_input_sha256,
             )
         )
 
