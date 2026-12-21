@@ -142,4 +142,80 @@ describe("ForensicReportExport", () => {
     await waitFor(() => expect(screen.getByTestId("bundle-export-error")).toBeInTheDocument());
     expect(screen.getByTestId("bundle-export-error")).toHaveTextContent("Evidence vault returned HTTP 502");
   });
+
+  it("downloads the signed bundle zip when the export endpoint succeeds", async () => {
+    server.use(
+      http.get("/api/reports/:id/bundle", ({ request }) => {
+        const format = new URL(request.url).searchParams.get("format");
+        if (format === "zip") {
+          return new HttpResponse(new Uint8Array([80, 75, 3, 4]), {
+            status: 200,
+            headers: { "Content-Type": "application/zip" },
+          });
+        }
+        return HttpResponse.json(SUMMARY);
+      })
+    );
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:bundle");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    render(<Harness job={SEALED_JOB} />);
+    await waitFor(() => expect(banner()).toHaveAttribute("data-integrity", "SEALED"));
+
+    await userEvent.click(screen.getByRole("link", { name: /Signed bundle \(\.zip\)/ }));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(screen.queryByTestId("bundle-export-error")).toBeNull();
+    create.mockRestore();
+    revoke.mockRestore();
+    click.mockRestore();
+  });
+
+  it("waits for pending images inside the print iframe before calling print", async () => {
+    const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const jobWithHeatmap = {
+      ...SEALED_JOB,
+      raw_result: {
+        ...SEALED_JOB.raw_result,
+        raw_results: [
+          {
+            detector: "video-classifier",
+            status: "ok",
+            evidence: {
+              heatmaps: [{ frame_index: 1, fake_score: 0.9, overlay_b64: pngB64 }],
+            },
+          },
+        ],
+      },
+    };
+    const sealedWithHeatmap = {
+      ...SUMMARY,
+      detector_outputs: jobWithHeatmap.raw_result.raw_results,
+    };
+    server.use(http.get("/api/reports/:id/bundle", () => HttpResponse.json(sealedWithHeatmap)));
+
+    render(<Harness job={jobWithHeatmap} />);
+    await waitFor(() => expect(banner()).toHaveAttribute("data-integrity", "SEALED"));
+
+    await userEvent.click(screen.getByRole("button", { name: /Export PDF/ }));
+    const frame = document.querySelector<HTMLIFrameElement>('iframe[title="forensic-report-print"]');
+    expect(frame).not.toBeNull();
+
+    const printSpy = vi.fn();
+    const doc = document.implementation.createHTMLDocument("print");
+    const img = doc.createElement("img");
+    Object.defineProperty(img, "complete", { value: false });
+    doc.body.appendChild(img);
+    Object.defineProperty(frame!, "contentDocument", { value: doc, configurable: true });
+    Object.defineProperty(frame!, "contentWindow", {
+      value: { focus: vi.fn(), print: printSpy },
+      configurable: true,
+    });
+
+    frame!.onload?.(new Event("load"));
+    expect(printSpy).not.toHaveBeenCalled();
+
+    img.dispatchEvent(new Event("load"));
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+  });
 });
