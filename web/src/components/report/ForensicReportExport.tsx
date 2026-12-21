@@ -17,6 +17,7 @@ import {
 export interface SealedEvidenceState {
   sealed: SealedEvidenceSummary | null;
   error: boolean;
+  errorDetail?: string | null;
   loading: boolean;
 }
 
@@ -24,24 +25,29 @@ export interface SealedEvidenceState {
 export function useSealedEvidence(job: any): SealedEvidenceState {
   const jobId = job?.id ?? job?.job_id;
   const recordId = sealedRecordId(job);
-  const [state, setState] = useState<SealedEvidenceState>({ sealed: null, error: false, loading: Boolean(recordId) });
+  const [state, setState] = useState<SealedEvidenceState>({ sealed: null, error: false, errorDetail: null, loading: Boolean(recordId) });
 
   useEffect(() => {
     if (!recordId || !jobId) {
-      setState({ sealed: null, error: false, loading: false });
+      setState({ sealed: null, error: false, errorDetail: null, loading: false });
       return;
     }
     let cancelled = false;
-    setState({ sealed: null, error: false, loading: true });
+    setState({ sealed: null, error: false, errorDetail: null, loading: true });
     fetch(`/api/reports/${encodeURIComponent(jobId)}/bundle?format=summary`, { cache: "no-store" })
       .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          const msg = body?.detail || body?.error || `HTTP ${res.status}`;
+          throw new Error(msg);
+        }
         const data = (await res.json()) as SealedEvidenceSummary;
         if (data?.record_id !== recordId) throw new Error("record mismatch");
-        if (!cancelled) setState({ sealed: data, error: false, loading: false });
+        if (!cancelled) setState({ sealed: data, error: false, errorDetail: null, loading: false });
       })
-      .catch(() => {
-        if (!cancelled) setState({ sealed: null, error: true, loading: false });
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : "Bundle summary fetch failed";
+        if (!cancelled) setState({ sealed: null, error: true, errorDetail: msg, loading: false });
       });
     return () => {
       cancelled = true;
@@ -104,11 +110,30 @@ function printHtml(html: string) {
   frame.title = "forensic-report-print";
   frame.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0";
   frame.onload = () => {
-    try {
-      frame.contentWindow?.focus();
-      frame.contentWindow?.print();
-    } finally {
-      setTimeout(() => frame.remove(), 60_000);
+    const doc = frame.contentDocument;
+    const imgs = doc ? Array.from(doc.querySelectorAll("img")) : [];
+    const pending = imgs.filter((img) => !img.complete);
+    const triggerPrint = () => {
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+      } finally {
+        setTimeout(() => frame.remove(), 60_000);
+      }
+    };
+    if (pending.length === 0) {
+      triggerPrint();
+    } else {
+      Promise.all(
+        pending.map(
+          (img) =>
+            new Promise<void>((resolve) => {
+              const done = () => resolve();
+              img.addEventListener("load", done, { once: true });
+              img.addEventListener("error", done, { once: true });
+            })
+        )
+      ).then(triggerPrint);
     }
   };
   frame.srcdoc = html;
@@ -116,14 +141,42 @@ function printHtml(html: string) {
 }
 
 export function ForensicReportExport({ job, evidence }: { job: any; evidence: SealedEvidenceState }) {
+  const [bundleExportError, setBundleExportError] = useState<string | null>(null);
+  const [bundleDownloading, setBundleDownloading] = useState(false);
+
   const report = useMemo(
     () => buildForensicReport(job, evidence.sealed, { sealedError: evidence.error }),
     [job, evidence.sealed, evidence.error]
   );
   const sealed = report.integrity.status === "SEALED";
   const bundleName = report.recordId ? `${report.recordId}_signed_bundle.zip` : "";
+  const bundleHref = `/api/reports/${encodeURIComponent(report.id)}/bundle?format=zip`;
   const html = () => renderForensicReportHtml({ ...report, generatedAt: new Date().toISOString() }, bundleName || undefined);
   const safeId = report.id.replace(/[^A-Za-z0-9_.-]/g, "_");
+
+  const handleDownloadBundle = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    if (bundleDownloading) return;
+    setBundleExportError(null);
+    setBundleDownloading(true);
+    try {
+      const res = await fetch(bundleHref, { cache: "no-store" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        const detail = body?.detail || body?.error || `HTTP ${res.status}`;
+        throw new Error(detail);
+      }
+      const blob = await res.blob();
+      downloadBlob(blob, "application/zip", bundleName);
+      toast.success("Signed evidence bundle downloaded");
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : "Network error while exporting bundle";
+      setBundleExportError(`Signed bundle export failed: ${detail}`);
+      toast.error(`Signed bundle export failed: ${detail}`);
+    } finally {
+      setBundleDownloading(false);
+    }
+  };
 
   return (
     <Panel
@@ -157,12 +210,14 @@ export function ForensicReportExport({ job, evidence }: { job: any; evidence: Se
           </Btn>
           {sealed ? (
             <a
-              href={`/api/reports/${encodeURIComponent(report.id)}/bundle?format=zip`}
+              href={bundleHref}
               download={bundleName}
+              onClick={handleDownloadBundle}
+              aria-busy={bundleDownloading}
               className="inline-flex items-center gap-2 rounded-lg border border-authentic/40 bg-authentic-soft px-3 py-2 text-sm font-medium text-authentic-ink hover:opacity-90"
             >
               <PackageCheck className="size-4" />
-              Signed bundle (.zip)
+              {bundleDownloading ? "Exporting bundle…" : "Signed bundle (.zip)"}
             </a>
           ) : (
             <Btn variant="outline" disabled title={report.integrity.title} aria-describedby="bundle-unavailable">
@@ -171,6 +226,20 @@ export function ForensicReportExport({ job, evidence }: { job: any; evidence: Se
             </Btn>
           )}
         </div>
+
+        {(bundleExportError || (evidence.error && evidence.errorDetail)) && (
+          <div
+            role="alert"
+            data-testid="bundle-export-error"
+            className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <div>
+              <p className="font-semibold">Bundle export error</p>
+              <p>{bundleExportError || `Evidence vault summary unavailable: ${evidence.errorDetail}`}</p>
+            </div>
+          </div>
+        )}
 
         <div className="rounded-xl border border-border bg-muted/40 p-4" data-testid="verify-offline">
           <p className="flex items-center gap-2 text-sm font-semibold">

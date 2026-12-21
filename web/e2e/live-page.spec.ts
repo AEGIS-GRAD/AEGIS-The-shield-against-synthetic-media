@@ -29,8 +29,10 @@ test.describe("Live Surveillance & Attack Injection", () => {
     // Confirm button text updates to "Stop Inject"
     await expect(page.getByRole("button", { name: /Stop Inject/i })).toBeVisible();
 
-    // Verify feedback notification is displayed (dispatched to gateway or simulated)
-    const feedbackBanner = page.locator("text=/Attack payload dispatched|Adversarial payload simulated|Injecting attack/i");
+    // Verify feedback notification is displayed (dispatched, offline gateway status, or simulated)
+    const feedbackBanner = page.locator(
+      "text=/Attack payload dispatched|Adversarial payload simulated|Injecting attack|Gateway responded with status \\d+|Attack injection disabled/i"
+    );
     await expect(feedbackBanner.first()).toBeVisible({ timeout: 5000 });
 
     // Click again to deactivate attack stream

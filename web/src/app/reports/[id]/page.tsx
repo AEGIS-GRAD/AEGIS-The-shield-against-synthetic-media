@@ -353,7 +353,7 @@ export default function ReportDetailPage() {
             <div className="flex items-center justify-between">
               <span>Media evidence</span>
               <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground border">
-                SIMULATED GRADCAM
+                {hasRealGradCam ? "LIVE GRADCAM" : "SIMULATED GRADCAM"}
               </span>
             </div>
           }
@@ -401,7 +401,7 @@ export default function ReportDetailPage() {
             )}
           </div>
           <FrameHeatmap
-            scores={a.frame_scores && a.frame_scores.length > 0 ? a.frame_scores : DEFAULT_FRAME_HEAT}
+            scores={a.frame_scores && a.frame_scores.length > 0 ? a.frame_scores : isDemo ? DEFAULT_FRAME_HEAT : []}
             isDemo={isDemo && !(a.frame_scores && a.frame_scores.length > 0)}
           />
           <VideoTimeline
