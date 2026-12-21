@@ -148,7 +148,10 @@ HISTORY_EVENT_SCHEMA: Dict[str, Any] = {
     "additionalProperties": True,
     "properties": {
         "timestamp": {"type": "string", "minLength": 10},
-        "action": {"type": "string", "enum": ["register", "gate", "promote", "rollback"]},
+        "action": {
+            "type": "string",
+            "enum": ["register", "gate", "promote", "rollback", "freeze", "unfreeze"],
+        },
         "detector_name": {"type": "string", "minLength": 1},
         "from_entry_id": {"type": ["string", "null"]},
         "to_entry_id": {"type": ["string", "null"]},
@@ -194,6 +197,32 @@ CALIBRATOR_RECORD_SCHEMA: Dict[str, Any] = {
     },
 }
 
+FREEZE_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "required": [
+        "frozen",
+        "freeze_tag",
+        "frozen_at",
+        "policy",
+        "frozen_active",
+        "frozen_calibrators",
+    ],
+    "additionalProperties": True,
+    "properties": {
+        "frozen": {"type": "boolean"},
+        "freeze_tag": {"type": "string", "minLength": 1},
+        "frozen_at": {"type": "string", "minLength": 10},
+        "git_commit": {"type": ["string", "null"]},
+        "policy": {"type": "string", "minLength": 1},
+        "frozen_active": {"type": "object"},
+        "frozen_calibrators": {"type": "object"},
+        "smoke_manifest_path": {"type": ["string", "null"]},
+        "smoke_manifest_sha256": {"type": ["string", "null"], "pattern": _SHA256_PATTERN},
+        "rehearsal_log_path": {"type": ["string", "null"]},
+        "freeze_statement_path": {"type": ["string", "null"]},
+    },
+}
+
 REGISTRY_SCHEMA: Dict[str, Any] = {
     "type": "object",
     "required": [
@@ -219,6 +248,7 @@ REGISTRY_SCHEMA: Dict[str, Any] = {
             "type": "object",
             "additionalProperties": CALIBRATOR_RECORD_SCHEMA,
         },
+        "freeze": FREEZE_SCHEMA,
         "promotion_history": {
             "type": "array",
             "items": HISTORY_EVENT_SCHEMA,
@@ -250,6 +280,18 @@ def validate_registry_data(data: Dict[str, Any]) -> None:
                 f"Active pointer '{detector_name}' points to mismatched detector "
                 f"'{entries[entry_id]['detector_name']}'."
             )
+
+    freeze_block = data.get("freeze")
+    if isinstance(freeze_block, dict) and freeze_block.get("frozen") is True:
+        frozen_active = freeze_block.get("frozen_active", {})
+        for detector_name, entry_id in active.items():
+            rec = frozen_active.get(detector_name)
+            recorded_id = rec.get("entry_id") if isinstance(rec, dict) else rec
+            if recorded_id != entry_id:
+                raise RegistryValidationError(
+                    f"Frozen registry mismatch for '{detector_name}': active={entry_id!r}, "
+                    f"frozen_active={recorded_id!r}."
+                )
 
 
 def validate_entry_data(entry: Dict[str, Any]) -> None:

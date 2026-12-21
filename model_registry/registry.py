@@ -52,6 +52,10 @@ class PromotionBlockedError(RegistryError):
     """Raised when attempting to promote an entry that has not passed the gate."""
 
 
+class RegistryFrozenError(PromotionBlockedError):
+    """Raised when mutating a frozen registry without a gate run and a new release tag."""
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -145,6 +149,136 @@ class ModelRegistry:
     def data(self) -> Dict[str, Any]:
         return copy.deepcopy(self._data)
 
+    @property
+    def is_frozen(self) -> bool:
+        freeze_block = self._data.get("freeze")
+        return bool(isinstance(freeze_block, dict) and freeze_block.get("frozen") is True)
+
+    @property
+    def freeze_state(self) -> Optional[Dict[str, Any]]:
+        freeze_block = self._data.get("freeze")
+        return copy.deepcopy(freeze_block) if isinstance(freeze_block, dict) else None
+
+    def _check_freeze_gate(
+        self,
+        new_tag: Optional[str],
+        operation: str,
+        allow_when_frozen: bool = False,
+    ) -> Optional[str]:
+        if not self.is_frozen:
+            return new_tag.strip() if isinstance(new_tag, str) and new_tag.strip() else None
+        if allow_when_frozen:
+            return new_tag.strip() if isinstance(new_tag, str) and new_tag.strip() else None
+        current_tag = str(self._data["freeze"]["freeze_tag"])
+        cleaned = new_tag.strip() if isinstance(new_tag, str) else ""
+        if not cleaned or cleaned == current_tag:
+            raise RegistryFrozenError(
+                f"Model registry is FROZEN at tag {current_tag!r}; cannot perform {operation} "
+                "without a full PromotionGate run and a new, distinct release tag (new_tag)."
+            )
+        return cleaned
+
+    def _build_frozen_active_record(self, detector_name: str, entry_id: str) -> Dict[str, Any]:
+        entry = self._data["entries"][entry_id]
+        manifest_path = self._resolve_repo_path(entry["manifest_path"])
+        manifest_sha = compute_sha256(manifest_path) if manifest_path.is_file() else None
+        return {
+            "entry_id": entry_id,
+            "detector_name": detector_name,
+            "modality": entry["modality"],
+            "version": entry["version"],
+            "model_version": entry["model_version"],
+            "checkpoint_path": entry["checkpoint"]["path"],
+            "checkpoint_sha256": entry["checkpoint"]["sha256"],
+            "adapter_path": entry["checkpoint"].get("adapter_path"),
+            "adapter_sha256": entry["checkpoint"].get("adapter_sha256"),
+            "calibration_path": entry["calibration"]["path"],
+            "calibration_sha256": entry["calibration"]["sha256"],
+            "calibration_version": entry["calibration"].get("version"),
+            "manifest_path": entry["manifest_path"],
+            "manifest_sha256": manifest_sha,
+        }
+
+    def freeze_registry(
+        self,
+        freeze_tag: str,
+        *,
+        reason: str = "Freeze final checkpoints and calibrators after promotion gate and rollback rehearsal",
+        git_commit: Optional[str] = None,
+        smoke_manifest_path: Optional[str] = None,
+        rehearsal_log_path: Optional[str] = None,
+        freeze_statement_path: Optional[str] = None,
+        require_local_hf: bool = False,
+    ) -> Dict[str, Any]:
+        """Locks the registry at `freeze_tag` after verifying all active entries, calibrators, and manifests."""
+        tag = freeze_tag.strip()
+        if not tag:
+            raise RegistryError("freeze_tag must be a non-empty string.")
+
+        verification = self.verify_all(require_local_hf=require_local_hf)
+        if not verification["all_verified"]:
+            raise RegistryError(
+                f"Cannot freeze registry: verification failed: {json.dumps(verification, indent=2)}"
+            )
+
+        frozen_active: Dict[str, Any] = {}
+        for det_name, entry_id in sorted(self._data["active"].items()):
+            frozen_active[det_name] = self._build_frozen_active_record(det_name, entry_id)
+
+        frozen_calibrators: Dict[str, Any] = {}
+        for cal_id, cal_rec in sorted(self._data.get("calibrators", {}).items()):
+            frozen_calibrators[cal_id] = {
+                "calibrator_id": cal_id,
+                "detector_name": cal_rec["detector_name"],
+                "modality": cal_rec["modality"],
+                "version": cal_rec["version"],
+                "method": cal_rec["method"],
+                "path": cal_rec["path"],
+                "sha256": cal_rec["sha256"],
+                "source": cal_rec["source"],
+                "registry_entry_id": cal_rec.get("registry_entry_id"),
+            }
+
+        smoke_sha: Optional[str] = None
+        if smoke_manifest_path:
+            sp = self._resolve_repo_path(smoke_manifest_path)
+            if sp.is_file():
+                smoke_sha = compute_sha256(sp)
+
+        now = _utc_now()
+        self._data["freeze"] = {
+            "frozen": True,
+            "freeze_tag": tag,
+            "frozen_at": now,
+            "git_commit": git_commit,
+            "policy": "No model or calibrator changes permitted without a full PromotionGate run and a new release tag.",
+            "frozen_active": frozen_active,
+            "frozen_calibrators": frozen_calibrators,
+            "smoke_manifest_path": smoke_manifest_path,
+            "smoke_manifest_sha256": smoke_sha,
+            "rehearsal_log_path": rehearsal_log_path,
+            "freeze_statement_path": freeze_statement_path,
+        }
+        self._data["promotion_history"].append(
+            {
+                "timestamp": now,
+                "action": "freeze",
+                "detector_name": "all",
+                "from_entry_id": None,
+                "to_entry_id": tag,
+                "gate_passed": True,
+                "reason": reason,
+                "gate_summary": {
+                    "frozen_detectors": sorted(frozen_active.keys()),
+                    "frozen_calibrators": sorted(frozen_calibrators.keys()),
+                    "all_verified": True,
+                },
+                "manifest_snapshot": None,
+            }
+        )
+        self._save()
+        return copy.deepcopy(self._data["freeze"])
+
     def get_entry(self, entry_id: str) -> Dict[str, Any]:
         entries = self._data["entries"]
         if entry_id not in entries:
@@ -179,10 +313,12 @@ class ModelRegistry:
         self,
         record: Dict[str, Any],
         verify_file: bool = True,
+        new_tag: Optional[str] = None,
     ) -> Dict[str, Any]:
         candidate = copy.deepcopy(record)
         validate_calibrator_record(candidate)
         cal_id = candidate["calibrator_id"]
+        self._check_freeze_gate(new_tag, f"register_calibrator({cal_id})")
         if verify_file:
             cal_path = self._resolve_repo_path(candidate["path"])
             if not cal_path.is_file():
@@ -195,6 +331,20 @@ class ModelRegistry:
                     f"Calibrator {cal_id!r} claims source='heldout_real' but is a synthetic placeholder."
                 )
         self._data.setdefault("calibrators", {})[cal_id] = candidate
+        if self.is_frozen and new_tag:
+            self._data["freeze"]["freeze_tag"] = new_tag.strip()
+            self._data["freeze"]["frozen_at"] = _utc_now()
+            self._data["freeze"]["frozen_calibrators"][cal_id] = {
+                "calibrator_id": cal_id,
+                "detector_name": candidate["detector_name"],
+                "modality": candidate["modality"],
+                "version": candidate["version"],
+                "method": candidate["method"],
+                "path": candidate["path"],
+                "sha256": candidate["sha256"],
+                "source": candidate["source"],
+                "registry_entry_id": candidate.get("registry_entry_id"),
+            }
         self._save()
         return copy.deepcopy(candidate)
 
@@ -203,6 +353,7 @@ class ModelRegistry:
         entry: Dict[str, Any],
         verify_files: bool = True,
         reason: str = "Registered new candidate checkpoint",
+        new_tag: Optional[str] = None,
     ) -> Dict[str, Any]:
         candidate = copy.deepcopy(entry)
         candidate.setdefault("status", "staging")
@@ -211,6 +362,7 @@ class ModelRegistry:
 
         validate_entry_data(candidate)
         entry_id = candidate["entry_id"]
+        self._check_freeze_gate(new_tag, f"register_entry({entry_id})")
         if entry_id in self._data["entries"]:
             raise RegistryError(f"Registry entry already exists: {entry_id!r}")
 
@@ -427,6 +579,7 @@ class ModelRegistry:
         gate_report: Dict[str, Any],
         updated_manifest: Dict[str, Any],
         reason: str = "Passed promotion gate",
+        new_tag: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Atomically activates a gate-approved entry and updates its capability manifest."""
         if not gate_report.get("passed"):
@@ -435,6 +588,7 @@ class ModelRegistry:
             )
         if entry_id not in self._data["entries"]:
             raise RegistryError(f"Unknown registry entry_id: {entry_id!r}")
+        validated_tag = self._check_freeze_gate(new_tag, f"activate_entry({entry_id})")
 
         entry = self._data["entries"][entry_id]
         detector_name = entry["detector_name"]
@@ -469,6 +623,13 @@ class ModelRegistry:
 
         _atomic_write_json(manifest_path, final_manifest)
 
+        if self.is_frozen and validated_tag:
+            self._data["freeze"]["freeze_tag"] = validated_tag
+            self._data["freeze"]["frozen_at"] = _utc_now()
+            self._data["freeze"]["frozen_active"][detector_name] = self._build_frozen_active_record(
+                detector_name, entry_id
+            )
+
         self._data["promotion_history"].append(
             {
                 "timestamp": _utc_now(),
@@ -480,6 +641,11 @@ class ModelRegistry:
                 "reason": reason,
                 "gate_summary": copy.deepcopy(gate_report.get("summary", {})),
                 "manifest_snapshot": manifest_snapshot,
+                **(
+                    {"release_tag": validated_tag}
+                    if validated_tag
+                    else {}
+                ),
             }
         )
         self._save()
@@ -488,6 +654,7 @@ class ModelRegistry:
             "from_entry_id": prev_entry_id,
             "to_entry_id": entry_id,
             "manifest_path": str(manifest_path),
+            **({"release_tag": validated_tag} if validated_tag else {}),
         }
 
     def rollback(
@@ -495,8 +662,15 @@ class ModelRegistry:
         detector_name: str,
         target_entry_id: Optional[str] = None,
         reason: str = "Operator rollback",
+        allow_when_frozen: bool = False,
+        new_tag: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Rolls back a detector to its prior active entry and restores its manifest snapshot."""
+        validated_tag = self._check_freeze_gate(
+            new_tag,
+            f"rollback({detector_name})",
+            allow_when_frozen=allow_when_frozen,
+        )
         current_active_id = self._data["active"].get(detector_name)
         if not current_active_id:
             raise RegistryError(f"No active entry found for detector {detector_name!r}")
@@ -553,6 +727,14 @@ class ModelRegistry:
             self._data["entries"][current_active_id]["status"] = "rolled_back"
         target_entry["status"] = "active"
         self._data["active"][detector_name] = resolved_target
+
+        if self.is_frozen:
+            if validated_tag:
+                self._data["freeze"]["freeze_tag"] = validated_tag
+            self._data["freeze"]["frozen_at"] = _utc_now()
+            self._data["freeze"]["frozen_active"][detector_name] = self._build_frozen_active_record(
+                detector_name, resolved_target
+            )
 
         self._data["promotion_history"].append(
             {

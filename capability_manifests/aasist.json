@@ -3,7 +3,7 @@
   "modality": [
     "audio"
   ],
-  "version": "aasist-v1.2",
+  "version": "aasist-v1.0",
   "description": "Detects synthetic/spoofed speech using spectro-temporal graph attention.",
   "input_constraints": {
     "requires_audio": true,
@@ -15,11 +15,11 @@
     ]
   },
   "performance": {
-    "avg_latency_ms": null,
-    "p95_latency_ms": null,
-    "avg_ram_usage_mb": null,
-    "avg_vram_usage_mb": null,
-    "measured_on": "PENDING \u2014 awaiting Task #1 benchmark report"
+    "avg_latency_ms": 15.05,
+    "p95_latency_ms": 15.62,
+    "avg_ram_usage_mb": 1718.31,
+    "avg_vram_usage_mb": 195.94,
+    "measured_on": "PromotionGate (CUDA) on eval/manifests/audio_gate_subset.jsonl (N=8, AUROC=1.0)"
   },
   "known_failure_modes": [
     {
@@ -34,8 +34,8 @@
   "calibration": {
     "modality": "audio",
     "preferred_method": "temperature",
-    "version": "2.0.0",
-    "checkpoint": "eval/calibration/checkpoints/v2/aasist_temperature_v2.0.0.json"
+    "checkpoint": "eval/calibration/checkpoints/v2/aasist_temperature_v2.0.0.json",
+    "version": "2.0.0"
   },
   "condition_reliability": {
     "nominal": {
@@ -57,5 +57,10 @@
       "weight_multiplier": 0.6,
       "confidence_damping": 0.8
     }
+  },
+  "registry_entry_id": "aasist@1.0.0-asvspoof19",
+  "model_metadata": {
+    "registry_entry_id": "aasist@1.0.0-asvspoof19",
+    "checkpoint_sha256": "51d2d9cf0738172f61e2a384ec50a54a55363240f67c971ed55a92435bc1a1c0"
   }
 }
