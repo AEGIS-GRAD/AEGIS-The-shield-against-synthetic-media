@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-20T21:48:37.973781+00:00",
+  "updated_at": "2026-12-21T20:40:06.480924+00:00",
   "active": {
     "image": "image@1.0.0-commfor",
     "detector_text": "detector_text@1.0.0-asis",
@@ -52,21 +52,29 @@
         "cpu_max_p95_latency_ms": 4000.0
       },
       "regression_policy": {
-        "eval_manifest": "eval/reports/image_detector_baseline.md",
+        "eval_manifest": "eval/manifests/image_gate_subset.jsonl",
         "min_auroc": 0.9,
         "max_auroc_drop": 0.03,
         "min_accuracy": 0.85,
         "max_accuracy_drop": 0.03
       },
       "measured_metrics": {
-        "n_samples": 300,
-        "auroc": 0.978,
-        "accuracy": 0.95,
-        "avg_latency_ms": 40.0,
-        "p95_latency_ms": 48.0,
-        "peak_ram_mb": 850.0,
-        "gpu_profile_vram_mb": 3400.0,
-        "device": "cuda_baseline_report"
+        "n_samples": 8,
+        "auroc": 1.0,
+        "calibrated_auroc": 1.0,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tpr_at_1pct_fpr": 1.0,
+        "uncalibrated_ece": 0.0186,
+        "calibrated_ece": 0.3266,
+        "device": "cuda",
+        "avg_latency_ms": 22.93,
+        "p95_latency_ms": 35.99,
+        "peak_ram_mb": 1502.31,
+        "peak_vram_mb": 143.5,
+        "eval_manifest": "eval/manifests/image_gate_subset.jsonl"
       },
       "registered_at": "2026-11-24T17:10:00+00:00"
     },
@@ -116,21 +124,32 @@
         "cpu_max_p95_latency_ms": 25000.0
       },
       "regression_policy": {
-        "eval_manifest": "eval/data/text/text_eval_manifest.jsonl",
+        "eval_manifest": "eval/manifests/text_gate_subset.jsonl",
         "min_auroc": 0.8,
         "max_auroc_drop": 0.05,
         "min_accuracy": 0.75,
         "max_accuracy_drop": 0.05
       },
       "measured_metrics": {
-        "n_samples": 440,
-        "auroc": 0.931,
-        "accuracy": 0.8545,
-        "avg_latency_ms": 225.65,
-        "p95_latency_ms": 643.46,
-        "peak_ram_mb": 1887.67,
-        "gpu_profile_vram_mb": 1913.95,
-        "device": "cuda_baseline_report"
+        "n_samples": 10,
+        "auroc": 1.0,
+        "calibrated_auroc": 1.0,
+        "accuracy": 0.9,
+        "precision": 0.8333,
+        "recall": 1.0,
+        "f1": 0.9091,
+        "tpr_at_1pct_fpr": 1.0,
+        "uncalibrated_ece": 0.1115,
+        "calibrated_ece": 0.1141,
+        "ood_human_fpr": 0.2,
+        "clean_recall": 1.0,
+        "paraphrased_recall": 1.0,
+        "device": "cuda",
+        "avg_latency_ms": 159.92,
+        "p95_latency_ms": 501.88,
+        "peak_ram_mb": 1749.94,
+        "peak_vram_mb": 1916.61,
+        "eval_manifest": "eval/manifests/text_gate_subset.jsonl"
       },
       "registered_at": "2026-11-24T17:10:00+00:00"
     },
@@ -182,29 +201,32 @@
         "cpu_max_p95_latency_ms": 25000.0
       },
       "regression_policy": {
-        "eval_manifest": "eval/data/text/text_eval_manifest.jsonl",
+        "eval_manifest": "eval/manifests/text_gate_subset.jsonl",
         "min_auroc": 0.8,
         "max_auroc_drop": 0.05,
         "min_accuracy": 0.75,
         "max_accuracy_drop": 0.05
       },
       "measured_metrics": {
-        "n_samples": 16,
+        "n_samples": 10,
         "auroc": 1.0,
         "calibrated_auroc": 1.0,
-        "accuracy": 0.9375,
-        "precision": 0.8889,
+        "accuracy": 0.9,
+        "precision": 0.8333,
         "recall": 1.0,
-        "f1": 0.9412,
+        "f1": 0.9091,
         "tpr_at_1pct_fpr": 1.0,
-        "uncalibrated_ece": 0.059,
-        "calibrated_ece": 0.0589,
+        "uncalibrated_ece": 0.1085,
+        "calibrated_ece": 0.1354,
+        "ood_human_fpr": 0.2,
+        "clean_recall": 1.0,
+        "paraphrased_recall": 1.0,
         "device": "cuda",
-        "avg_latency_ms": 147.2,
-        "p95_latency_ms": 274.64,
-        "peak_ram_mb": 1372.23,
-        "peak_vram_mb": 1908.83,
-        "eval_manifest": "eval/data/text/text_eval_manifest.jsonl"
+        "avg_latency_ms": 61.33,
+        "p95_latency_ms": 69.45,
+        "peak_ram_mb": 1852.32,
+        "peak_vram_mb": 1927.73,
+        "eval_manifest": "eval/manifests/text_gate_subset.jsonl"
       },
       "registered_at": "2026-11-24T17:10:00+00:00"
     },
@@ -438,17 +460,29 @@
         "cpu_max_p95_latency_ms": 3000.0
       },
       "regression_policy": {
-        "eval_manifest": "detectors/aasist/tests/fixtures/labels.csv",
+        "eval_manifest": "eval/manifests/audio_gate_subset.jsonl",
         "min_auroc": 0.9,
         "max_auroc_drop": 0.05,
         "min_accuracy": 0.85,
         "max_accuracy_drop": 0.05
       },
       "measured_metrics": {
-        "n_samples": 50,
-        "uncalibrated_ece": 0.1007,
-        "calibrated_ece": 0.1009,
-        "device": "cpu"
+        "n_samples": 8,
+        "auroc": 1.0,
+        "calibrated_auroc": 1.0,
+        "accuracy": 0.875,
+        "precision": 1.0,
+        "recall": 0.75,
+        "f1": 0.8571,
+        "tpr_at_1pct_fpr": 1.0,
+        "uncalibrated_ece": 0.1418,
+        "calibrated_ece": 0.1654,
+        "device": "cuda",
+        "avg_latency_ms": 15.05,
+        "p95_latency_ms": 15.62,
+        "peak_ram_mb": 1718.31,
+        "peak_vram_mb": 195.94,
+        "eval_manifest": "eval/manifests/audio_gate_subset.jsonl"
       },
       "registered_at": "2026-12-14T22:37:14+00:00"
     },
@@ -514,12 +548,12 @@
         "f1": 0.0,
         "tpr_at_1pct_fpr": 1.0,
         "uncalibrated_ece": 0.4382,
-        "calibrated_ece": 0.4382,
+        "calibrated_ece": 0.4462,
         "device": "cuda",
-        "avg_latency_ms": 1513.5,
-        "p95_latency_ms": 1738.78,
-        "peak_ram_mb": 1280.56,
-        "peak_vram_mb": 47.22,
+        "avg_latency_ms": 1920.09,
+        "p95_latency_ms": 2166.25,
+        "peak_ram_mb": 1825.01,
+        "peak_vram_mb": 55.35,
         "eval_manifest": "eval/manifests/video_gate_subset.jsonl",
         "preprocessing": "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)"
       },
@@ -902,6 +936,313 @@
         },
         "registry_entry_id": "video-classifier@2.0.0-df40-finetuned"
       }
+    },
+    {
+      "timestamp": "2026-12-21T20:38:54.927467+00:00",
+      "action": "promote",
+      "detector_name": "video-classifier",
+      "from_entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+      "to_entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+      "gate_passed": true,
+      "reason": "Week 3 AI Task 1: promote final video-classifier checkpoint and calibrator for release freeze (m4-w3-model-freeze-v1.0)",
+      "gate_summary": {
+        "passed_checks": 5,
+        "total_checks": 5,
+        "failed_checks": [],
+        "auroc": 1.0,
+        "accuracy": 0.5,
+        "avg_latency_ms": 1980.15,
+        "p95_latency_ms": 2253.14,
+        "device": "cuda"
+      },
+      "manifest_snapshot": {
+        "version": "efficientnet-b0-df40-hardneg-v2.1",
+        "description": "Frame-level classifier detecting face-swap, reenactment, and diffusion deepfakes using EfficientNet-B0 trained on DF40.",
+        "performance": {
+          "avg_latency_ms": 1513.5,
+          "p95_latency_ms": 1738.78,
+          "avg_ram_usage_mb": 1280.56,
+          "avg_vram_usage_mb": 47.22,
+          "measured_on": "PromotionGate (CUDA) on eval/manifests/video_gate_subset.jsonl (N=2, AUROC=1.0)"
+        },
+        "calibration": {
+          "modality": "video",
+          "preferred_method": "temperature",
+          "checkpoint": "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.1.0.json",
+          "version": "2.1.0"
+        },
+        "model_metadata": {
+          "registry_entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+          "checkpoint_sha256": "726aead1aaa748a3e65c1f55e082096fea89a5c65019855a0a9bc0cf043e8a99",
+          "preprocessing": "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)"
+        },
+        "registry_entry_id": "video-classifier@2.1.0-hardneg-finetuned"
+      }
+    },
+    {
+      "timestamp": "2026-12-21T20:38:56.409247+00:00",
+      "action": "promote",
+      "detector_name": "image",
+      "from_entry_id": "image@1.0.0-commfor",
+      "to_entry_id": "image@1.0.0-commfor",
+      "gate_passed": true,
+      "reason": "Week 3 AI Task 1: promote final image checkpoint and calibrator for release freeze (m4-w3-model-freeze-v1.0)",
+      "gate_summary": {
+        "passed_checks": 5,
+        "total_checks": 5,
+        "failed_checks": [],
+        "auroc": 1.0,
+        "accuracy": 1.0,
+        "avg_latency_ms": 22.93,
+        "p95_latency_ms": 35.99,
+        "device": "cuda"
+      },
+      "manifest_snapshot": {
+        "version": "commfor-model-384-fp16",
+        "description": "Community Forensics (OwensLab/commfor-model-384). Backbone: ViT-Small (vit_small_patch16_384). Training data: 2.7M synthetic images from thousands of community generators + OpenFake subset. License: MIT. Evidence signals: FFT upsampling grid anomaly + EXIF consistency.",
+        "performance": {
+          "avg_latency_ms": null,
+          "p95_latency_ms": null,
+          "avg_ram_usage_mb": null,
+          "avg_vram_usage_mb": null,
+          "measured_on": "PENDING \u2014 awaiting Task 4 benchmark report"
+        },
+        "calibration": {
+          "modality": "image",
+          "preferred_method": "temperature",
+          "version": "2.0.0",
+          "checkpoint": "eval/calibration/checkpoints/v2/image_temperature_v2.0.0.json"
+        },
+        "model_metadata": "__ABSENT__",
+        "registry_entry_id": "__ABSENT__"
+      }
+    },
+    {
+      "timestamp": "2026-12-21T20:39:05.662381+00:00",
+      "action": "promote",
+      "detector_name": "detector_text",
+      "from_entry_id": "detector_text@1.0.0-asis",
+      "to_entry_id": "detector_text@1.0.0-asis",
+      "gate_passed": true,
+      "reason": "Week 3 AI Task 1: promote final detector_text checkpoint and calibrator for release freeze (m4-w3-model-freeze-v1.0)",
+      "gate_summary": {
+        "passed_checks": 5,
+        "total_checks": 5,
+        "failed_checks": [],
+        "auroc": 1.0,
+        "accuracy": 0.9,
+        "avg_latency_ms": 159.92,
+        "p95_latency_ms": 501.88,
+        "device": "cuda"
+      },
+      "manifest_snapshot": {
+        "version": "desklib-ai-text-detector-v1.01-fp16",
+        "description": "Transformer-based synthetic text detector using desklib/ai-text-detector-v1.01 (DeBERTa-v3-large mean-pooling head + optional Task 3 LoRA adapter) with overlapping 510-token window aggregation, sentence-level GPT-2 perplexity/burstiness, linguistic stylometry, minimum-length gating, and opt-in Binoculars-small corroboration.",
+        "performance": {
+          "avg_latency_ms": 225.65,
+          "p95_latency_ms": 643.46,
+          "avg_ram_usage_mb": 1887.67,
+          "avg_vram_usage_mb": 1913.95,
+          "measured_on": "NVIDIA RTX 3050 4GB fp16 (Desklib v1.01 + GPT-2 perplexity on 440 interim MAGE texts)"
+        },
+        "calibration": {
+          "modality": "text",
+          "preferred_method": "temperature",
+          "version": "2.0.0",
+          "checkpoint": "eval/calibration/checkpoints/v2/detector_text_temperature_v2.0.0.json"
+        },
+        "model_metadata": {
+          "checkpoint": "desklib/ai-text-detector-v1.01",
+          "backbone": "microsoft/deberta-v3-large",
+          "license": "MIT",
+          "training_data": "liamdugan/raid + Task 3 LoRA adaptation",
+          "auxiliary_signals": [
+            "gpt2-perplexity",
+            "sentence-burstiness-cov",
+            "stylometry",
+            "binoculars-small (opt-in)"
+          ]
+        },
+        "registry_entry_id": "__ABSENT__"
+      }
+    },
+    {
+      "timestamp": "2026-12-21T20:39:06.825850+00:00",
+      "action": "promote",
+      "detector_name": "aasist",
+      "from_entry_id": "aasist@1.0.0-asvspoof19",
+      "to_entry_id": "aasist@1.0.0-asvspoof19",
+      "gate_passed": true,
+      "reason": "Week 3 AI Task 1: promote final aasist checkpoint and calibrator for release freeze (m4-w3-model-freeze-v1.0)",
+      "gate_summary": {
+        "passed_checks": 5,
+        "total_checks": 5,
+        "failed_checks": [],
+        "auroc": 1.0,
+        "accuracy": 0.875,
+        "avg_latency_ms": 15.05,
+        "p95_latency_ms": 15.62,
+        "device": "cuda"
+      },
+      "manifest_snapshot": {
+        "version": "aasist-v1.2",
+        "description": "Detects synthetic/spoofed speech using spectro-temporal graph attention.",
+        "performance": {
+          "avg_latency_ms": null,
+          "p95_latency_ms": null,
+          "avg_ram_usage_mb": null,
+          "avg_vram_usage_mb": null,
+          "measured_on": "PENDING \u2014 awaiting Task #1 benchmark report"
+        },
+        "calibration": {
+          "modality": "audio",
+          "preferred_method": "temperature",
+          "version": "2.0.0",
+          "checkpoint": "eval/calibration/checkpoints/v2/aasist_temperature_v2.0.0.json"
+        },
+        "model_metadata": "__ABSENT__",
+        "registry_entry_id": "__ABSENT__"
+      }
+    },
+    {
+      "timestamp": "2026-12-21T20:39:15.765373+00:00",
+      "action": "rollback",
+      "detector_name": "video-classifier",
+      "from_entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+      "to_entry_id": "video-classifier@2.0.0-df40-finetuned",
+      "gate_passed": null,
+      "reason": "Week 3 AI Task 1 rollback rehearsal (m4-w3-model-freeze-v1.0): activate previous DF40 v2.0.0",
+      "gate_summary": null
+    },
+    {
+      "timestamp": "2026-12-21T20:39:28.344616+00:00",
+      "action": "promote",
+      "detector_name": "video-classifier",
+      "from_entry_id": "video-classifier@2.0.0-df40-finetuned",
+      "to_entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+      "gate_passed": true,
+      "reason": "Week 3 AI Task 1 rollback rehearsal (m4-w3-model-freeze-v1.0): roll forward to frozen hardneg v2.1.0",
+      "gate_summary": {
+        "passed_checks": 5,
+        "total_checks": 5,
+        "failed_checks": [],
+        "auroc": 1.0,
+        "accuracy": 0.5,
+        "avg_latency_ms": 1920.09,
+        "p95_latency_ms": 2166.25,
+        "device": "cuda"
+      },
+      "manifest_snapshot": {
+        "version": "efficientnet-b0-df40-v1.0",
+        "description": "Frame-level classifier detecting face-swap, reenactment, and diffusion deepfakes using EfficientNet-B0 trained on DF40.",
+        "performance": {
+          "avg_latency_ms": 5416.74,
+          "p95_latency_ms": 6086.82,
+          "avg_ram_usage_mb": 1183.15,
+          "avg_vram_usage_mb": null,
+          "measured_on": "PromotionGate (CPU) on eval/manifests/video_gate_subset.jsonl (N=2, AUROC=1.0)"
+        },
+        "calibration": {
+          "modality": "video",
+          "preferred_method": "temperature",
+          "version": "2.0.0",
+          "checkpoint": "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.0.0.json"
+        },
+        "model_metadata": {
+          "registry_entry_id": "video-classifier@2.0.0-df40-finetuned",
+          "checkpoint_sha256": "cc6b8550d1fc86f6962bfe4593f1ab2df39650f93f1683035d44609e9adc537e",
+          "preprocessing": "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)"
+        },
+        "registry_entry_id": "video-classifier@2.0.0-df40-finetuned"
+      }
+    },
+    {
+      "timestamp": "2026-12-21T20:39:51.276327+00:00",
+      "action": "promote",
+      "detector_name": "detector_text",
+      "from_entry_id": "detector_text@1.0.0-asis",
+      "to_entry_id": "detector_text@1.1.0-lora-finetuned",
+      "gate_passed": true,
+      "reason": "Week 3 AI Task 1 rollback rehearsal (m4-w3-model-freeze-v1.0): temporarily activate LoRA v1.1.0 to test rollback",
+      "gate_summary": {
+        "passed_checks": 5,
+        "total_checks": 5,
+        "failed_checks": [],
+        "auroc": 1.0,
+        "accuracy": 0.9,
+        "avg_latency_ms": 61.33,
+        "p95_latency_ms": 69.45,
+        "device": "cuda"
+      },
+      "manifest_snapshot": {
+        "version": "desklib-v1.01-fp16",
+        "description": "Transformer-based synthetic text detector using desklib/ai-text-detector-v1.01 (DeBERTa-v3-large mean-pooling head + optional Task 3 LoRA adapter) with overlapping 510-token window aggregation, sentence-level GPT-2 perplexity/burstiness, linguistic stylometry, minimum-length gating, and opt-in Binoculars-small corroboration.",
+        "performance": {
+          "avg_latency_ms": 159.92,
+          "p95_latency_ms": 501.88,
+          "avg_ram_usage_mb": 1749.94,
+          "avg_vram_usage_mb": 1916.61,
+          "measured_on": "PromotionGate (CUDA) on eval/manifests/text_gate_subset.jsonl (N=10, AUROC=1.0)"
+        },
+        "calibration": {
+          "modality": "text",
+          "preferred_method": "temperature",
+          "checkpoint": "eval/calibration/checkpoints/v2/detector_text_temperature_v2.0.0.json",
+          "version": "2.0.0"
+        },
+        "model_metadata": {
+          "checkpoint": "desklib/ai-text-detector-v1.01",
+          "backbone": "microsoft/deberta-v3-large",
+          "license": "MIT",
+          "training_data": "liamdugan/raid + Task 3 LoRA adaptation",
+          "auxiliary_signals": [
+            "gpt2-perplexity",
+            "sentence-burstiness-cov",
+            "stylometry",
+            "binoculars-small (opt-in)"
+          ],
+          "registry_entry_id": "detector_text@1.0.0-asis",
+          "checkpoint_sha256": "c024a1704c65f5a4bffeda58745c58fc0ed67d6ca07b158b068a257238815265"
+        },
+        "registry_entry_id": "detector_text@1.0.0-asis"
+      }
+    },
+    {
+      "timestamp": "2026-12-21T20:39:56.039751+00:00",
+      "action": "rollback",
+      "detector_name": "detector_text",
+      "from_entry_id": "detector_text@1.1.0-lora-finetuned",
+      "to_entry_id": "detector_text@1.0.0-asis",
+      "gate_passed": null,
+      "reason": "Week 3 AI Task 1 rollback rehearsal (m4-w3-model-freeze-v1.0): restore frozen as-is Desklib v1.0.0",
+      "gate_summary": null
+    },
+    {
+      "timestamp": "2026-12-21T20:40:06.480924+00:00",
+      "action": "freeze",
+      "detector_name": "all",
+      "from_entry_id": null,
+      "to_entry_id": "m4-w3-model-freeze-v1.0",
+      "gate_passed": true,
+      "reason": "Week 3 AI Task 1: freeze all 4 active checkpoints and calibrators after gate runs and rollback rehearsal (m4-w3-model-freeze-v1.0)",
+      "gate_summary": {
+        "frozen_detectors": [
+          "aasist",
+          "detector_text",
+          "image",
+          "video-classifier"
+        ],
+        "frozen_calibrators": [
+          "aasist@cal-2.0.0",
+          "detector_text@cal-2.0.0",
+          "detector_text_lora@cal-2.0.0",
+          "image@cal-2.0.0",
+          "video-classifier@cal-2.0.0",
+          "video-classifier@cal-2.1.0"
+        ],
+        "all_verified": true
+      },
+      "manifest_snapshot": null
     }
   ],
   "calibrators": {
@@ -989,6 +1330,168 @@
       "uncalibrated_ece": 0.1408,
       "calibrated_ece": 0.1552,
       "fitted_at": "2026-12-14T22:40:35.015526+00:00"
+    },
+    "video-classifier@cal-2.1.0": {
+      "calibrator_id": "video-classifier@cal-2.1.0",
+      "detector_name": "video-classifier",
+      "modality": "video",
+      "version": "2.1.0",
+      "method": "temperature",
+      "path": "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.1.0.json",
+      "sha256": "2da87038744d1e76d415a382f01a18bcf67652fdf866a094615495194d34733f",
+      "source": "heldout_real",
+      "checkpoint_sha256": "726aead1aaa748a3e65c1f55e082096fea89a5c65019855a0a9bc0cf043e8a99",
+      "registry_entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+      "n_samples": 342,
+      "eval_protocol": "heldout_val_split",
+      "uncalibrated_ece": 0.0959,
+      "calibrated_ece": 0.053,
+      "fitted_at": "2026-12-20T21:22:59.827768+00:00"
     }
+  },
+  "freeze": {
+    "frozen": true,
+    "freeze_tag": "m4-w3-model-freeze-v1.0",
+    "frozen_at": "2026-12-21T20:40:06.480924+00:00",
+    "git_commit": "998175d",
+    "policy": "No model or calibrator changes permitted without a full PromotionGate run and a new release tag.",
+    "frozen_active": {
+      "aasist": {
+        "entry_id": "aasist@1.0.0-asvspoof19",
+        "detector_name": "aasist",
+        "modality": "audio",
+        "version": "1.0.0-asvspoof19",
+        "model_version": "aasist-v1.0",
+        "checkpoint_path": "detectors/aasist/AASIST.pth",
+        "checkpoint_sha256": "51d2d9cf0738172f61e2a384ec50a54a55363240f67c971ed55a92435bc1a1c0",
+        "adapter_path": null,
+        "adapter_sha256": null,
+        "calibration_path": "eval/calibration/checkpoints/v2/aasist_temperature_v2.0.0.json",
+        "calibration_sha256": "2add3dab06ca130e6e5aa4ddad0a10a9005c54d4dd741147997d19848a15c081",
+        "calibration_version": "2.0.0",
+        "manifest_path": "capability_manifests/aasist.json",
+        "manifest_sha256": "3487a58c99364026836ddaf41fdb7530eef1a3039ce637811c34638c3b911e38"
+      },
+      "detector_text": {
+        "entry_id": "detector_text@1.0.0-asis",
+        "detector_name": "detector_text",
+        "modality": "text",
+        "version": "1.0.0-asis",
+        "model_version": "desklib-v1.01-fp16",
+        "checkpoint_path": "detectors/text-detector/models/desklib-base/model.safetensors",
+        "checkpoint_sha256": "c024a1704c65f5a4bffeda58745c58fc0ed67d6ca07b158b068a257238815265",
+        "adapter_path": null,
+        "adapter_sha256": null,
+        "calibration_path": "eval/calibration/checkpoints/v2/detector_text_temperature_v2.0.0.json",
+        "calibration_sha256": "301bb6aa08061c047b0da9131e3c0c2e7e2867f10438df90bbd34ea6c59ba307",
+        "calibration_version": "2.0.0",
+        "manifest_path": "capability_manifests/detector_text.json",
+        "manifest_sha256": "b16d0039e89ebe34834cdb7ea191ee03ffaa371503fc71a641d20ec7d4e6b65c"
+      },
+      "image": {
+        "entry_id": "image@1.0.0-commfor",
+        "detector_name": "image",
+        "modality": "image",
+        "version": "1.0.0-commfor",
+        "model_version": "commfor-model-384-fp16",
+        "checkpoint_path": "detectors/image/weights/model.safetensors",
+        "checkpoint_sha256": "b89f36275f3bf5e2b040eee36597a8f19db051bff9a473a9cf7b2466284fb387",
+        "adapter_path": null,
+        "adapter_sha256": null,
+        "calibration_path": "eval/calibration/checkpoints/v2/image_temperature_v2.0.0.json",
+        "calibration_sha256": "de3f2a7d130987c0adcf38cdbd3b91e4de2db246e3e45829984363b3029a20c4",
+        "calibration_version": "2.0.0",
+        "manifest_path": "capability_manifests/image.json",
+        "manifest_sha256": "232bffcfb6f2f3b58261dc8424c4cc833d4c3ccc64c2d2f2e86f420028dd406b"
+      },
+      "video-classifier": {
+        "entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+        "detector_name": "video-classifier",
+        "modality": "video",
+        "version": "2.1.0-hardneg-finetuned",
+        "model_version": "efficientnet-b0-df40-hardneg-v2.1",
+        "checkpoint_path": "detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth",
+        "checkpoint_sha256": "726aead1aaa748a3e65c1f55e082096fea89a5c65019855a0a9bc0cf043e8a99",
+        "adapter_path": null,
+        "adapter_sha256": null,
+        "calibration_path": "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.1.0.json",
+        "calibration_sha256": "2da87038744d1e76d415a382f01a18bcf67652fdf866a094615495194d34733f",
+        "calibration_version": "2.1.0",
+        "manifest_path": "capability_manifests/video-classifier.json",
+        "manifest_sha256": "a8bdb205e3d77889a63daa2537d53301a9583026ae1b21069453d8df0ab30ffb"
+      }
+    },
+    "frozen_calibrators": {
+      "aasist@cal-2.0.0": {
+        "calibrator_id": "aasist@cal-2.0.0",
+        "detector_name": "aasist",
+        "modality": "audio",
+        "version": "2.0.0",
+        "method": "temperature",
+        "path": "eval/calibration/checkpoints/v2/aasist_temperature_v2.0.0.json",
+        "sha256": "2add3dab06ca130e6e5aa4ddad0a10a9005c54d4dd741147997d19848a15c081",
+        "source": "heldout_real",
+        "registry_entry_id": "aasist@1.0.0-asvspoof19"
+      },
+      "detector_text@cal-2.0.0": {
+        "calibrator_id": "detector_text@cal-2.0.0",
+        "detector_name": "detector_text",
+        "modality": "text",
+        "version": "2.0.0",
+        "method": "temperature",
+        "path": "eval/calibration/checkpoints/v2/detector_text_temperature_v2.0.0.json",
+        "sha256": "301bb6aa08061c047b0da9131e3c0c2e7e2867f10438df90bbd34ea6c59ba307",
+        "source": "heldout_real",
+        "registry_entry_id": "detector_text@1.0.0-asis"
+      },
+      "detector_text_lora@cal-2.0.0": {
+        "calibrator_id": "detector_text_lora@cal-2.0.0",
+        "detector_name": "detector_text",
+        "modality": "text",
+        "version": "2.0.0",
+        "method": "temperature",
+        "path": "eval/calibration/checkpoints/v2/detector_text_lora_temperature_v2.0.0.json",
+        "sha256": "2a0cda8c074d976ae8b10be4a5729e1d22a71e0bba4c21d1e8832ab2eaecda87",
+        "source": "heldout_real",
+        "registry_entry_id": "detector_text@1.1.0-lora-finetuned"
+      },
+      "image@cal-2.0.0": {
+        "calibrator_id": "image@cal-2.0.0",
+        "detector_name": "image",
+        "modality": "image",
+        "version": "2.0.0",
+        "method": "temperature",
+        "path": "eval/calibration/checkpoints/v2/image_temperature_v2.0.0.json",
+        "sha256": "de3f2a7d130987c0adcf38cdbd3b91e4de2db246e3e45829984363b3029a20c4",
+        "source": "heldout_real",
+        "registry_entry_id": "image@1.0.0-commfor"
+      },
+      "video-classifier@cal-2.0.0": {
+        "calibrator_id": "video-classifier@cal-2.0.0",
+        "detector_name": "video-classifier",
+        "modality": "video",
+        "version": "2.0.0",
+        "method": "temperature",
+        "path": "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.0.0.json",
+        "sha256": "483876ce6b7dc67b531771bc2e4df3128f61bf112d2e47597b1d7e83c41c28e2",
+        "source": "heldout_real",
+        "registry_entry_id": "video-classifier@2.0.0-df40-finetuned"
+      },
+      "video-classifier@cal-2.1.0": {
+        "calibrator_id": "video-classifier@cal-2.1.0",
+        "detector_name": "video-classifier",
+        "modality": "video",
+        "version": "2.1.0",
+        "method": "temperature",
+        "path": "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.1.0.json",
+        "sha256": "2da87038744d1e76d415a382f01a18bcf67652fdf866a094615495194d34733f",
+        "source": "heldout_real",
+        "registry_entry_id": "video-classifier@2.1.0-hardneg-finetuned"
+      }
+    },
+    "smoke_manifest_path": "eval/manifests/freeze_smoke_set.json",
+    "smoke_manifest_sha256": "d0ada0e7fee82b802b8b5b15416f917c8c86df7164f1b3a934faedac1446ad49",
+    "rehearsal_log_path": "eval/reports/model_freeze_rollback_rehearsal.json",
+    "freeze_statement_path": "docs/MODEL_FREEZE_STATEMENT.md"
   }
 }

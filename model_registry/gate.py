@@ -31,7 +31,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from capability_manifests.Schema import DETECTOR_MANIFEST_SCHEMA  # noqa: E402
 from debate.calibration import CalibratorRegistry  # noqa: E402
-from model_registry.registry import ModelRegistry  # noqa: E402
+from model_registry.registry import ModelRegistry, RegistryFrozenError  # noqa: E402
 from security.supply_chain.model_integrity import (  # noqa: E402
     ModelIntegrityError,
     load_weights_manifest,
@@ -114,11 +114,23 @@ def _get_text_detector_modules(detector_dir: Path) -> Dict[str, Any]:
         return _TEXT_DETECTOR_CACHE
 
     dir_str = str(detector_dir)
-    if dir_str not in sys.path:
-        sys.path.insert(0, dir_str)
+    if dir_str in sys.path:
+        sys.path.remove(dir_str)
+    sys.path.insert(0, dir_str)
 
     # Clear only non-prometheus colliding modules from other services if any
-    for mod in ("app", "config", "schemas", "chunking", "desklib_model", "desklib_runner"):
+    for mod in (
+        "app",
+        "config",
+        "schemas",
+        "chunking",
+        "desklib_model",
+        "desklib_runner",
+        "evidence",
+        "stylometry",
+        "perplexity",
+        "binoculars",
+    ):
         existing = sys.modules.get(mod)
         mod_file = getattr(existing, "__file__", "") or ""
         if existing is not None and str(detector_dir) not in mod_file:
@@ -149,11 +161,12 @@ def _get_video_detector_modules(detector_dir: Path) -> Dict[str, Any]:
         return _VIDEO_DETECTOR_CACHE
 
     dir_str = str(detector_dir)
-    if dir_str not in sys.path:
-        sys.path.insert(0, dir_str)
+    if dir_str in sys.path:
+        sys.path.remove(dir_str)
+    sys.path.insert(0, dir_str)
 
-    # Clear colliding modules from other services if any
-    for mod in ("main", "infer", "preprocess", "telemetry"):
+    # Clear colliding non-prometheus modules from other services if any
+    for mod in ("main", "infer", "preprocess"):
         existing = sys.modules.get(mod)
         mod_file = getattr(existing, "__file__", "") or ""
         if existing is not None and str(detector_dir) not in mod_file:
@@ -169,6 +182,254 @@ def _get_video_detector_modules(detector_dir: Path) -> Dict[str, Any]:
         "preprocess": vc_preprocess,
     }
     return _VIDEO_DETECTOR_CACHE
+
+
+_AASIST_DETECTOR_CACHE: Optional[Dict[str, Any]] = None
+
+
+def _get_aasist_detector_modules(detector_dir: Path) -> Dict[str, Any]:
+    """Loads and caches AASIST audio detector modules once."""
+    global _AASIST_DETECTOR_CACHE
+    if _AASIST_DETECTOR_CACHE is not None:
+        return _AASIST_DETECTOR_CACHE
+
+    dir_str = str(detector_dir)
+    if dir_str in sys.path:
+        sys.path.remove(dir_str)
+    sys.path.insert(0, dir_str)
+
+    for mod in (
+        "app",
+        "schemas",
+        "preprocessing",
+        "class_mapping",
+        "vad_filter",
+        "models",
+        "models.AASIST",
+    ):
+        existing = sys.modules.get(mod)
+        mod_file = getattr(existing, "__file__", "") or ""
+        if existing is not None and str(detector_dir) not in mod_file:
+            sys.modules.pop(mod, None)
+
+    import app as aasist_app
+    import class_mapping as aasist_class_mapping
+    import preprocessing as aasist_preprocessing
+    from models.AASIST import Model as AasistModel
+
+    _AASIST_DETECTOR_CACHE = {
+        "app": aasist_app,
+        "class_mapping": aasist_class_mapping,
+        "preprocessing": aasist_preprocessing,
+        "Model": AasistModel,
+    }
+    return _AASIST_DETECTOR_CACHE
+
+
+_IMAGE_DETECTOR_CACHE: Optional[Dict[str, Any]] = None
+
+
+def _get_image_detector_modules(detector_dir: Path) -> Dict[str, Any]:
+    """Loads and caches Community Forensics image detector modules once."""
+    global _IMAGE_DETECTOR_CACHE
+    if _IMAGE_DETECTOR_CACHE is not None:
+        return _IMAGE_DETECTOR_CACHE
+
+    dir_str = str(detector_dir)
+    if dir_str in sys.path:
+        sys.path.remove(dir_str)
+    sys.path.insert(0, dir_str)
+
+    for mod in (
+        "app",
+        "schemas",
+        "models",
+        "models.loader",
+        "evidence",
+        "evidence.frequency_check",
+        "evidence.exif_check",
+    ):
+        existing = sys.modules.get(mod)
+        mod_file = getattr(existing, "__file__", "") or ""
+        if existing is not None and str(detector_dir) not in mod_file:
+            sys.modules.pop(mod, None)
+
+    import app as image_app
+    import models.loader as image_loader
+
+    _IMAGE_DETECTOR_CACHE = {
+        "app": image_app,
+        "loader": image_loader,
+    }
+    return _IMAGE_DETECTOR_CACHE
+
+
+def load_staged_audio_subset(
+    manifest_path: Path,
+    repo_root: Path,
+    max_samples: int = 16,
+    seed: int = 42,
+) -> List[Dict[str, Any]]:
+    """Loads and verifies a deterministic stratified subset of staged audio clips."""
+    if not manifest_path.is_file():
+        raise MissingEvalDataError(f"Audio eval manifest not found: {manifest_path}")
+
+    raw_rows: List[Dict[str, Any]] = []
+    suffix = manifest_path.suffix.lower()
+    if suffix == ".jsonl":
+        with manifest_path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                raw = line.strip()
+                if raw:
+                    raw_rows.append(json.loads(raw))
+    elif suffix == ".csv":
+        with manifest_path.open("r", encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                raw_rows.append(dict(row))
+    else:
+        raise MissingEvalDataError(f"Unsupported audio manifest format: {manifest_path}")
+
+    if not raw_rows:
+        raise MissingEvalDataError(f"Audio eval manifest is empty: {manifest_path}")
+
+    real_rows: List[Dict[str, Any]] = []
+    fake_rows: List[Dict[str, Any]] = []
+    for idx, rec in enumerate(raw_rows):
+        rel_or_abs = str(rec.get("path") or "").strip()
+        if not rel_or_abs and rec.get("filename"):
+            clip_path = manifest_path.parent / str(rec["filename"]).strip()
+            try:
+                rel_or_abs = str(clip_path.resolve().relative_to(repo_root.resolve())).replace("\\", "/")
+            except ValueError:
+                rel_or_abs = str(clip_path)
+        else:
+            clip_path = Path(rel_or_abs)
+            if not clip_path.is_absolute():
+                clip_path = repo_root / clip_path
+
+        if not rel_or_abs or "label" not in rec:
+            raise MissingEvalDataError(f"Malformed audio manifest record at index {idx}: {rec}")
+        if not clip_path.is_file():
+            raise MissingEvalDataError(f"Staged audio clip missing on disk: {clip_path}")
+
+        expected_sha = rec.get("sha256")
+        if expected_sha:
+            try:
+                verify_file_sha256(clip_path, str(expected_sha))
+            except ModelIntegrityError as exc:
+                raise MissingEvalDataError(f"Staged audio clip hash mismatch: {exc}") from exc
+
+        raw_label = str(rec["label"]).strip().lower()
+        if raw_label in ("0", "real", "bonafide", "authentic", "human"):
+            label = 0
+        elif raw_label in ("1", "fake", "spoof", "synthetic"):
+            label = 1
+        else:
+            label = int(rec["label"])
+
+        item = {
+            "sample_id": str(rec.get("sample_id") or rec.get("audio_id") or clip_path.stem),
+            "path": str(clip_path),
+            "rel_path": rel_or_abs,
+            "label": label,
+        }
+        (real_rows if label == 0 else fake_rows).append(item)
+
+    if not real_rows or not fake_rows:
+        raise MissingEvalDataError(
+            "Staged audio subset must contain at least one bonafide (0) and one spoof (1) clip."
+        )
+
+    rng = random.Random(seed)
+    rng.shuffle(real_rows)
+    rng.shuffle(fake_rows)
+    n_real = max(1, min(len(real_rows), max_samples // 2))
+    n_fake = max(1, min(len(fake_rows), max_samples - n_real))
+    selected = real_rows[:n_real] + fake_rows[:n_fake]
+    if len(selected) < max_samples:
+        rem = real_rows[n_real:] + fake_rows[n_fake:]
+        selected.extend(rem[: max_samples - len(selected)])
+    return selected[:max_samples]
+
+
+def load_staged_image_subset(
+    manifest_path: Path,
+    repo_root: Path,
+    max_samples: int = 16,
+    seed: int = 42,
+) -> List[Dict[str, Any]]:
+    """Loads and verifies a deterministic stratified subset of staged images."""
+    if not manifest_path.is_file():
+        raise MissingEvalDataError(f"Image eval manifest not found: {manifest_path}")
+
+    raw_rows: List[Dict[str, Any]] = []
+    suffix = manifest_path.suffix.lower()
+    if suffix == ".jsonl":
+        with manifest_path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                raw = line.strip()
+                if raw:
+                    raw_rows.append(json.loads(raw))
+    elif suffix == ".csv":
+        with manifest_path.open("r", encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                raw_rows.append(dict(row))
+    else:
+        raise MissingEvalDataError(f"Unsupported image manifest format: {manifest_path}")
+
+    if not raw_rows:
+        raise MissingEvalDataError(f"Image eval manifest is empty: {manifest_path}")
+
+    real_rows: List[Dict[str, Any]] = []
+    fake_rows: List[Dict[str, Any]] = []
+    for idx, rec in enumerate(raw_rows):
+        rel_or_abs = str(rec.get("path") or "").strip()
+        if not rel_or_abs or "label" not in rec:
+            raise MissingEvalDataError(f"Malformed image manifest record at index {idx}: {rec}")
+        img_path = Path(rel_or_abs)
+        if not img_path.is_absolute():
+            img_path = repo_root / img_path
+        if not img_path.is_file():
+            raise MissingEvalDataError(f"Staged image missing on disk: {img_path}")
+
+        expected_sha = rec.get("sha256")
+        if expected_sha:
+            try:
+                verify_file_sha256(img_path, str(expected_sha))
+            except ModelIntegrityError as exc:
+                raise MissingEvalDataError(f"Staged image hash mismatch: {exc}") from exc
+
+        raw_label = str(rec["label"]).strip().lower()
+        if raw_label in ("0", "real", "authentic", "human"):
+            label = 0
+        elif raw_label in ("1", "fake", "synthetic", "ai"):
+            label = 1
+        else:
+            label = int(rec["label"])
+
+        item = {
+            "sample_id": str(rec.get("sample_id") or rec.get("image_id") or img_path.stem),
+            "path": str(img_path),
+            "rel_path": rel_or_abs,
+            "label": label,
+        }
+        (real_rows if label == 0 else fake_rows).append(item)
+
+    if not real_rows or not fake_rows:
+        raise MissingEvalDataError(
+            "Staged image subset must contain at least one real (0) and one fake (1) image."
+        )
+
+    rng = random.Random(seed)
+    rng.shuffle(real_rows)
+    rng.shuffle(fake_rows)
+    n_real = max(1, min(len(real_rows), max_samples // 2))
+    n_fake = max(1, min(len(fake_rows), max_samples - n_real))
+    selected = real_rows[:n_real] + fake_rows[:n_fake]
+    if len(selected) < max_samples:
+        rem = real_rows[n_real:] + fake_rows[n_fake:]
+        selected.extend(rem[: max_samples - len(selected)])
+    return selected[:max_samples]
 
 
 def load_staged_video_subset(
@@ -733,6 +994,147 @@ class PromotionGate:
                         os.environ["INTERNAL_API_KEY"] = orig_api_key
             except Exception as exc:
                 issues.append(f"Video contract test failed: {exc}")
+        elif entry["detector_name"] == "aasist":
+            try:
+                import io
+                import wave
+                import torch
+                import torch.nn as nn
+
+                detector_dir = self.repo_root / "detectors" / "aasist"
+                if not (detector_dir / "app.py").is_file():
+                    detector_dir = REPO_ROOT / "detectors" / "aasist"
+                aa_mods = _get_aasist_detector_modules(detector_dir)
+                aa_app = aa_mods["app"]
+
+                class _ContractStubAasist(nn.Module):
+                    def forward(self, x: torch.Tensor):
+                        bsz = x.shape[0]
+                        hidden = torch.zeros((bsz, 160), device=x.device, dtype=torch.float32)
+                        logits = torch.tensor([[1.8, -0.4]], device=x.device, dtype=torch.float32).repeat(bsz, 1)
+                        return hidden, logits
+
+                sample_wav = detector_dir / "tests" / "fixtures" / "clean_sample.wav"
+                if sample_wav.is_file():
+                    wav_bytes = sample_wav.read_bytes()
+                else:
+                    buf = io.BytesIO()
+                    with wave.open(buf, "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(16000)
+                        t = np.linspace(0, 1.5, 24000, endpoint=False)
+                        pcm = (0.3 * np.sin(2 * np.pi * 440.0 * t) * 32767).astype(np.int16)
+                        wf.writeframes(pcm.tobytes())
+                    wav_bytes = buf.getvalue()
+
+                orig_state = dict(aa_app.state)
+                orig_load = aa_app.load_model
+                orig_api_key = os.environ.pop("INTERNAL_API_KEY", None)
+                try:
+                    stub_dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+                    stub = _ContractStubAasist().to(stub_dev).eval()
+                    def _stub_load_model(_weights_path=None):
+                        aa_app.state["model"] = stub
+                        aa_app.state["device"] = stub_dev
+                        aa_app.state["model_loaded"] = True
+                        return stub
+
+                    aa_app.load_model = _stub_load_model
+                    client = TestClient(aa_app.app)
+                    with client:
+                        h_resp = client.get("/health")
+                        if h_resp.status_code != 200:
+                            issues.append(f"/health returned HTTP {h_resp.status_code}")
+                        else:
+                            h_body = h_resp.json()
+                            details["health_status"] = h_body.get("status")
+                            details["health_model_version"] = h_body.get("model_version")
+                            if h_body.get("status") != "healthy":
+                                issues.append(f"Expected /health status='healthy', got {h_body.get('status')!r}")
+
+                        req_obj = {
+                            "job_id": "gate-contract-audio",
+                            "modality": "audio",
+                            "payload": base64.b64encode(wav_bytes).decode("ascii"),
+                        }
+                        jsonschema.validate(instance=req_obj, schema=req_schema)
+                        d_resp = client.post("/detect", json=req_obj)
+                        if d_resp.status_code != 200:
+                            issues.append(f"/detect audio returned HTTP {d_resp.status_code}: {d_resp.text}")
+                        else:
+                            d_body = d_resp.json()
+                            jsonschema.validate(instance=d_body, schema=resp_schema)
+                            details["contract_mode"] = "live_fastapi_contract_verified"
+                            details["detect_confidence"] = d_body.get("confidence")
+                finally:
+                    aa_app.load_model = orig_load
+                    aa_app.state.update(orig_state)
+                    if orig_api_key is not None:
+                        os.environ["INTERNAL_API_KEY"] = orig_api_key
+            except Exception as exc:
+                issues.append(f"AASIST contract test failed: {exc}")
+        elif entry["detector_name"] == "image":
+            try:
+                import io
+                from PIL import Image as PILImage
+                import torch
+                import torch.nn as nn
+
+                detector_dir = self.repo_root / "detectors" / "image"
+                if not (detector_dir / "app.py").is_file():
+                    detector_dir = REPO_ROOT / "detectors" / "image"
+                img_mods = _get_image_detector_modules(detector_dir)
+                img_app = img_mods["app"]
+
+                class _ContractStubImageModel(nn.Module):
+                    def forward(self, x: torch.Tensor) -> torch.Tensor:
+                        return torch.full((x.shape[0], 1), 1.25, device=x.device, dtype=torch.float32)
+
+                buf = io.BytesIO()
+                PILImage.fromarray(np.full((384, 384, 3), 128, dtype=np.uint8)).save(buf, format="PNG")
+                png_bytes = buf.getvalue()
+
+                orig_state = dict(img_app.state)
+                orig_load = img_app.load_model
+                orig_api_key = os.environ.pop("INTERNAL_API_KEY", None)
+                try:
+                    stub_dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+                    stub = _ContractStubImageModel().to(stub_dev).eval()
+                    img_app.load_model = lambda _w=None: (stub, stub_dev)
+                    client = TestClient(img_app.app)
+                    with client:
+                        h_resp = client.get("/health")
+                        if h_resp.status_code != 200:
+                            issues.append(f"/health returned HTTP {h_resp.status_code}")
+                        else:
+                            h_body = h_resp.json()
+                            details["health_status"] = h_body.get("status")
+                            details["health_model_version"] = h_body.get("model_version")
+                            if h_body.get("status") != "healthy":
+                                issues.append(f"Expected /health status='healthy', got {h_body.get('status')!r}")
+
+                        req_obj = {
+                            "job_id": "gate-contract-image",
+                            "modality": "image",
+                            "payload": base64.b64encode(png_bytes).decode("ascii"),
+                        }
+                        jsonschema.validate(instance=req_obj, schema=req_schema)
+                        d_resp = client.post("/detect", json=req_obj)
+                        if d_resp.status_code != 200:
+                            issues.append(f"/detect image returned HTTP {d_resp.status_code}: {d_resp.text}")
+                        else:
+                            d_body = d_resp.json()
+                            jsonschema.validate(instance=d_body, schema=resp_schema)
+                            details["contract_mode"] = "live_fastapi_contract_verified"
+                            details["detect_confidence"] = d_body.get("confidence")
+                finally:
+                    img_app.load_model = orig_load
+                    img_app.state.update(orig_state)
+                    if orig_api_key is not None:
+                        os.environ["INTERNAL_API_KEY"] = orig_api_key
+            except Exception as exc:
+                issues.append(f"Image contract test failed: {exc}")
         else:
             details["contract_mode"] = "manifest_and_schema_verified"
 
@@ -948,6 +1350,206 @@ class PromotionGate:
         )
         return metrics
 
+    def _evaluate_aasist_entry_real(
+        self,
+        entry: Dict[str, Any],
+        subset: List[Dict[str, Any]],
+        return_sample_outputs: bool = False,
+    ) -> Dict[str, Any]:
+        """Evaluates an AASIST audio checkpoint on staged wav/flac clips."""
+        import torch
+
+        detector_dir = self.repo_root / "detectors" / "aasist"
+        if not (detector_dir / "app.py").is_file():
+            detector_dir = REPO_ROOT / "detectors" / "aasist"
+
+        cal_path = self._resolve(entry["calibration"]["path"])
+        calibrator = CalibratorRegistry.load_file(cal_path)
+
+        aa_mods = _get_aasist_detector_modules(detector_dir)
+        aa_app = aa_mods["app"]
+        aa_prep = aa_mods["preprocessing"]
+        aa_cmap = aa_mods["class_mapping"]
+        AasistModel = aa_mods["Model"]
+
+        use_cuda = torch.cuda.is_available()
+        device = torch.device("cuda" if use_cuda else "cpu")
+        if use_cuda:
+            torch.cuda.reset_peak_memory_stats()
+
+        proc = psutil.Process(os.getpid())
+        ckpt_path = self._resolve(entry["checkpoint"]["path"])
+        model = AasistModel(aa_app.AASIST_CONFIG)
+        state_dict = torch.load(str(ckpt_path), map_location=device, weights_only=True)
+        model.load_state_dict(state_dict)
+        model.to(device).eval()
+
+        y_true: List[int] = []
+        raw_probs: List[float] = []
+        cal_probs: List[float] = []
+        latencies_ms: List[float] = []
+        sample_outputs: List[Dict[str, Any]] = []
+        peak_ram_mb = proc.memory_info().rss / (1024.0 * 1024.0)
+
+        try:
+            with torch.no_grad():
+                if subset:
+                    warm_t = aa_prep.preprocess_audio(subset[0]["path"]).to(device)
+                    _ = model(warm_t)
+                for rec in subset:
+                    t0 = time.perf_counter()
+                    tensor = aa_prep.preprocess_audio(rec["path"]).to(device)
+                    _, logits = model(tensor)
+                    spoof_prob, _, _ = aa_cmap.extract_aasist_probabilities(logits)
+                    dt_ms = (time.perf_counter() - t0) * 1000.0
+                    latencies_ms.append(dt_ms)
+
+                    prob = float(spoof_prob)
+                    c_prob = float(calibrator.predict(prob))
+                    raw_probs.append(prob)
+                    cal_probs.append(c_prob)
+                    y_true.append(int(rec["label"]))
+                    if return_sample_outputs:
+                        sample_outputs.append(
+                            {
+                                "sample_id": rec["sample_id"],
+                                "label": int(rec["label"]),
+                                "raw_prob": round(prob, 6),
+                                "calibrated_prob": round(c_prob, 6),
+                            }
+                        )
+                    rss_mb = proc.memory_info().rss / (1024.0 * 1024.0)
+                    if rss_mb > peak_ram_mb:
+                        peak_ram_mb = rss_mb
+        finally:
+            del model
+            gc.collect()
+            if use_cuda:
+                torch.cuda.empty_cache()
+
+        peak_vram_mb: Optional[float] = None
+        if use_cuda:
+            peak_vram_mb = round(torch.cuda.max_memory_allocated() / (1024.0 * 1024.0), 2)
+
+        metrics = _compute_classification_metrics(y_true, raw_probs, cal_probs)
+        metrics.update(
+            {
+                "device": "cuda" if use_cuda else "cpu",
+                "avg_latency_ms": round(float(np.mean(latencies_ms)), 2) if latencies_ms else 0.0,
+                "p95_latency_ms": round(float(np.percentile(latencies_ms, 95)), 2) if latencies_ms else 0.0,
+                "peak_ram_mb": round(float(peak_ram_mb), 2),
+                "peak_vram_mb": peak_vram_mb,
+                "eval_manifest": entry["regression_policy"]["eval_manifest"],
+            }
+        )
+        if return_sample_outputs:
+            metrics["sample_outputs"] = sample_outputs
+        return metrics
+
+    def _evaluate_image_entry_real(
+        self,
+        entry: Dict[str, Any],
+        subset: List[Dict[str, Any]],
+        return_sample_outputs: bool = False,
+    ) -> Dict[str, Any]:
+        """Evaluates a Community Forensics image checkpoint on staged images."""
+        import timm
+        import torch
+        from PIL import Image as PILImage
+        from safetensors.torch import load_file
+
+        detector_dir = self.repo_root / "detectors" / "image"
+        if not (detector_dir / "app.py").is_file():
+            detector_dir = REPO_ROOT / "detectors" / "image"
+
+        cal_path = self._resolve(entry["calibration"]["path"])
+        calibrator = CalibratorRegistry.load_file(cal_path)
+
+        img_mods = _get_image_detector_modules(detector_dir)
+        img_transform = img_mods["app"].TRANSFORM
+
+        use_cuda = torch.cuda.is_available()
+        device = torch.device("cuda" if use_cuda else "cpu")
+        if use_cuda:
+            torch.cuda.reset_peak_memory_stats()
+
+        proc = psutil.Process(os.getpid())
+        ckpt_path = self._resolve(entry["checkpoint"]["path"])
+        model = timm.create_model("vit_small_patch16_384", pretrained=False, num_classes=1)
+        state_dict = load_file(str(ckpt_path), device=str(device))
+        clean_sd = {k.replace("vit.", ""): v for k, v in state_dict.items()}
+        model.load_state_dict(clean_sd, strict=False)
+        if use_cuda:
+            model = model.half().to(device).eval()
+        else:
+            model = model.float().to(device).eval()
+
+        y_true: List[int] = []
+        raw_probs: List[float] = []
+        cal_probs: List[float] = []
+        latencies_ms: List[float] = []
+        sample_outputs: List[Dict[str, Any]] = []
+        peak_ram_mb = proc.memory_info().rss / (1024.0 * 1024.0)
+
+        try:
+            with torch.no_grad():
+                if subset:
+                    w_img = PILImage.open(subset[0]["path"]).convert("RGB")
+                    w_t = img_transform(w_img).unsqueeze(0)
+                    w_t = w_t.half().to(device) if use_cuda else w_t.float().to(device)
+                    _ = model(w_t)
+                for rec in subset:
+                    t0 = time.perf_counter()
+                    pil_img = PILImage.open(rec["path"]).convert("RGB")
+                    tensor = img_transform(pil_img).unsqueeze(0)
+                    tensor = tensor.half().to(device) if use_cuda else tensor.float().to(device)
+                    raw_logit = model(tensor)
+                    dt_ms = (time.perf_counter() - t0) * 1000.0
+                    latencies_ms.append(dt_ms)
+
+                    prob = float(torch.sigmoid(raw_logit.float().squeeze()).item())
+                    prob = max(0.0, min(1.0, prob))
+                    c_prob = float(calibrator.predict(prob))
+                    raw_probs.append(prob)
+                    cal_probs.append(c_prob)
+                    y_true.append(int(rec["label"]))
+                    if return_sample_outputs:
+                        sample_outputs.append(
+                            {
+                                "sample_id": rec["sample_id"],
+                                "label": int(rec["label"]),
+                                "raw_prob": round(prob, 6),
+                                "calibrated_prob": round(c_prob, 6),
+                            }
+                        )
+                    rss_mb = proc.memory_info().rss / (1024.0 * 1024.0)
+                    if rss_mb > peak_ram_mb:
+                        peak_ram_mb = rss_mb
+        finally:
+            del model
+            gc.collect()
+            if use_cuda:
+                torch.cuda.empty_cache()
+
+        peak_vram_mb: Optional[float] = None
+        if use_cuda:
+            peak_vram_mb = round(torch.cuda.max_memory_allocated() / (1024.0 * 1024.0), 2)
+
+        metrics = _compute_classification_metrics(y_true, raw_probs, cal_probs)
+        metrics.update(
+            {
+                "device": "cuda" if use_cuda else "cpu",
+                "avg_latency_ms": round(float(np.mean(latencies_ms)), 2) if latencies_ms else 0.0,
+                "p95_latency_ms": round(float(np.percentile(latencies_ms, 95)), 2) if latencies_ms else 0.0,
+                "peak_ram_mb": round(float(peak_ram_mb), 2),
+                "peak_vram_mb": peak_vram_mb,
+                "eval_manifest": entry["regression_policy"]["eval_manifest"],
+            }
+        )
+        if return_sample_outputs:
+            metrics["sample_outputs"] = sample_outputs
+        return metrics
+
     def _run_regression_and_profile(
         self,
         entry: Dict[str, Any],
@@ -1005,6 +1607,44 @@ class PromotionGate:
                     lambda: self._evaluate_video_entry_real(baseline_entry, subset),
                     timeout_s,
                     f"video_baseline_eval({baseline_entry['entry_id']})",
+                )
+            return cand_metrics, base_metrics
+
+        if entry["detector_name"] == "aasist":
+            eval_path = self._resolve(entry["regression_policy"]["eval_manifest"])
+            subset = load_staged_audio_subset(
+                eval_path, repo_root=self.repo_root, max_samples=max_samples, seed=42
+            )
+            cand_metrics = self._run_with_timeout(
+                lambda: self._evaluate_aasist_entry_real(entry, subset),
+                timeout_s,
+                f"aasist_eval({entry['entry_id']})",
+            )
+            base_metrics = None
+            if baseline_entry and baseline_entry["entry_id"] != entry["entry_id"]:
+                base_metrics = self._run_with_timeout(
+                    lambda: self._evaluate_aasist_entry_real(baseline_entry, subset),
+                    timeout_s,
+                    f"aasist_baseline_eval({baseline_entry['entry_id']})",
+                )
+            return cand_metrics, base_metrics
+
+        if entry["detector_name"] == "image":
+            eval_path = self._resolve(entry["regression_policy"]["eval_manifest"])
+            subset = load_staged_image_subset(
+                eval_path, repo_root=self.repo_root, max_samples=max_samples, seed=42
+            )
+            cand_metrics = self._run_with_timeout(
+                lambda: self._evaluate_image_entry_real(entry, subset),
+                timeout_s,
+                f"image_eval({entry['entry_id']})",
+            )
+            base_metrics = None
+            if baseline_entry and baseline_entry["entry_id"] != entry["entry_id"]:
+                base_metrics = self._run_with_timeout(
+                    lambda: self._evaluate_image_entry_real(baseline_entry, subset),
+                    timeout_s,
+                    f"image_baseline_eval({baseline_entry['entry_id']})",
                 )
             return cand_metrics, base_metrics
 
@@ -1306,11 +1946,36 @@ class PromotionGate:
         reason: str = "Automated Promotion Gate passed",
         timeout_s: Optional[float] = None,
         record_blocked: bool = True,
+        new_tag: Optional[str] = None,
     ) -> Tuple[GateResult, Optional[Dict[str, Any]]]:
         """Evaluates `entry_id` and activates it atomically iff every gate check passes."""
+        if self.registry.is_frozen:
+            freeze_info = self.registry.freeze_state or {}
+            current_tag = str(freeze_info.get("freeze_tag") or "")
+            cleaned_tag = new_tag.strip() if isinstance(new_tag, str) else ""
+            if not cleaned_tag or cleaned_tag == current_tag:
+                entry = self.registry.get_entry(entry_id)
+                blocked = GateResult(
+                    entry_id=entry_id,
+                    detector_name=entry["detector_name"],
+                    passed=False,
+                    checks=[
+                        GateCheckResult(
+                            "registry_freeze_policy",
+                            False,
+                            (
+                                f"Registry is FROZEN at tag {current_tag!r}; promotion of {entry_id!r} "
+                                "refused fail-closed without a new release tag (new_tag)."
+                            ),
+                            {"freeze_tag": current_tag, "provided_new_tag": new_tag},
+                        )
+                    ],
+                )
+                return blocked, None
+
         result = self.evaluate(entry_id, max_samples=max_samples, timeout_s=timeout_s)
         if not result.passed or result.updated_manifest is None:
-            if record_blocked:
+            if record_blocked and not self.registry.is_frozen:
                 failed_names = [c.name for c in result.checks if not c.passed]
                 failed_msgs = [f"{c.name}: {c.summary}" for c in result.checks if not c.passed]
                 self.registry.record_gate_decision(
@@ -1325,5 +1990,6 @@ class PromotionGate:
             gate_report=result.to_dict(),
             updated_manifest=result.updated_manifest,
             reason=reason,
+            new_tag=new_tag,
         )
         return result, activation

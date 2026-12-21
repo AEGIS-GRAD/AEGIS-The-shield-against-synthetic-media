@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "description": "Pinned SHA-256-verified smoke evaluation manifests for AEGIS Week 3 AI Task 1 model freeze and rollback rehearsal.",
+  "modalities": {
+    "video-classifier": {
+      "modality": "video",
+      "manifest_path": "eval/manifests/video_gate_subset.jsonl",
+      "manifest_sha256": "a15f020423054eba79ee96e598feefa2cca7a29740e96eeda4f378eedf1b5af5",
+      "n_samples": 2
+    },
+    "image": {
+      "modality": "image",
+      "manifest_path": "eval/manifests/image_gate_subset.jsonl",
+      "manifest_sha256": "f744935b488344262476869d6661fea10fc7f77038d3577bfd60c34d943af43c",
+      "n_samples": 8
+    },
+    "detector_text": {
+      "modality": "text",
+      "manifest_path": "eval/manifests/text_gate_subset.jsonl",
+      "manifest_sha256": "0e14a5d5568ccb4068d7d11ab048ba000194566556b716f931242beb04c78cd9",
+      "n_samples": 10
+    },
+    "aasist": {
+      "modality": "audio",
+      "manifest_path": "eval/manifests/audio_gate_subset.jsonl",
+      "manifest_sha256": "25822709fcf74e7b0d657e82db2fa6c7aaf3b2550b6140280f2cc1006bdc702c",
+      "n_samples": 8
+    }
+  }
+}

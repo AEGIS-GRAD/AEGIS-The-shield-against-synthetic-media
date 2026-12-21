@@ -17,10 +17,10 @@
     ]
   },
   "performance": {
-    "avg_latency_ms": 1513.5,
-    "p95_latency_ms": 1738.78,
-    "avg_ram_usage_mb": 1280.56,
-    "avg_vram_usage_mb": 47.22,
+    "avg_latency_ms": 1920.09,
+    "p95_latency_ms": 2166.25,
+    "avg_ram_usage_mb": 1825.01,
+    "avg_vram_usage_mb": 55.35,
     "measured_on": "PromotionGate (CUDA) on eval/manifests/video_gate_subset.jsonl (N=2, AUROC=1.0)"
   },
   "known_failure_modes": [

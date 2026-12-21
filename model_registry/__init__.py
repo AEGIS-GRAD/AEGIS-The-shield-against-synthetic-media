@@ -12,6 +12,7 @@ from model_registry.registry import (
     ModelRegistry,
     PromotionBlockedError,
     RegistryError,
+    RegistryFrozenError,
     RegistryValidationError,
 )
 from model_registry.schema import ENTRY_SCHEMA, REGISTRY_SCHEMA, validate_registry_data
@@ -25,6 +26,7 @@ __all__ = [
     "PromotionGate",
     "REGISTRY_SCHEMA",
     "RegistryError",
+    "RegistryFrozenError",
     "RegistryValidationError",
     "validate_registry_data",
 ]

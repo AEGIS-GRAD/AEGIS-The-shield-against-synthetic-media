@@ -20,6 +20,7 @@ from model_registry.registry import (
     ModelRegistry,
     PromotionBlockedError,
     RegistryError,
+    RegistryFrozenError,
     RegistryValidationError,
 )
 from model_registry.schema import validate_registry_data
@@ -129,6 +130,8 @@ def _build_isolated_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
     )
 
     reg_data = json.loads((REPO_ROOT / "model_registry" / "registry.json").read_text(encoding="utf-8"))
+    # Isolated workspace tests exercise unfrozen mutations unless a freeze test locks it explicitly
+    reg_data.pop("freeze", None)
     reg_data["entries"]["image@1.0.0-commfor"]["checkpoint"]["sha256"] = _sha256_bytes(commfor_bytes)
     reg_data["entries"]["image@1.0.0-commfor"]["checkpoint"]["size_bytes"] = len(commfor_bytes)
     reg_data["entries"]["aasist@1.0.0-asvspoof19"]["checkpoint"]["sha256"] = _sha256_bytes(aasist_bytes)
@@ -137,6 +140,7 @@ def _build_isolated_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
     for eid in ("detector_text@1.0.0-asis", "detector_text@1.1.0-lora-finetuned"):
         reg_data["entries"][eid]["checkpoint"]["sha256"] = _sha256_bytes(base_bytes)
         reg_data["entries"][eid]["checkpoint"]["size_bytes"] = len(base_bytes)
+        reg_data["entries"][eid]["regression_policy"]["eval_manifest"] = "eval/data/text/text_eval_manifest.jsonl"
     reg_data["entries"]["detector_text@1.1.0-lora-finetuned"]["checkpoint"]["adapter_sha256"] = _sha256_bytes(lora_bytes)
 
     reg_path = tmp_path / "model_registry" / "registry.json"
@@ -164,7 +168,15 @@ def test_seeded_registry_schema_and_weights_manifest_consistency():
         assert cal.get("source") == "heldout_real", (det_name, cal)
 
     cals = {c["calibrator_id"]: c for c in registry.list_calibrators()}
-    assert {"aasist@cal-2.0.0", "video-classifier@cal-2.0.0", "image@cal-2.0.0", "detector_text@cal-2.0.0"}.issubset(cals)
+    assert {
+        "aasist@cal-2.0.0",
+        "video-classifier@cal-2.0.0",
+        "video-classifier@cal-2.1.0",
+        "image@cal-2.0.0",
+        "detector_text@cal-2.0.0",
+    }.issubset(cals)
+    assert registry.is_frozen is True
+    assert registry.freeze_state is not None and registry.freeze_state["freeze_tag"] == "m4-w3-model-freeze-v1.0"
 
     weights = load_weights_manifest()
     assert entries["image@1.0.0-commfor"]["checkpoint"]["sha256"] == weights["detectors/image/weights/model.safetensors"]["sha256"]
@@ -401,7 +413,7 @@ def test_promote_updates_manifest_atomically_and_rollback_preserves_reliability(
     jsonschema.validate(instance=restored_manifest, schema=DETECTOR_MANIFEST_SCHEMA)
     assert restored_manifest["version"] == orig_manifest["version"]
     assert restored_manifest["performance"] == orig_manifest["performance"]
-    assert "registry_entry_id" not in restored_manifest
+    assert restored_manifest.get("registry_entry_id") == orig_manifest.get("registry_entry_id")
     # Live feedback data preserved across rollback!
     assert restored_manifest["observed_reliability"]["revision"] == 3
 
@@ -580,9 +592,15 @@ def _build_isolated_video_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry
 
 def test_gate_fails_closed_when_evaluator_missing(tmp_path: Path):
     _, registry = _build_isolated_workspace(tmp_path)
-    gate = PromotionGate(registry)
+    # Register a candidate for a detector that has no live evaluator registered in PromotionGate
+    unregistered_entry = copy.deepcopy(registry.get_entry("image@1.0.0-commfor"))
+    unregistered_entry["entry_id"] = "rppg@1.0.0-unwired"
+    unregistered_entry["detector_name"] = "rppg"
+    unregistered_entry["status"] = "staging"
+    registry.register_entry(unregistered_entry, verify_files=True)
 
-    res, act = gate.promote("image@1.0.0-commfor")
+    gate = PromotionGate(registry)
+    res, act = gate.promote("rppg@1.0.0-unwired")
     assert res.passed is False
     assert act is None
     assert any(
@@ -864,4 +882,75 @@ def test_video_allowed_promotion_updates_manifest_and_preserves_rollback(tmp_pat
     jsonschema.validate(instance=restored_manifest, schema=DETECTOR_MANIFEST_SCHEMA)
     assert restored_manifest["version"] == orig_manifest["version"]
     assert restored_manifest.get("registry_entry_id") == orig_manifest.get("registry_entry_id")
+    validate_registry_data(registry.data)
+
+
+def test_registry_freeze_blocks_mutations_until_gate_and_new_tag(tmp_path: Path):
+    root, registry = _build_isolated_workspace(tmp_path)
+    # Remove video-classifier entries whose files aren't staged in the minimal workspace so verify_all passes
+    for vid_key in [k for k in list(registry._data["entries"]) if k.startswith("video-classifier@")]:
+        registry._data["entries"].pop(vid_key, None)
+    registry._data["active"].pop("video-classifier", None)
+    registry._save()
+
+    freeze_info = registry.freeze_registry(
+        freeze_tag="m4-w3-freeze-test-v1.0",
+        git_commit="deadbee",
+    )
+    assert registry.is_frozen is True
+    assert freeze_info["freeze_tag"] == "m4-w3-freeze-test-v1.0"
+    assert set(freeze_info["frozen_active"].keys()) == {"image", "detector_text", "aasist"}
+    validate_registry_data(registry.data)
+
+    reg_bytes_before = registry.registry_path.read_bytes()
+
+    # 1. PromotionGate.promote without new_tag must refuse fail-closed without mutating registry.json
+    gate = PromotionGate(
+        registry,
+        contract_checker=_text_contract_checker_if_needed(),
+        evaluator_fn=lambda _e, _b: {
+            "n_samples": 16,
+            "auroc": 0.99,
+            "accuracy": 0.95,
+            "calibrated_ece": 0.04,
+            "avg_latency_ms": 140.0,
+            "p95_latency_ms": 260.0,
+            "peak_ram_mb": 1400.0,
+            "peak_vram_mb": 1900.0,
+            "device": "cuda",
+        },
+    )
+    res_blocked, act_blocked = gate.promote("detector_text@1.1.0-lora-finetuned")
+    assert res_blocked.passed is False and act_blocked is None
+    assert res_blocked.checks[0].name == "registry_freeze_policy"
+    assert registry.registry_path.read_bytes() == reg_bytes_before
+
+    # 2. Reusing the exact same freeze_tag must ALSO be refused
+    res_same, act_same = gate.promote(
+        "detector_text@1.1.0-lora-finetuned",
+        new_tag="m4-w3-freeze-test-v1.0",
+    )
+    assert res_same.passed is False and act_same is None
+    assert registry.registry_path.read_bytes() == reg_bytes_before
+
+    # 3. Direct register_entry / activate_entry / rollback must raise RegistryFrozenError without new_tag
+    with pytest.raises(RegistryFrozenError):
+        registry.rollback("detector_text", target_entry_id="detector_text@1.1.0-lora-finetuned")
+    with pytest.raises(RegistryFrozenError):
+        registry.activate_entry(
+            "detector_text@1.1.0-lora-finetuned",
+            {"passed": True, "summary": {}},
+            json.loads((root / "capability_manifests" / "detector_text.json").read_text(encoding="utf-8")),
+        )
+
+    # 4. Full gate run + distinct new_tag succeeds and advances freeze_tag atomically
+    res_ok, act_ok = gate.promote(
+        "detector_text@1.1.0-lora-finetuned",
+        new_tag="m4-w3-freeze-test-v1.1",
+        reason="Post-freeze gated promotion under new release tag",
+    )
+    assert res_ok.passed is True and act_ok is not None
+    assert act_ok["release_tag"] == "m4-w3-freeze-test-v1.1"
+    assert registry.freeze_state["freeze_tag"] == "m4-w3-freeze-test-v1.1"  # type: ignore[index]
+    assert registry.get_active_entry("detector_text")["entry_id"] == "detector_text@1.1.0-lora-finetuned"  # type: ignore[index]
     validate_registry_data(registry.data)

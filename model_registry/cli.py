@@ -521,11 +521,22 @@ def main(argv: Optional[list[str]] = None) -> int:
     p_prom.add_argument("entry_id")
     p_prom.add_argument("--max-samples", type=int, default=16)
     p_prom.add_argument("--reason", default="CLI promotion")
+    p_prom.add_argument("--new-tag", default=None, help="Required new release tag when registry is frozen")
 
     p_rb = sub.add_parser("rollback", help="Roll back a detector to its prior active entry")
     p_rb.add_argument("detector_name")
     p_rb.add_argument("--to", dest="target_entry_id", default=None)
     p_rb.add_argument("--reason", default="CLI rollback")
+    p_rb.add_argument("--new-tag", default=None, help="New release tag when rolling back a frozen registry")
+    p_rb.add_argument("--allow-when-frozen", action="store_true", help="Emergency rollback override on frozen registry")
+
+    p_freeze = sub.add_parser("freeze", help="Freeze all verified active models and calibrators under a release tag")
+    p_freeze.add_argument("--tag", required=True, help="Freeze release tag (e.g. m4-w3-model-freeze-v1.0)")
+    p_freeze.add_argument("--reason", default="Freeze final checkpoints and calibrators after promotion gate and rollback rehearsal")
+    p_freeze.add_argument("--git-commit", default=None)
+    p_freeze.add_argument("--smoke-manifest", default=None)
+    p_freeze.add_argument("--rehearsal-log", default=None)
+    p_freeze.add_argument("--freeze-statement", default=None)
 
     p_demo = sub.add_parser(
         "demo-desklib",
@@ -572,7 +583,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if args.command == "promote":
         gate = PromotionGate(registry)
-        res, act = gate.promote(args.entry_id, max_samples=args.max_samples, reason=args.reason)
+        res, act = gate.promote(
+            args.entry_id,
+            max_samples=args.max_samples,
+            reason=args.reason,
+            new_tag=args.new_tag,
+        )
         print(json.dumps({"gate": res.to_dict(), "activation": act}, indent=2))
         return 0 if res.passed else 1
 
@@ -581,6 +597,20 @@ def main(argv: Optional[list[str]] = None) -> int:
             args.detector_name,
             target_entry_id=args.target_entry_id,
             reason=args.reason,
+            allow_when_frozen=args.allow_when_frozen,
+            new_tag=args.new_tag,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.command == "freeze":
+        res = registry.freeze_registry(
+            freeze_tag=args.tag,
+            reason=args.reason,
+            git_commit=args.git_commit,
+            smoke_manifest_path=args.smoke_manifest,
+            rehearsal_log_path=args.rehearsal_log,
+            freeze_statement_path=args.freeze_statement,
         )
         print(json.dumps(res, indent=2))
         return 0

@@ -3,7 +3,7 @@
   "modality": [
     "text"
   ],
-  "version": "desklib-ai-text-detector-v1.01-fp16",
+  "version": "desklib-v1.01-fp16",
   "description": "Transformer-based synthetic text detector using desklib/ai-text-detector-v1.01 (DeBERTa-v3-large mean-pooling head + optional Task 3 LoRA adapter) with overlapping 510-token window aggregation, sentence-level GPT-2 perplexity/burstiness, linguistic stylometry, minimum-length gating, and opt-in Binoculars-small corroboration.",
   "input_constraints": {
     "requires_audio": false,
@@ -20,11 +20,11 @@
     "max_chars": 200000
   },
   "performance": {
-    "avg_latency_ms": 225.65,
-    "p95_latency_ms": 643.46,
-    "avg_ram_usage_mb": 1887.67,
-    "avg_vram_usage_mb": 1913.95,
-    "measured_on": "NVIDIA RTX 3050 4GB fp16 (Desklib v1.01 + GPT-2 perplexity on 440 interim MAGE texts)"
+    "avg_latency_ms": 159.92,
+    "p95_latency_ms": 501.88,
+    "avg_ram_usage_mb": 1749.94,
+    "avg_vram_usage_mb": 1916.61,
+    "measured_on": "PromotionGate (CUDA) on eval/manifests/text_gate_subset.jsonl (N=10, AUROC=1.0)"
   },
   "circuit_breaker": {
     "failure_threshold": 3,
@@ -80,7 +80,9 @@
       "sentence-burstiness-cov",
       "stylometry",
       "binoculars-small (opt-in)"
-    ]
+    ],
+    "registry_entry_id": "detector_text@1.0.0-asis",
+    "checkpoint_sha256": "c024a1704c65f5a4bffeda58745c58fc0ed67d6ca07b158b068a257238815265"
   },
   "license": "MIT",
   "authority_tier": "primary",
@@ -88,8 +90,8 @@
   "calibration": {
     "modality": "text",
     "preferred_method": "temperature",
-    "version": "2.0.0",
-    "checkpoint": "eval/calibration/checkpoints/v2/detector_text_temperature_v2.0.0.json"
+    "checkpoint": "eval/calibration/checkpoints/v2/detector_text_temperature_v2.0.0.json",
+    "version": "2.0.0"
   },
   "condition_reliability": {
     "medium_or_long_150_plus_words": {
@@ -114,5 +116,6 @@
     "internal_signal_or_chunk_divergence": {
       "emit_cross_exam_warning": true
     }
-  }
+  },
+  "registry_entry_id": "detector_text@1.0.0-asis"
 }

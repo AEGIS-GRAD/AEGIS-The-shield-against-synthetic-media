@@ -16,11 +16,11 @@
     ]
   },
   "performance": {
-    "avg_latency_ms": null,
-    "p95_latency_ms": null,
-    "avg_ram_usage_mb": null,
-    "avg_vram_usage_mb": null,
-    "measured_on": "PENDING \u2014 awaiting Task 4 benchmark report"
+    "avg_latency_ms": 22.93,
+    "p95_latency_ms": 35.99,
+    "avg_ram_usage_mb": 1502.31,
+    "avg_vram_usage_mb": 143.5,
+    "measured_on": "PromotionGate (CUDA) on eval/manifests/image_gate_subset.jsonl (N=8, AUROC=1.0)"
   },
   "known_failure_modes": [
     {
@@ -45,8 +45,8 @@
   "calibration": {
     "modality": "image",
     "preferred_method": "temperature",
-    "version": "2.0.0",
-    "checkpoint": "eval/calibration/checkpoints/v2/image_temperature_v2.0.0.json"
+    "checkpoint": "eval/calibration/checkpoints/v2/image_temperature_v2.0.0.json",
+    "version": "2.0.0"
   },
   "condition_reliability": {
     "nominal": {
@@ -68,5 +68,10 @@
     "unparseable_not_applicable": {
       "fatal_if_violated": true
     }
+  },
+  "registry_entry_id": "image@1.0.0-commfor",
+  "model_metadata": {
+    "registry_entry_id": "image@1.0.0-commfor",
+    "checkpoint_sha256": "b89f36275f3bf5e2b040eee36597a8f19db051bff9a473a9cf7b2466284fb387"
   }
 }
