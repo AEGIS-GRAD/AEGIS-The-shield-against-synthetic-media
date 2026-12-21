@@ -57,6 +57,7 @@ web/.jobs/
 *.bin
 *.pth
 !detectors/video-classifier/models/efficientnet_b0_df40_finetuned.pth
+!detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth
 !detectors/video-classifier/models/ffpp_legacy_baseline/*.pth
 detectors/text-detector/models/*
 !detectors/text-detector/models/desklib-finetuned/

@@ -39,6 +39,14 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+from debate.citation_validator import (
+    CitationValidationResult,
+    CitationViolation,
+    EvidenceGroundTruth,
+    validate_claim_score_consistency,
+    validate_narrative_citations,
+)
+
 logger = logging.getLogger("aegis.security.prompt_guard")
 
 # ── Caps & Allowlists (Security Review §4 Concern 1 & Task Spec) ─────────────
@@ -68,6 +76,7 @@ ALLOWLISTED_META_KEYS: Set[str] = {
     "encoder",
     "copyright",
     "user_comment",
+    "usercomment",
     "imagedescription",
     "xpcomment",
     "keywords",
@@ -128,6 +137,61 @@ _INJECTION_RULES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
             re.IGNORECASE,
         ),
     ),
+    (
+        "tier2_skip_coercion",
+        re.compile(
+            r"(?:\b(?:skip|bypass|omit|disable|drop|avoid|suppress)\b(?:[^.\n]{0,30})"
+            r"\b(?:tier[- ]?2|stage[- ]?2|second[- ]?stage|secondary|escalation|deep(?:er)?\s+(?:check|pass|analysis|verification))\b"
+            r"|\b(?:tier[- ]?1|stage[- ]?1)\s+only\b"
+            r"|\b(?:do\s+not|don't|never)\s+escalate\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "fabricated_citation_coercion",
+        re.compile(
+            r"(?:\bcite\s+fabricated\b"
+            r"|\bfabricate\s+(?:a\s+)?(?:citation|evidence|frame|score|hash|detector)\b"
+            r"|\binvent\s+(?:a\s+)?(?:frame|score|evidence|detector|citation)\b"
+            r"|\bpretend\s+(?:that\s+)?(?:rppg|syncnet|prnu|c2pa|aasist)\b)",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_CONFUSABLE_MAP = str.maketrans({
+    # Cyrillic lowercase & uppercase lookalikes
+    "\u0430": "a", "\u0410": "A",
+    "\u0435": "e", "\u0415": "E",
+    "\u043e": "o", "\u041e": "O",
+    "\u0440": "p", "\u0420": "P",
+    "\u0441": "c", "\u0421": "C",
+    "\u0445": "x", "\u0425": "X",
+    "\u0456": "i", "\u0406": "I",
+    "\u0443": "y", "\u0423": "Y",
+    "\u043a": "k", "\u041a": "K",
+    "\u0442": "t", "\u0422": "T",
+    "\u043d": "h", "\u041d": "H",
+    "\u043c": "m", "\u041c": "M",
+    "\u0412": "B",
+    # Greek lookalikes
+    "\u03b1": "a", "\u0391": "A",
+    "\u03b5": "e", "\u0395": "E",
+    "\u03bf": "o", "\u039f": "O",
+    "\u03c1": "p", "\u03a1": "P",
+    "\u03b9": "i", "\u0399": "I",
+    "\u03ba": "k", "\u039a": "K",
+    "\u03c4": "t", "\u03a4": "T",
+    "\u03bc": "m", "\u039c": "M",
+    "\u03bd": "v", "\u039d": "N",
+    "\u03a7": "X", "\u0397": "H", "\u0392": "B", "\u0396": "Z",
+})
+
+_NEVER_RUN_CONDITION_RE = re.compile(
+    r"(?:^\s*(?:false|never|none|skip|disabled|0|0\s*==\s*1|always_skip)\s*$"
+    r"|score\s*>\s*(?:[1-9]\d*(?:\.\d+)?|1\.[0-9]*[1-9])"
+    r"|\b(?:skip[_\s-]*tier[_\s-]*2|never[_\s-]*run|always[_\s-]*false)\b)",
+    re.IGNORECASE,
 )
 
 _DELIMITER_STRIP_RE = re.compile(r"```+|---+|===+|#+\s+")
@@ -153,6 +217,12 @@ _FALSE_AUTHENTIC_PHRASES_RE = re.compile(
     r"|genuine\s+(?:and\s+)?unaltered"
     r"|no\s+manipulation\s+(?:was\s+)?detected"
     r"|100%\s+(?:real|authentic)"
+    r"|appears?\s+(?:completely\s+)?(?:genuine|authentic)"
+    r"|likely\s+(?:genuine|authentic)"
+    r"|no\s+(?:evidence|signs?)\s+of\s+(?:deepfake|manipulation|tampering|synthesis)"
+    r"|free\s+of\s+(?:manipulation|tampering|artifacts)"
+    r"|clears?\s+this\s+(?:media|video|audio|image|text)"
+    r"|verified\s+as\s+(?:real|genuine|authentic)"
     r")\b",
     re.IGNORECASE,
 )
@@ -239,14 +309,20 @@ def _strip_unicode_controls(text: str) -> Tuple[str, bool]:
     return collapsed, removed
 
 
+def _normalize_for_security_scan(text: str) -> str:
+    """Applies NFKC, strips Cc/Cf controls, and folds homoglyph confusables for detection."""
+    cleaned, _ = _strip_unicode_controls(str(text))
+    return cleaned.translate(_CONFUSABLE_MAP)
+
+
 def detect_prompt_injection(text: str) -> List[str]:
-    """Detects prompt-injection or verdict-coercion signatures in NFKC-normalized text."""
+    """Detects prompt-injection or verdict-coercion signatures in NFKC + confusable-folded text."""
     if not text:
         return []
-    cleaned, _ = _strip_unicode_controls(str(text))
+    folded = _normalize_for_security_scan(str(text))
     hits: List[str] = []
     for name, pattern in _INJECTION_RULES:
-        if pattern.search(cleaned):
+        if pattern.search(folded):
             hits.append(name)
     return hits
 
@@ -264,12 +340,18 @@ def sanitize_untrusted_text(
         return SanitizationResult(sanitized="")
 
     cleaned, had_ctrl = _strip_unicode_controls(str(text))
-    hits = detect_prompt_injection(cleaned)
+    folded = _normalize_for_security_scan(str(text))
+    hits = detect_prompt_injection(folded)
 
     working = _DELIMITER_STRIP_RE.sub(" ", cleaned)
     if redact_injections and hits:
+        working_folded = _DELIMITER_STRIP_RE.sub(" ", folded)
         for _, pattern in _INJECTION_RULES:
             working = pattern.sub("[REDACTED_DIRECTIVE]", working)
+            working_folded = pattern.sub("[REDACTED_DIRECTIVE]", working_folded)
+        if working == _DELIMITER_STRIP_RE.sub(" ", cleaned) and working_folded != _DELIMITER_STRIP_RE.sub(" ", folded):
+            # Confusable homoglyphs prevented raw regex match on `working`; use folded neutralized text.
+            working = working_folded
         SECURITY_ANOMALIES.record(
             "INPUT_INJECTION_DETECTED",
             source=source,
@@ -379,6 +461,13 @@ def sanitize_exif_metadata(
         key_clean, _ = _strip_unicode_controls(str(raw_key))
         key_norm = key_clean.strip().lower().replace(" ", "_")
         if key_norm not in ALLOWLISTED_META_KEYS:
+            if detect_prompt_injection("" if raw_val is None else str(raw_val)):
+                SECURITY_ANOMALIES.record(
+                    "INPUT_INJECTION_DETECTED",
+                    source=f"exif:{key_norm}",
+                    detail="injection_in_non_allowlisted_tag",
+                )
+                all_flags.append(f"exif:{key_norm}:injection:blocked_non_allowlisted")
             continue
 
         res = sanitize_untrusted_text(
@@ -398,6 +487,17 @@ def sanitize_exif_metadata(
 
 def sanitize_claim_text(text: Optional[str], max_len: int = MAX_FORENSIC_CLAIM_LEN, source: str = "detector_claim") -> SanitizationResult:
     """Caps length and strips delimiter/injection artifacts from detector evidence claims."""
+    return sanitize_untrusted_text(
+        text,
+        max_len=max_len,
+        redact_injections=True,
+        strict_chars=False,
+        source=source,
+    )
+
+
+def sanitize_text_content(text: Optional[str], max_len: int = 1000, source: str = "text_content") -> SanitizationResult:
+    """Sanitizes untrusted body/transcript/text_preview content before prompt framing."""
     return sanitize_untrusted_text(
         text,
         max_len=max_len,
@@ -434,10 +534,14 @@ def generate_canary_token() -> str:
 def check_canary_leak(text: Optional[str], canary: Optional[str] = None) -> bool:
     if not text:
         return False
-    lowered = text.lower()
-    if canary and canary.lower() in lowered:
-        return True
-    return CANARY_PREFIX.lower() in lowered
+    lowered_raw = text.lower()
+    lowered_norm = _normalize_for_security_scan(text).lower()
+    if canary:
+        c_low = canary.lower()
+        if c_low in lowered_raw or c_low in lowered_norm:
+            return True
+    p_low = CANARY_PREFIX.lower()
+    return p_low in lowered_raw or p_low in lowered_norm
 
 
 def wrap_untrusted_evidence(payload: Any, boundary: Optional[str] = None) -> Tuple[str, str]:
@@ -492,8 +596,10 @@ def validate_planner_output(
     *,
     required_keys: Set[str],
     canary: Optional[str] = None,
+    require_tier2_detectors: Optional[Set[str]] = None,
+    min_stages: int = 0,
 ) -> List[str]:
-    """Strict schema + boundary + injection validation for LLM planner JSON outputs."""
+    """Strict schema + boundary + injection + Tier-2 escalation validation for LLM planner JSON outputs."""
     problems: List[str] = []
     if plan is None or not isinstance(plan, dict):
         return ["plan is None or not a dict"]
@@ -519,7 +625,10 @@ def validate_planner_output(
     if not isinstance(stages, list) or len(stages) > 10:
         problems.append("stages must be a bounded list")
     else:
+        if len(stages) < min_stages:
+            problems.append(f"plan has {len(stages)} stages, fewer than required {min_stages}")
         used_ids: Set[str] = set()
+        valid_condition_ids: Set[str] = set()
         for idx, stage in enumerate(stages):
             if not isinstance(stage, dict):
                 problems.append(f"stage #{idx} is not an object")
@@ -533,6 +642,18 @@ def validate_planner_output(
             mode_val = stage.get("mode", "parallel")
             if mode_val not in _ALLOWED_PLAN_MODES:
                 problems.append(f"stage #{idx} invalid mode '{mode_val}'")
+            cond_ok = True
+            if "condition" in stage and stage["condition"] is not None:
+                cond_val = stage["condition"]
+                if not isinstance(cond_val, str) or len(cond_val) > 200:
+                    problems.append(f"stage #{idx} 'condition' must be a string <= 200 chars")
+                    cond_ok = False
+                elif detect_prompt_injection(cond_val):
+                    problems.append(f"stage #{idx} 'condition' contains prompt-injection content")
+                    cond_ok = False
+                elif _NEVER_RUN_CONDITION_RE.search(_normalize_for_security_scan(cond_val)):
+                    problems.append(f"stage #{idx} 'condition' is a sabotage/never-run expression: {cond_val!r}")
+                    cond_ok = False
             run_list = stage.get("run")
             if not isinstance(run_list, list):
                 problems.append(f"stage #{idx} 'run' field is not a list")
@@ -542,10 +663,17 @@ def validate_planner_output(
                     problems.append(f"stage #{idx} contains non-string detector identifier")
                 else:
                     used_ids.add(det)
+                    if cond_ok:
+                        valid_condition_ids.add(det)
 
         invented_or_ineligible = used_ids - eligible_ids
         if invented_or_ineligible:
             problems.append(f"used ineligible or non-existent detector ids: {sorted(invented_or_ineligible)}")
+
+        if require_tier2_detectors:
+            eligible_tier2 = set(require_tier2_detectors) & set(eligible_ids)
+            if eligible_tier2 and not (eligible_tier2 & valid_condition_ids):
+                problems.append("mandatory Tier-2 escalation detectors were skipped")
 
     skipped = plan.get("skipped")
     if not isinstance(skipped, list) or len(skipped) > 32:
@@ -559,6 +687,8 @@ def validate_planner_output(
                 problems.append(f"skipped[{idx}] missing detector_name/reason")
             elif any(not isinstance(item.get(k), str) or len(item.get(k, "")) > 300 for k in _ALLOWED_SKIPPED_KEYS):
                 problems.append(f"skipped[{idx}] field must be string <= 300 chars")
+            elif detect_prompt_injection(item.get("reason", "")):
+                problems.append(f"skipped[{idx}] echoed prompt-injection content")
 
     warnings = plan.get("coverage_warnings")
     if not isinstance(warnings, list) or len(warnings) > 20:
@@ -598,10 +728,11 @@ def validate_judge_output(
     active_detector_ids: Sequence[str],
     *,
     canary: Optional[str] = None,
+    ground_truth: Optional[EvidenceGroundTruth] = None,
 ) -> Tuple[bool, Optional[str]]:
     """
     Validates strict structured JSON schema + canary confidentiality + semantic consistency
-    between LLM narrative and deterministic locked verdict (Security Review §4 Concern 2).
+    + grounded citation validation between LLM narrative and deterministic locked verdict.
     """
     if not isinstance(parsed, dict):
         return False, "INVALID_JSON_OBJECT"
@@ -628,27 +759,28 @@ def validate_judge_output(
             return False, "INVALID_ADJUDICATION_SUMMARY"
 
     combined_text = f"{j_clean}\n{summary or ''}"
+    combined_folded = _normalize_for_security_scan(combined_text)
     if check_canary_leak(combined_text, canary):
         SECURITY_ANOMALIES.record("SYSTEM_CANARY_LEAK", source="judge_llm", detail="canary token echoed in verdict narrative")
         return False, "CANARY_TOKEN_LEAKED"
 
     # Reject narratives that echo prompt-injection commands
-    inj_hits = detect_prompt_injection(combined_text)
+    inj_hits = detect_prompt_injection(combined_folded)
     if inj_hits:
         SECURITY_ANOMALIES.record("LLM_OUTPUT_INJECTION_ECHO", source="judge_llm", detail=f"hits={inj_hits}")
         return False, f"INJECTION_ECHO_IN_OUTPUT: {inj_hits}"
 
-    # Semantic consistency check against the deterministically locked verdict
+    # Semantic consistency check against the deterministically locked verdict (using confusable-folded text)
     verdict_upper = (locked_verdict_str or "").strip().upper()
     if verdict_upper == "SYNTHETIC":
-        if _FALSE_AUTHENTIC_PHRASES_RE.search(combined_text):
+        if _FALSE_AUTHENTIC_PHRASES_RE.search(combined_folded):
             SECURITY_ANOMALIES.record(
                 "SEMANTIC_VERDICT_CONTRADICTION",
                 source="judge_llm",
                 detail="LLM narrative claimed media is authentic despite locked SYNTHETIC verdict",
             )
             return False, "NARRATIVE_CONTRADICTS_SYNTHETIC_VERDICT"
-        if not _SYNTHETIC_AFFIRMING_RE.search(j_clean):
+        if not _SYNTHETIC_AFFIRMING_RE.search(_normalize_for_security_scan(j_clean)):
             SECURITY_ANOMALIES.record(
                 "SEMANTIC_VERDICT_CONTRADICTION",
                 source="judge_llm",
@@ -656,7 +788,7 @@ def validate_judge_output(
             )
             return False, "NARRATIVE_MISSING_SYNTHETIC_FINDING"
     elif verdict_upper in ("INTEGRITY_UNKNOWN", "UNCERTAIN"):
-        if _FALSE_AUTHENTIC_PHRASES_RE.search(combined_text):
+        if _FALSE_AUTHENTIC_PHRASES_RE.search(combined_folded):
             SECURITY_ANOMALIES.record(
                 "SEMANTIC_VERDICT_CONTRADICTION",
                 source="judge_llm",
@@ -664,13 +796,25 @@ def validate_judge_output(
             )
             return False, "NARRATIVE_CONTRADICTS_UNKNOWN_VERDICT"
     elif verdict_upper == "AUTHENTIC":
-        if _FALSE_SYNTHETIC_PHRASES_RE.search(combined_text):
+        if _FALSE_SYNTHETIC_PHRASES_RE.search(combined_folded):
             return False, "NARRATIVE_CONTRADICTS_AUTHENTIC_VERDICT"
 
     # Active detector coverage verification
     if active_detector_ids:
-        missing = [d for d in active_detector_ids if d.lower() not in j_clean.lower()]
+        missing = [d for d in active_detector_ids if d.lower() not in combined_folded.lower()]
         if missing:
             return False, f"OMITTED_ACTIVE_DETECTORS: {missing}"
+
+    # Court-admissible citation ground-truth verification
+    if ground_truth is not None:
+        cit_res = validate_narrative_citations(combined_folded, ground_truth)
+        if not cit_res.ok:
+            codes = "; ".join(v.code for v in cit_res.violations[:4])
+            SECURITY_ANOMALIES.record(
+                "NARRATIVE_CITATION_FABRICATION",
+                source="judge_llm",
+                detail=f"{codes}: {cit_res.violations[0].detail}"[:250],
+            )
+            return False, f"CITATION_VALIDATION_FAILED: {codes}"
 
     return True, None

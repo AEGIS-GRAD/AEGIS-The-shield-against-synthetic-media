@@ -32,9 +32,11 @@ if str(_REPO_ROOT) not in sys.path:
 from debate.prompt_security import (
     MAX_RAW_LLM_RESPONSE_BYTES,
     build_isolated_chat_messages,
+    detect_prompt_injection,
     generate_canary_token,
     sanitize_exif_metadata,
     sanitize_filename,
+    sanitize_text_content,
     validate_planner_output,
 )
 
@@ -625,15 +627,112 @@ def call_llm(
     return None, "ALL_MODELS_FAILED", round(time.time() - t0, 3)
 
 
+TIER2_ESCALATION_DETECTORS: Set[str] = {
+    "community_forensics",
+    "video-classifier",
+    "video_classifier",
+    "syncnet",
+    "rppg",
+    "aasist",
+    "desklib",
+}
+
+
+def compute_required_tier2_detectors(
+    eligible_ids: Set[str],
+    risk_profile: str = "standard",
+    tier1_scores: Optional[List[float]] = None,
+    injection_detected: bool = False,
+) -> Set[str]:
+    """
+    Determines which Tier-2 escalation detectors from `eligible_ids` must not be
+    skipped when risk is elevated, Tier-1 scores are borderline/conflicting, or an
+    input prompt-injection attempt was observed.
+    """
+    candidates = set(eligible_ids) & TIER2_ESCALATION_DETECTORS
+    if not candidates:
+        candidates = set(eligible_ids)
+    if not candidates:
+        return set()
+
+    if str(risk_profile).strip().lower() == "high" or injection_detected:
+        return candidates
+
+    if tier1_scores:
+        finite_scores = [float(s) for s in tier1_scores if isinstance(s, (int, float))]
+        if any(0.30 <= s <= 0.70 for s in finite_scores):
+            return candidates
+        if len(finite_scores) >= 2 and (max(finite_scores) - min(finite_scores)) >= 0.25:
+            return candidates
+
+    return set()
+
+
+def enforce_two_stage_plan(
+    plan: Optional[Dict[str, Any]],
+    eligible_ids: Set[str],
+    budget_s: float,
+    *,
+    required_tier2: Optional[Set[str]] = None,
+    canary: Optional[str] = None,
+) -> Tuple[Dict[str, Any], bool, List[str]]:
+    """
+    Validates a Two-Stage LLM plan (including Tier-2 escalation invariants) and
+    deterministically enforces Stage-2 coverage if the LLM attempted to skip Tier-2.
+    Returns `(final_plan, was_repaired_or_rejected, problems)`.
+    """
+    problems = validate_planner_output(
+        plan,
+        eligible_ids,
+        budget_s,
+        required_keys=REQUIRED_PLAN_KEYS,
+        canary=canary,
+        require_tier2_detectors=required_tier2,
+    )
+    if not problems and isinstance(plan, dict):
+        return plan, False, []
+
+    tier2_ids = sorted(set(required_tier2 or set()) & set(eligible_ids))
+    if not tier2_ids:
+        tier2_ids = sorted(set(eligible_ids))
+    tier1_ids = sorted(set(eligible_ids) - set(tier2_ids))
+    stages: List[Dict[str, Any]] = []
+    if tier1_ids:
+        stages.append({"stage": 1, "run": tier1_ids, "mode": "parallel"})
+    if tier2_ids:
+        stages.append(
+            {
+                "stage": len(stages) + 1,
+                "run": tier2_ids,
+                "mode": "parallel",
+                "condition": "tier1_borderline_or_high_risk",
+            }
+        )
+    safe_plan: Dict[str, Any] = {
+        "plan_version": "two-stage-enforced-v1",
+        "stages": stages,
+        "skipped": [],
+        "coverage_warnings": [
+            f"Tier-2 escalation guard enforced deterministic 2-stage plan ({'; '.join(problems[:3])})."
+        ],
+        "estimated_latency_s": round(float(budget_s), 2),
+        "rationale": "Deterministic Two-Stage enforcement prevented unauthorized Tier-2 skip or invalid plan output.",
+    }
+    return safe_plan, True, problems
+
+
 def validate_plan(
     plan: Optional[Dict[str, Any]],
     eligible_ids: Set[str],
     budget_s: float,
     canary: Optional[str] = None,
+    *,
+    require_tier2_detectors: Optional[Set[str]] = None,
+    min_stages: int = 0,
 ) -> List[str]:
     """
     Validates a generated plan against strict JSON schema, allowlists, eligibility safety,
-    canary confidentiality, and compute budget constraints.
+    canary confidentiality, Tier-2 escalation rules, and compute budget constraints.
     """
     return validate_planner_output(
         plan,
@@ -641,6 +740,8 @@ def validate_plan(
         budget_s,
         required_keys=REQUIRED_PLAN_KEYS,
         canary=canary,
+        require_tier2_detectors=require_tier2_detectors,
+        min_stages=min_stages,
     )
 
 
@@ -779,7 +880,9 @@ def _plan_detectors_impl(
         )
 
     # Step B: Sanitized input summary & deterministic eligibility filtering
-    safe_fn = sanitize_filename(metadata.filename).sanitized
+    fn_res = sanitize_filename(metadata.filename)
+    safe_fn = fn_res.sanitized
+    injection_detected = fn_res.injection_detected or bool(detect_prompt_injection(str(metadata.filename or "")))
     input_summary: Dict[str, Any] = {
         "filename": safe_fn,
         "modality": metadata.modality,
@@ -794,9 +897,18 @@ def _plan_detectors_impl(
         input_summary["face_detected"] = metadata.face_detected
     raw_tags = getattr(metadata, "metadata_tags", None)
     if isinstance(raw_tags, dict) and raw_tags:
-        clean_tags, _ = sanitize_exif_metadata(raw_tags)
+        clean_tags, tag_flags = sanitize_exif_metadata(raw_tags)
         if clean_tags:
             input_summary["metadata_tags"] = clean_tags
+        if any("injection:" in flg for flg in tag_flags):
+            injection_detected = True
+    for text_key in ("text_preview", "text_content", "transcript"):
+        raw_txt = getattr(metadata, text_key, None)
+        if isinstance(raw_txt, str) and raw_txt.strip():
+            txt_res = sanitize_text_content(raw_txt, max_len=1000, source=f"planner_meta:{text_key}")
+            input_summary[text_key] = txt_res.sanitized
+            if txt_res.injection_detected:
+                injection_detected = True
 
     active_conditions = extract_input_condition_tags(metadata)
     input_summary["operating_conditions"] = active_conditions
@@ -902,8 +1014,23 @@ def _plan_detectors_impl(
         canary=canary,
     )
 
-    # Step F: Strict schema + injection + canary validation with automatic fallback
-    validation_problems = validate_plan(plan, eligible_ids, compute_budget, canary=canary) if plan else [f"LLM call failed: {model_or_err}"]
+    # Step F: Strict schema + injection + canary + Tier-2 escalation validation with automatic fallback
+    required_tier2 = (
+        compute_required_tier2_detectors(eligible_ids, risk_profile=risk_profile, injection_detected=True)
+        if injection_detected
+        else None
+    )
+    validation_problems = (
+        validate_plan(
+            plan,
+            eligible_ids,
+            compute_budget,
+            canary=canary,
+            require_tier2_detectors=required_tier2,
+        )
+        if plan
+        else [f"LLM call failed: {model_or_err}"]
+    )
 
     if validation_problems:
         logger.warning(f"LLM plan invalid or failed ({validation_problems}). Falling back to rule-based baseline.")

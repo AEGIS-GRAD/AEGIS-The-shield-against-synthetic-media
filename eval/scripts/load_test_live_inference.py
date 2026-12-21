@@ -247,6 +247,7 @@ def start_gateway(port: int, metrics_path: Path, sample_every: int, ort_threads:
     log_fh = open(log_path, "w", encoding="utf-8")
     proc = subprocess.Popen([sys.executable, str(SERVER_SCRIPT)], env=env, stdout=subprocess.DEVNULL,
                             stderr=log_fh, cwd=str(REPO_ROOT))
+    proc._aegis_log_fh = log_fh
     t0 = time.time()
     while time.time() - t0 < 60:
         if proc.poll() is not None:
@@ -292,6 +293,13 @@ def stop_gateway(proc: subprocess.Popen) -> None:
     except subprocess.TimeoutExpired:
         pass
     psutil.wait_procs(tree, timeout=10)
+    log_fh = getattr(proc, "_aegis_log_fh", None)
+    if log_fh is not None:
+        try:
+            log_fh.close()
+        except Exception:
+            pass
+        proc._aegis_log_fh = None
 
 
 class ProcessSampler(threading.Thread):

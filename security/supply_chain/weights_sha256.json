@@ -53,6 +53,13 @@
       "size_bytes": 16347286,
       "sha256": "cc6b8550d1fc86f6962bfe4593f1ab2df39650f93f1683035d44609e9adc537e"
     },
+    "detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth": {
+      "modality": "video",
+      "source_type": "tracked_git",
+      "format": "pytorch_weights_only",
+      "size_bytes": 16327706,
+      "sha256": "726aead1aaa748a3e65c1f55e082096fea89a5c65019855a0a9bc0cf043e8a99"
+    },
     "detectors/video-classifier/models/ffpp_legacy_baseline/efficientnet_b0_ffpp_finetuned.pth": {
       "modality": "video",
       "source_type": "tracked_git",

@@ -19,9 +19,11 @@ import logging
 import os
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import time
+import zlib
 from typing import Any, Dict, List, Optional, Set
 
 import hmac
@@ -38,12 +40,20 @@ except ImportError:
     HAS_PROMETHEUS = False
 
 try:
-    from .quarantine import quarantine_registry
+    from .quarantine import AttackTrigger, quarantine_registry
 except ImportError:
     try:
-        from quarantine import quarantine_registry
+        from quarantine import AttackTrigger, quarantine_registry
     except ImportError:
-        from security.gateway.ingestion.quarantine import quarantine_registry
+        from security.gateway.ingestion.quarantine import AttackTrigger, quarantine_registry
+
+try:
+    from security.stream_integrity.verified_ring_buffer import FrameVerificationResult
+except ImportError:
+    try:
+        from stream_integrity.verified_ring_buffer import FrameVerificationResult
+    except ImportError:
+        FrameVerificationResult = None  # type: ignore[misc, assignment]
 
 logger = logging.getLogger("aegis.ingestion.telemetry")
 
@@ -116,10 +126,58 @@ class QuarantineReleaseRequest(BaseModel):
 class AttackInjectRequest(BaseModel):
     attack_type: str = Field(
         default="prnu_splice",
-        description="Attack vector: prnu_splice, hash_break, timestamp_replay, framerate_flood, sequence_drop"
+        description="Attack vector: prnu_splice, hash_chain_break (or hash_break), replay (or timestamp_replay/sequence_drop), deepfake_breach"
     )
     camera_id: str = Field(default="camera-001", description="Target camera identifier")
     frames: int = Field(default=30, ge=1, le=300, description="Number of attack frames to inject")
+
+
+_ATTACK_TRIGGER_ALIASES: Dict[str, AttackTrigger] = {
+    "prnu_splice": AttackTrigger.PRNU_SPLICE,
+    "prnu_tampering": AttackTrigger.PRNU_SPLICE,
+    "hash_chain_break": AttackTrigger.HASH_CHAIN_BREAK,
+    "hash_break": AttackTrigger.HASH_CHAIN_BREAK,
+    "hash_mismatch": AttackTrigger.HASH_CHAIN_BREAK,
+    "replay": AttackTrigger.REPLAY,
+    "timestamp_replay": AttackTrigger.REPLAY,
+    "sequence_drop": AttackTrigger.REPLAY,
+    "framerate_flood": AttackTrigger.REPLAY,
+    "deepfake_breach": AttackTrigger.DEEPFAKE_BREACH,
+    "deepfake": AttackTrigger.DEEPFAKE_BREACH,
+}
+
+
+def _resolve_attack_trigger(attack_type: str) -> AttackTrigger:
+    key = str(attack_type or "prnu_splice").strip().lower()
+    return _ATTACK_TRIGGER_ALIASES.get(key, AttackTrigger.PRNU_SPLICE)
+
+
+def _make_diagnostic_png(width: int, height: int, rgb: tuple[int, int, int], stripe_rgb: tuple[int, int, int], phase: int = 0) -> bytes:
+    """Pure-stdlib valid PNG frame builder for synthetic live-profile demo frames."""
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", crc)
+
+    rows = bytearray()
+    r0, g0, b0 = rgb
+    r1, g1, b1 = stripe_rgb
+    bar_x = (phase * 11) % max(width, 1)
+    for y in range(height):
+        rows.append(0)  # filter type 0 (None)
+        band = ((y // 8) + phase) % 2 == 0
+        for x in range(width):
+            if abs(x - bar_x) < 4 or (band and (x % 16) < 2):
+                rows.extend((r1, g1, b1))
+            else:
+                rows.extend((r0, g0, b0))
+    ihdr = struct.pack("!IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    idat = zlib.compress(bytes(rows), level=6)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", ihdr)
+        + _chunk(b"IDAT", idat)
+        + _chunk(b"IEND", b"")
+    )
 
 
 class IngestionTelemetryHub:
@@ -308,6 +366,23 @@ async def get_camera_quarantine_state(
     return JSONResponse(content=ctrl.get_soc_state())
 
 
+@telemetry_app.get("/telemetry/quarantine/{camera_id}/real-frame")
+async def get_camera_soc_real_frame(
+    camera_id: str,
+    x_soc_token: Optional[str] = Header(None, alias="X-SOC-Token"),
+):
+    """SOC-only sealed real camera frame for side-by-side comparison against the attacker loop."""
+    if not _soc_authorized(x_soc_token):
+        raise HTTPException(status_code=403, detail="SOC authorization required.")
+    ctrl = quarantine_registry.get(camera_id)
+    if ctrl is None:
+        raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' has no registered quarantine controller.")
+    frame = ctrl.get_soc_real_frame()
+    if frame is None:
+        raise HTTPException(status_code=404, detail=f"No sealed real frame available for camera '{camera_id}'.")
+    return JSONResponse(content=frame)
+
+
 @telemetry_app.post("/telemetry/quarantine/{camera_id}/release")
 async def release_camera_quarantine(
     camera_id: str,
@@ -321,10 +396,28 @@ async def release_camera_quarantine(
     if ctrl is None:
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' has no registered quarantine controller.")
     try:
-        ctrl.release_manual(body.operator_id, reason=body.reason)
+        tr = ctrl.release_manual(body.operator_id, reason=body.reason)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
-    return JSONResponse(content=ctrl.get_soc_state())
+    soc_state = ctrl.get_soc_state()
+    await telemetry_hub.broadcast(
+        {
+            "event": "QUARANTINE_RELEASED",
+            "timestamp": time.time(),
+            "camera_id": camera_id,
+            "seq": tr.sequence_number,
+            "status": "RELEASED",
+            "quarantine_state": soc_state["state"],
+            "trigger_type": soc_state["trigger_type"],
+            "triggered_at_utc": soc_state["triggered_at_utc"],
+            "ring_buffer": soc_state["ring_buffer"],
+            "soc_state": soc_state,
+            "operator_id": body.operator_id,
+            "reason": body.reason,
+            "detail": f"Manual SOC release by {body.operator_id}: {body.reason}",
+        }
+    )
+    return JSONResponse(content=soc_state)
 
 
 @telemetry_app.get("/telemetry/stream")
@@ -344,6 +437,7 @@ async def stream_telemetry(request: Request):
                 "timestamp": time.time(),
                 "profile": profile,
                 "live_inference": telemetry_hub.get_inference_state(),
+                "quarantine_cameras": quarantine_registry.list_soc_states(),
                 "message": f"AEGIS Ingestion Telemetry attached. Active profile: {profile.upper()}."
             }
             yield f"data: {json.dumps(initial_payload)}\n\n"
@@ -357,11 +451,16 @@ async def stream_telemetry(request: Request):
                 if await request.is_disconnected():
                     break
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    event = await asyncio.wait_for(queue.get(), timeout=10.0)
                     yield f"data: {json.dumps(event)}\n\n"
                 except asyncio.TimeoutError:
-                    # Keep-alive heartbeat comment
-                    yield ": ping\n\n"
+                    # Structured heartbeat so browser EventSource can distinguish live vs stale feeds
+                    heartbeat = {
+                        "event": "HEARTBEAT",
+                        "timestamp": time.time(),
+                        "quarantine_cameras": quarantine_registry.list_soc_states(),
+                    }
+                    yield f"data: {json.dumps(heartbeat)}\n\n"
         finally:
             await telemetry_hub.unsubscribe(queue)
 
@@ -445,28 +544,117 @@ async def inject_attack(
         except Exception as e:
             mtls_detail = f"mTLS dispatch error: {e}"
 
-    # Also broadcast event directly to telemetry hub to guarantee UI HUD receives it
+    # Trigger the StreamQuarantineController for all four attack vectors so the
+    # SOC UI can inspect state, N-frame verified loop, sealed real frame, and history.
+    trig = _resolve_attack_trigger(body.attack_type)
+    ctrl = quarantine_registry.get_or_create(body.camera_id)
+    now_ms = int(time.time() * 1000)
+
+    # Seed verified pre-attack frames if the ring buffer has not yet received live frames
+    if len(ctrl.ring_buffer) == 0 and not ctrl.is_quarantined:
+        seed_count = min(max(3, min(ctrl.n_frames, 8)), ctrl.n_frames)
+        base_seq = (ctrl._last_clean_seq or 0) + 1
+        ok_ver = (
+            FrameVerificationResult(
+                hash_chain_ok=True,
+                timestamp_ok=True,
+                prnu_ok=True,
+                content_verified=True,
+                verdict="AUTHENTIC",
+                content_score=0.04,
+            )
+            if FrameVerificationResult is not None
+            else None
+        )
+        for idx in range(seed_count):
+            clean_png = _make_diagnostic_png(
+                160, 90, (16, 46, 38), (52, 211, 153), phase=idx + 1
+            )
+            ctrl.record_authentic_frame(
+                sequence_number=base_seq + idx,
+                timestamp_ms=now_ms - (seed_count - idx) * 100,
+                frame_bytes=clean_png,
+                width=160,
+                height=90,
+                chain_hash=hashlib.sha256(f"{body.camera_id}:clean:{base_seq + idx}".encode("utf-8")).hexdigest(),
+                verification=ok_ver,
+            )
+
+    attack_seq = (ctrl._last_clean_seq or 0) + 1
+    palette_by_trigger = {
+        AttackTrigger.PRNU_SPLICE: ((74, 18, 28), (248, 113, 113)),
+        AttackTrigger.HASH_CHAIN_BREAK: ((78, 36, 12), (251, 146, 60)),
+        AttackTrigger.REPLAY: ((66, 46, 10), (250, 204, 21)),
+        AttackTrigger.DEEPFAKE_BREACH: ((68, 16, 68), (232, 121, 249)),
+    }
+    bg_rgb, fg_rgb = palette_by_trigger[trig]
+    malicious_png = _make_diagnostic_png(160, 90, bg_rgb, fg_rgb, phase=attack_seq)
+    detail_msg = (
+        f"Adversarial stream injection: {trig.value} ({body.frames} frames)"
+        + (f" - {mtls_detail}" if mtls_detail else "")
+    )
+    q_result = ctrl.trigger_quarantine(
+        trig,
+        sequence_number=attack_seq,
+        timestamp_ms=now_ms,
+        malicious_frame_bytes=malicious_png,
+        width=160,
+        height=90,
+        telemetry={
+            "prnu_pce": 14.2 if trig == AttackTrigger.PRNU_SPLICE else 64.5,
+            "prnu_threshold": 50.0,
+            "ai_score": 0.94 if trig == AttackTrigger.DEEPFAKE_BREACH else 0.12,
+            "injected_frames": body.frames,
+        },
+        detail=detail_msg,
+    )
+    soc_state = ctrl.get_soc_state()
+
+    # Preserve legacy threat_type taxonomy expected by gateway tests while exposing trigger_type for SOC UI
+    legacy_threat_type_map = {
+        AttackTrigger.PRNU_SPLICE: "PRNU_TAMPERING",
+        AttackTrigger.HASH_CHAIN_BREAK: "HASH_MISMATCH",
+        AttackTrigger.REPLAY: "REPLAY",
+        AttackTrigger.DEEPFAKE_BREACH: "DEEPFAKE_BREACH",
+    }
+
+    # Broadcast event directly to telemetry hub so SSE clients update immediately
     event = {
+        "event": "QUARANTINE_TRIGGERED",
         "timestamp": time.time(),
         "camera_id": body.camera_id,
-        "seq": 999,
+        "seq": attack_seq,
         "status": "COMPROMISED" if profile == "prod" else "AUDIT_WARNING",
-        "threat_type": "PRNU_TAMPERING" if body.attack_type == "prnu_splice" else "HASH_MISMATCH",
+        "threat_type": legacy_threat_type_map[trig],
+        "trigger_type": trig.value,
+        "quarantine_state": soc_state["state"],
+        "triggered_at_utc": soc_state["triggered_at_utc"],
+        "ring_buffer": soc_state["ring_buffer"],
+        "soc_state": soc_state,
         "profile": profile,
-        "action": "SOCKET_SEVERED" if profile == "prod" else "AUDIT_LOGGED",
-        "hash": "0xDEAD...BEEF",
-        "prnu_pce": 14.2 if body.attack_type == "prnu_splice" else 22.4,
-        "detail": f"Adversarial stream injection: {body.attack_type} ({body.frames} frames) - {mtls_detail}"
+        "action": "QUARANTINE_LOOP_ENGAGED",
+        "hash": hashlib.sha256(malicious_png).hexdigest()[:16],
+        "prnu_pce": 14.2 if trig == AttackTrigger.PRNU_SPLICE else 64.5,
+        "detail": detail_msg,
     }
     await telemetry_hub.broadcast(event)
 
     return {
         "status": "attack_dispatched",
         "attack_type": body.attack_type,
+        "trigger_type": trig.value,
         "camera_id": body.camera_id,
         "frames": body.frames,
         "profile": profile,
         "mtls_dispatched": mtls_success,
         "detail": mtls_detail,
-        "event": event
+        "quarantine": {
+            "state": q_result["state"],
+            "trigger_type": q_result["trigger_type"],
+            "loop_buffer_size": q_result["loop_buffer_size"],
+            "incident_id": q_result.get("incident_id"),
+            "alert_id": q_result.get("alert_id"),
+        },
+        "soc_state": soc_state,
+        "event": event,
     }

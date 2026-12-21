@@ -93,6 +93,7 @@ def call_judge_llm(
     guards_applied: Optional[List[str]] = None,
     mock: bool = False,
     mock_response: Optional[Dict[str, Any]] = None,
+    ground_truth: Optional[Any] = None,
 ) -> Tuple[Optional[Dict[str, Any]], str, float, Optional[str]]:
     """Invokes the OpenRouter LLM or returns a simulated forensic justification.
 
@@ -148,6 +149,7 @@ def call_judge_llm(
                         locked_verdict_str=locked_verdict_str,
                         active_detector_ids=active_detector_ids,
                         canary=canary,
+                        ground_truth=ground_truth,
                     )
                     if ok:
                         return parsed, f"local/{local_model}", latency, None
@@ -245,6 +247,7 @@ def call_judge_llm(
                 locked_verdict_str=locked_verdict_str,
                 active_detector_ids=active_detector_ids,
                 canary=canary,
+                ground_truth=ground_truth,
             )
             if not ok:
                 last_policy_reason = f"LLM_OUTPUT_POLICY_VIOLATION: {policy_err}"
