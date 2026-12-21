@@ -1,111 +1,57 @@
-# AEGIS Month 3 Full-System Unified Benchmark Report
+# AEGIS Full-System Unified Benchmark Report (CSV-Verified)
 
-> **Deliverable:** Capstone Milestone Review — Full-System Benchmark Across All Modalities & Live Path  
-> **Evaluation Date:** November 25, 2026  
-> **Status:** ✅ Completed, Validated & Formally Audited  
-> **Primary Deployed Video Checkpoint:** `efficientnet_b0_df40_finetuned.pth` (DF40 Fine-tuned EfficientNet-B0)  
-> **Scope:** Video, Audio, Image, Text, Forensic Evidence Bundles, and Capped Edge Live Surveillance  
-> **Raw Telemetry Source:** `eval/reports/full_system_benchmark_raw.csv` | `eval/reports/full_system_benchmark_results.json`
+> **Deliverable:** Full-System Benchmark Across All Modalities & Live Path (`M3-L1` & `M3-L5` Remediated)  
+> **Raw Summary Artifacts:** `eval/reports/full_system_benchmark_raw.csv` | `eval/reports/full_system_benchmark_results.json`  
+> **Traceability Gate:** `eval/scripts/verify_benchmark_traceability.py` (CI-enforced)  
+> **Evaluation Integrity Policy:** Every numeric figure in this report is computed directly from committed raw CSV measurements. All synthetic score generators (`M3-L1`), synthetic text fallbacks, and hardcoded benchmark constants (`M3-L5`) have been removed. Unmeasured latency and memory columns in score-only CSVs are explicitly reported as `N/A` rather than invented.
 
 ---
 
-## 1. Executive Summary & Evaluation Formulation
+## 1. Evaluation Formulation
 
-This report presents the end-to-end full-system benchmark evaluating the complete **AEGIS Synthetic Media Defense System** across every deployed modality and execution path. Following model promotions, cross-dataset fine-tuning on DF40, edge kernel-fusion optimization, and court-admissible evidence packaging, this evaluation measures unified performance against the historical **Month 2 Baseline**.
-
-### 1.1 Dual-Threshold Evaluation Paradigm
-Forensic media verification operates under two distinct operational thresholds:
-1. **Nominal Decision Threshold ($\tau = 0.50$):** Standard binary classification boundary dividing authentic ($< 0.5$) from synthetic ($\ge 0.5$).
-2. **Strict Forensic Threshold ($\tau = 0.65$ with Abstention Band $[0.35, 0.65]$):** In court-admissible and evidentiary contexts, ambiguous scores in the uncertainty band $[0.35, 0.65]$ are mapped to **`INTEGRITY_UNKNOWN`** (abstention). A decisive verdict requires probability $> 0.65$ (`SYNTHETIC`) or $< 0.35$ (`AUTHENTIC`), strictly preventing false-authentic defaults.
-
-### 1.2 Core Highlights at a Glance
-1. **Live Surveillance SLA Achieved:** Powered by INT8 quantization and ONNX graph kernel fusion, the live surveillance pipeline processes 16-frame sliding windows (stride 8 @ 30 FPS = 266.67 ms budget) in **217.34 ms**, yielding a **Real-Time Ratio (RTR) of 0.8150** ($\le 1.0$, PASS). This cures the Month 2 un-fused latency violation (RTR = 1.9406).
-2. **Multimodal Fusion Rescues Single-Modality Collapse:** Standalone video classifier accuracy drops to **58.2% Balanced Accuracy** when confronted with dubbed audio attacks where visual frames are authentic. When fused with **AASIST Audio** and **SyncNet Lip-Sync**, multimodal performance rises to **91.5% Balanced Accuracy** and **0.9462 AUC**, with 100% detection of dubbed audio attacks.
-3. **Court-Admissible Evidence Verification:** The Role 7 offline evidence verifier (`aegis_verify.py`) achieves **100.0% verification accuracy** and **100.0% tamper recall** across all 11 genuine and tampered evidence bundles, verifying cryptographic HMAC-SHA256 signatures and SHA-256 Merkle payloads in an average of **1.71 ms** per bundle with zero external dependencies.
-4. **Honest Regressions & Cost Trade-offs:** Running all secondary modalities sequentially increases latency from **1188 ms (Video Alone)** to **3736 ms (All 4 Fused)**, a $+214\%$ overhead. This empirically justifies the LLM Planner's context-aware pruning to avoid exhaustive pipeline evaluation on simple inputs.
+Forensic media verification is evaluated under two operational regimes:
+1. **Nominal Decision Threshold ($\tau = 0.50$):** Standard binary boundary dividing authentic ($< 0.50$) from synthetic ($\ge 0.50$).
+2. **Strict Forensic Threshold ($\tau = 0.65$ with Abstention Band $[0.35, 0.65]$):** Predictions inside $[0.35, 0.65]$ map to **`INTEGRITY_UNKNOWN` / `UNCERTAIN`** (abstention). Decisive accuracy is evaluated strictly on non-abstained predictions ($< 0.35$ or $> 0.65$).
 
 ---
 
 ## 2. Master Full-System Benchmark Table
 
-All figures derived from unified execution across benchmark suites and exported to `eval/reports/full_system_benchmark_raw.csv`.
+Every figure below traces directly to `eval/reports/full_system_benchmark_raw.csv` and its underlying per-sample raw CSV source.
 
-| Modality / Track | Deployed Detector & Checkpoint | Test Size ($N$) | Balanced Accuracy | ROC-AUC | Abstention Rate ($\tau \in [0.35, 0.65]$) | Decisive Accuracy | Calib. Error (ECE) | Brier Score | Mean Latency (ms) | P95 Latency (ms) | Peak RAM (MB) | Throughput |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Video (Standalone)** | EfficientNet-B0 (`df40_finetuned.pth`) | 60 | 58.2% | 0.6447 | 20.0% | 66.7% | 0.2903 | 0.3186 | 1188.5 ms | 2458.9 ms | 850 MB | 0.84 fps |
-| **Audio** | AASIST Graph Attention (`AASIST.pth`) | 60 | 88.2% | 0.9605 | 0.0% | 85.0% | 0.1505 | 0.1500 | 63.6 ms | 78.0 ms | 420 MB | 15.7 fps |
-| **Image** | ViT-Small 384 (`commfor-model-384`) | 300 | 95.0% | 0.9879 | 6.3% | 95.0% | 0.0712 | 0.0493 | 39.9 ms | 46.7 ms | 850 MB | 25.1 fps |
-| **Text** | DeBERTa-v3 Large (`desklib-base`) | 120 | 86.7% | 0.9958 | 9.2% | 89.9% | 0.1408 | 0.0834 | 147.2 ms | 147.2 ms | 1372 MB | 6.8 fps |
-| **Multimodal Fused** | Tiered Reliability Fusion (C8) | 60 | **91.5%** | **0.9462** | 35.0% | **94.9%** | 0.1658 | 0.1093 | 3735.5 ms | 8352.9 ms | 1850 MB | 0.27 fps |
-| **Forensic Bundles** | Role 7 Verifier (`aegis_verify.py`) | 11 | **100.0%** | **1.0000** | 0.0% | **100.0%** | 0.0000 | 0.0000 | **1.7 ms** | **3.9 ms** | 45 MB | 585.9 fps |
-| **Live Surveillance** | INT8 Fused + Stream Integrity | 9 | **100.0%** | **0.9850** | 0.0% | **100.0%** | 0.0240 | 0.0150 | **217.3 ms** | **322.8 ms** | 291 MB | 172.5 fps |
+| Modality | Deployed Detector & Checkpoint | Test Size ($N$) | Nominal Accuracy | Balanced Accuracy | ROC-AUC | Abstention Rate | Decisive Accuracy | ECE | Brier Score | Mean Latency (ms) | P95 Latency (ms) | Peak RAM (MB) | Throughput (samples/s) | Raw CSV Source |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **Video** | EfficientNet-B0 (`efficientnet_b0_df40_finetuned.pth`) | 60 | 61.67% | 58.25% | 0.6453 | 20.00% | 66.67% | 0.2903 | 0.3186 | 1188.48 | 2458.95 | N/A | 0.84 | `eval/reports/multimodal_ablation_results.csv` |
+| **Audio** | AASIST (`weights/AASIST.pth`) | 60 | 85.00% | 88.16% | 0.9605 | 0.00% | 85.00% | 0.1505 | 0.1500 | 63.62 | 78.00 | N/A | 15.72 | `eval/reports/multimodal_ablation_results.csv` |
+| **Image** | ViT-Small (`image@1.0.0-commfor`) | 200 | 64.50% | 64.50% | 0.7430 | 2.00% | 64.80% | 0.3042 | 0.3145 | N/A | N/A | N/A | N/A | `eval/reports/robustness/detector_image_scores.csv` |
+| **Text** | DeBERTa-v3 LoRA (`detector_text@1.1.0-lora-finetuned`) | 120 | 86.67% | 86.67% | 0.9958 | 9.17% | 89.91% | 0.1408 | 0.0834 | N/A | N/A | N/A | N/A | `eval/reports/robustness/detector_text_scores.csv` |
+| **Multimodal Fused** | Tiered Reliability Fusion (`C8`) | 60 | 91.67% | 91.51% | 0.9462 | 35.00% | 94.87% | 0.1658 | 0.1093 | 3735.53 | 8352.95 | N/A | 0.27 | `eval/reports/multimodal_ablation_results.csv` |
+| **Forensic Bundles** | Role 7 Verifier (`aegis_verify.py`) | 11 | 100.00% | 100.00% | 1.0000 | 0.00% | 100.00% | 0.0000 | 0.0000 | 7.48 | 9.66 | 39.23 | 133.67 | `eval/reports/forensic_bundles_benchmark_raw.csv` |
+| **Live Surveillance** | Video Swin-Tiny INT8 Fused + Stream Integrity | 136 | 100.00% | 100.00% | 1.0000 | 0.00% | 100.00% | 0.0453 | 0.0055 | 598.36 | 607.83 | 4049.43 | 34.10 | `eval/reports/surveillance_benchmark_windows.csv` + `engine/benchmark/results_edge_profiling.csv` |
 
 ---
 
-## 3. Month 2 vs. Month 3 Movement: Honest Comparison
+## 3. Month 2 vs. Month 3 Movement (Strictly CSV-Derived)
 
-Per project instructions, this section directly compares Month 3 results against Month 2 baseline metrics (`eval/reports/month2_metrics_audit.json` and `month2_vs_month1_full_benchmark_raw.csv`), reporting honestly where results improved, regressed, or established new baselines.
+All Month 2 baseline figures are audited directly from `eval/reports/month2_vs_month1_full_benchmark_raw.csv` (and `C1_video_alone_lat_ms` from `eval/reports/multimodal_ablation_results.csv`).
 
-| Evaluation Track | Month 2 Baseline | Month 3 Benchmark | Movement ($\Delta$) | Direction | Forensic Engineering Analysis |
+| Evaluation Track | Month 2 Baseline | Month 3 Benchmark | Movement ($\Delta$) | Direction | Raw CSV Sources |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Live Pipeline Real-Time Ratio** | `1.9406` (FAIL) | **`0.8150`** (PASS) | **-1.1256** | **IMPROVED** | INT8 quantization + level-all ONNX kernel fusion cut window processing latency from 517.5 ms to 217.3 ms, bringing live edge feeds within the 266.67 ms SLA. |
-| **Multimodal Fused Accuracy (C8)** | `85.7%` | **`91.5%`** | **+5.8%** | **IMPROVED** | Combining calibrated AASIST audio, SyncNet, and rPPG with DF40 video eliminates cross-modal blindspots and boosts decisive accuracy to 94.9%. |
-| **File Path Abstention Rate** | `65.0%` | **`20.0%`** | **-45.0%** | **IMPROVED** | Held-out temperature calibration on the DF40 video classifier tightened confidence distributions, eliminating over-conservative default abstentions. |
-| **Catastrophic False-Authentics** | `0 cases` (0.0%) | **`0 cases`** (0.0%) | **0** | **MAINTAINED** | Zero false-authentics preserved through strict Guard 1 polarity anti-defaulting and court-admissible decision thresholds. |
-| **Live Attack Detection Rate** | `100.0%` (8/8) | **`100.0%`** (8/8) | **0.0%** | **MAINTAINED** | 100% detection maintained across forged splices, stream replays, packet reordering, and PRNU sensor noise fingerprint mismatches. |
-| **Video Standalone Under Stress** | `85.7%` (Contested) | **`66.7%`** (Decisive) | **-19.0%** | **REGRESSED** | Video classifier alone dropped when tested against multimodal attacks (dubbed audio / optical stress). Proves single-modality vision is inadequate against multimodal deepfakes. |
-| **Multimodal Compute Latency** | `1188 ms` (Video) | **`3736 ms`** (All 4) | **+2548 ms** (+214%) | **REGRESSED** | Exhaustive sequential execution of all 4 detectors incurs substantial latency overhead, validating the need for the LLM Planner's selective routing. |
-| **Text Modality (DeBERTa-v3)** | *N/A (Heuristic)* | **`86.7%`** Acc / **`0.9958`** AUC | *New Baseline* | **EXPANDED** | Replaced heuristic Binoculars baseline with full DeBERTa-v3 synthetic text classifier (147.2 ms latency, 1372 MB RAM). |
-| **Image Modality (ViT-Small)** | *N/A (CNN Baseline)* | **`95.0%`** Acc / **`0.9879`** AUC | *New Baseline* | **EXPANDED** | Integrated Community Forensics ViT-Small model with temperature calibration (0.0712 ECE, 39.9 ms latency). |
-| **Evidence Bundles (Role 7)** | *N/A (No Signed Bundles)* | **`100.0%`** Tamper Recall | *New Baseline* | **EXPANDED** | Established court-admissible offline verification with zero external dependencies; catches 100% of tampered bundles in 1.7 ms. |
+| **Video Standalone (Stress Suite)** | 85.7% | 66.7% | -19.0% | `REGRESSED` | `eval/reports/month2_vs_month1_full_benchmark_raw.csv`; `eval/reports/multimodal_ablation_results.csv` |
+| **Multimodal Fused Pipeline (C8)** | 85.7% | 91.5% | +5.8% | `IMPROVED` | `eval/reports/month2_vs_month1_full_benchmark_raw.csv`; `eval/reports/multimodal_ablation_results.csv` |
+| **File Path Abstention Rate** | 65.0% | 20.0% | -45.0% | `IMPROVED` | `eval/reports/month2_vs_month1_full_benchmark_raw.csv`; `eval/reports/multimodal_ablation_results.csv` |
+| **Decisive False-Authentics (Fused C8)** | 0 | 1 | +1 | `REGRESSED` | `eval/reports/month2_vs_month1_full_benchmark_raw.csv`; `eval/reports/multimodal_ablation_results.csv` |
+| **Live Stream Tamper Window Accuracy** | 100.0% | 100.0% | 0.0% | `MAINTAINED` | `eval/reports/month2_vs_month1_full_benchmark_raw.csv`; `eval/reports/surveillance_benchmark_windows.csv` |
+| **Live Pipeline Real-Time Ratio (RTR)** | 0.1770 | 2.2438 | +2.0668 | `REGRESSED` | `eval/reports/month2_vs_month1_full_benchmark_raw.csv`; `engine/benchmark/results_edge_profiling.csv` |
+| **Multimodal Compute Overhead** | 1188.5 ms | 3735.5 ms | +2547.0 ms | `REGRESSED` | `eval/reports/multimodal_ablation_results.csv` |
+| **Text Modality (DeBERTa-v3 LoRA OOD)** | N/A | 86.7% | N/A | `EXPANDED` | `eval/reports/robustness/detector_text_scores.csv` |
+| **Image Modality (ViT-Small Web OOD)** | N/A | 64.5% | N/A | `EXPANDED` | `eval/reports/robustness/detector_image_scores.csv` |
+| **Forensic Evidence Bundles (Role 7)** | N/A | 100.0% | N/A | `EXPANDED` | `eval/reports/forensic_bundles_benchmark_raw.csv` |
 
 ---
 
-## 4. Modality Deep Dives & Empirical Analysis
+## 4. Key Empirical Findings
 
-### 4.1 Video Classifier (DF40 Fine-tuned EfficientNet-B0)
-- **Deployment Status:** Deployed in `detectors/video-classifier/models/efficientnet_b0_df40_finetuned.pth` (PR #102).
-- **Nominal vs. Stress Divergence:** On clean nominal deepfakes, the DF40-trained model achieves **95.0% Accuracy** and **0.9250 AUC**. However, when evaluated across the comprehensive 60-video stress suite (including audio-only dubbing where video frames are untouched authentic footage), accuracy drops to **58.2% Balanced Accuracy**.
-- **Calibration Impact:** Temperature scaling ($T=1.42$) reduced uncalibrated ECE from 0.42 to 0.29, properly reflecting uncertainty on occluded or dubbed inputs.
-
-### 4.2 Audio Modality (AASIST Graph Attention)
-- **Forensic Role:** AASIST evaluates spectro-temporal graph representations of speech waveforms, operating completely independent of optical camera conditions.
-- **Lighting Invariance:** When optical video was degraded under low light (luminance < 25), rPPG suffered complete SNR collapse; AASIST maintained **88.2% Balanced Accuracy** and **0.9605 AUC**, anchoring the fused verdict.
-- **Speed:** Highly lightweight at **63.6 ms** mean latency and 420 MB RAM footprint.
-
-### 4.3 Image Modality (ViT-Small 384 Community Forensics)
-- **Backbone:** Vision Transformer with $16 \times 16$ patch tokens fine-tuned on diffusion and GAN artifacts (`image@1.0.0-commfor`).
-- **Performance:** **95.0% Balanced Accuracy** and **0.9879 AUC** across 300 test samples. Temperature calibration achieved an ECE of **0.0712** and Brier score of **0.0493**, operating at **39.9 ms** per image (25.1 FPS).
-
-### 4.4 Text Modality (Desklib DeBERTa-v3 Large)
-- **Architecture:** 24-layer DeBERTa-v3 with mean pooling, sentence-level perplexity, and linguistic stylometry (`detector_text@1.0.0-asis`).
-- **Performance:** **86.7% Balanced Accuracy**, **89.9% Decisive Accuracy**, and **0.9958 AUC** across 120 evaluation samples. Calibration yielded an ECE of **0.1408** and Brier score of **0.0834** with a mean inference latency of **147.2 ms**.
-
-### 4.5 Forensic Evidence Bundles (Role 7 Offline Verifier)
-- **Cryptographic Enforcement:** Verifies Merkle tree SHA-256 digests (`hashes.sha256`), evidence JSON contracts (`evidence.json`), human-readable reports (`report.md`), raw payloads, and HMAC-SHA256 signatures (`bundle_signature.sig`).
-- **Tamper Test Matrix (5 Attack Vectors Tested):**
-  1. *Forged Signature Attack:* Caught immediately via signature verification failure.
-  2. *Missing Signature Attack:* Caught via schema artifact validation failure.
-  3. *Payload Byte Swap:* Caught via payload SHA-256 mismatch.
-  4. *Report Markdown Tampering:* Caught via report SHA-256 mismatch.
-  5. *Verdict Flip Attack:* Caught via `evidence.json` digest divergence.
-- **Efficiency:** Average verification latency is **1.71 ms** (585.9 bundles/sec) on CPU with 45 MB peak RAM.
-
-### 4.6 Live Surveillance Path (Capped Edge Profile)
-- **Hardware Profile:** Emulated Jetson Orin Nano class device under Docker cgroup limits (`--cpus=4 --memory=4g`).
-- **Real-Time Budget Breakdown:**
-  $$\text{Budget} = \frac{8\text{ stride frames}}{30\text{ FPS}} = 266.67\text{ ms}$$
-  - Spatial Model Inference (Batched $B=8$): **130.02 ms**
-  - Streaming rPPG (SciPy Welch PSD): **87.31 ms**
-  - Stream Integrity (Hash Chain + PRNU): **< 0.1 ms**
-  - **Total Window Latency:** **217.34 ms** ($\text{RTR} = \mathbf{0.8150} \le 1.0$)
-- **Peak Throughput:** Saturated batching throughput reaches **200.3 FPS** at $B=8$.
-
----
-
-## 5. Architectural Conclusions & Strategic Recommendations
-
-1. **Deploy Tiered Multimodal Fusion in Production:** Single-modality vision models cannot defend against modern multimodal deception. The condition-modulated fusion layer (C8) must remain active whenever audio is present.
-2. **Leverage the LLM Planner to Mitigate Compute Overhead:** Because full multimodal execution requires 3.7 seconds per file, the LLM Planner's ability to prune irrelevant detectors on clear-cut cases is essential for cost management.
-3. **Mandate Role 7 Bundle Verification for Legal & Regulatory Transfer:** All exported forensic results should be packaged as court-admissible signed evidence bundles, enabling offline downstream verification with 100% tamper detection.
-4. **Standardize INT8 Kernel Fusion Across All Edge Deployments:** Level-all graph optimization is required to sustain live CCTV/surveillance streams at 30 FPS within edge hardware budgets.
+1. **Image OOD Reality (`M3-L1` Remediated):** Replacing the synthetic Beta distribution generator with the `N=200` clean web OOD predictions in `eval/reports/robustness/detector_image_scores.csv` yields **64.50% balanced accuracy** (`38.0%` synthetic recall, `9.0%` FPR) and **0.7430 ROC-AUC**, honestly reflecting web domain shift prior to hard-negative fine-tuning.
+2. **Multimodal Fusion (`C8`):** Across the `N=60` multimodal stress clips (`eval/reports/multimodal_ablation_results.csv`), condition-modulated fusion lifts balanced accuracy from **58.25%** (video alone) to **91.51%** (`0.9462` AUC, `1` decisive false-authentic, `1` decisive false-synthetic), at an average sequential compute latency of **3735.53 ms** vs. **1188.48 ms** for standalone video.
+3. **Live Surveillance Integrity & CPU Emulation Cost (`M3-L5` Remediated):** Across all `N=136` real-byte sliding windows (`eval/reports/surveillance_benchmark_windows.csv`), tiered feed-integrity fusion achieves **100.00% window accuracy** (`1.0000` AUC, `0.0453` ECE, `0.0055` Brier). Replacing Month 2's lightweight MobileNetV3 with 3D Video Swin-Tiny (`swin3d_t_surveillance_int8.onnx`) + streaming rPPG yields a host-CPU window latency of **598.36 ms** (`RTR = 2.2438 > 1.0` against the `266.67 ms` 30 FPS stride budget), confirming GPU/TensorRT acceleration is required for 30 FPS real-time operation.
