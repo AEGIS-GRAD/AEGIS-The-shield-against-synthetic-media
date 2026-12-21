@@ -111,6 +111,60 @@ describe("buildForensicReport", () => {
     };
     expect(buildForensicReport(job).gradcam).toEqual([]);
   });
+
+  it("extracts Grad-CAM overlays and timeline from evidence.heatmaps and evidence.timeline", () => {
+    const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const job = {
+      id: "AEG-GC-01",
+      file: "clip.mp4",
+      is_demo: false,
+      raw_results: [
+        {
+          detector: "video-classifier",
+          status: "ok",
+          raw_score: 0.88,
+          evidence: {
+            heatmaps: [
+              {
+                frame_index: 2,
+                orig_frame_index: 20,
+                timestamp_sec: 0.67,
+                fake_score: 0.91,
+                region: "jawline",
+                overlay_b64: `data:image/png;base64,${pngB64}`,
+                sha256: "abcdef0123456789abcdef0123456789",
+              },
+            ],
+            timeline: [
+              { frame_index: 0, orig_frame_index: 0, timestamp_sec: 0.0, fake_score: 0.12, is_flagged: false },
+              { frame_index: 1, orig_frame_index: 10, timestamp_sec: 0.33, fake_score: 0.45, is_flagged: false },
+              { frame_index: 2, orig_frame_index: 20, timestamp_sec: 0.67, fake_score: 0.91, is_flagged: true },
+            ],
+          },
+        },
+      ],
+    };
+    const r = buildForensicReport(job, null, { now: NOW });
+    expect(r.gradcam).toHaveLength(1);
+    expect(r.gradcam[0]).toMatchObject({
+      frameIndex: 2,
+      origFrameIndex: 20,
+      timestampSec: 0.67,
+      region: "jawline",
+      score: 0.91,
+      heatmapB64: pngB64,
+    });
+    expect(r.timeline.scores).toEqual([0.12, 0.45, 0.91]);
+    expect(r.timeline.flaggedFrames).toEqual([2]);
+
+    const html = renderForensicReportHtml(r);
+    expect(html).toContain("print-color-adjust:exact");
+    expect(html).toContain(`data:image/png;base64,${pngB64}`);
+    expect(html).toContain("jawline");
+    expect(html).toContain("0.67s");
+    expect(html).toContain("sha256:abcdef0123");
+    expect(html).toContain("tl-thresh");
+  });
 });
 
 describe("renderForensicReportHtml", () => {

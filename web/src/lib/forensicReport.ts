@@ -56,8 +56,20 @@ export interface ModalityClaim {
 
 export interface GradcamFrame {
   frameIndex: number;
+  origFrameIndex?: number;
+  timestampSec?: number;
+  region?: string;
+  sha256?: string;
   score: number;
   heatmapB64: string;
+}
+
+export interface TimelineEntry {
+  frameIndex: number;
+  origFrameIndex?: number;
+  timestampSec?: number;
+  score: number;
+  flagged: boolean;
 }
 
 export interface DebateItem {
@@ -77,7 +89,7 @@ export interface ForensicReport {
   verdict: { label: string; score: number | null; siemTier: string; guards: string[] };
   claims: ModalityClaim[];
   gradcam: GradcamFrame[];
-  timeline: { scores: number[]; flaggedFrames: number[]; flaggedRange: string | null };
+  timeline: { scores: number[]; flaggedFrames: number[]; flaggedRange: string | null; points?: TimelineEntry[] };
   narrative: {
     justification: string;
     crossExam: string[];
@@ -255,6 +267,18 @@ function timestampFor(sealed: SealedEvidenceSummary | null): ForensicReport["tim
   };
 }
 
+const BASE64_RE = /^[A-Za-z0-9+/=]+$/;
+
+function sanitizeBase64Png(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  const stripped = trimmed.startsWith("data:image/png;base64,")
+    ? trimmed.slice("data:image/png;base64,".length)
+    : trimmed;
+  if (!stripped || !BASE64_RE.test(stripped)) return null;
+  return stripped;
+}
+
 export function buildForensicReport(
   job: any,
   sealed: SealedEvidenceSummary | null = null,
@@ -267,15 +291,76 @@ export function buildForensicReport(
   const judge = usable?.judge_transcript ?? {};
   const vEv = videoEvidence(list, job);
 
-  const scores: number[] = (
+  const rawTimeline: any[] = Array.isArray(vEv?.timeline) ? vEv.timeline : [];
+  const scoresFromFrameScores: number[] = (
     Array.isArray(vEv?.frame_scores) && vEv.frame_scores.length ? vEv.frame_scores : Array.isArray(job?.frame_scores) ? job.frame_scores : []
   )
     .map(num)
     .filter((n: number | null): n is number => n !== null);
 
-  const gradcam: GradcamFrame[] = (Array.isArray(vEv?.frame_evidence) ? vEv.frame_evidence : [])
-    .filter((f: any) => typeof f?.heatmap_b64 === "string" && /^[A-Za-z0-9+/=]+$/.test(f.heatmap_b64))
-    .map((f: any) => ({ frameIndex: Number(f.frame_index) || 0, score: num(f.fake_score) ?? 0, heatmapB64: f.heatmap_b64 }));
+  const scoresFromTimeline: number[] = rawTimeline
+    .map((pt: any) => num(pt?.fake_score ?? pt?.score))
+    .filter((n: number | null): n is number => n !== null);
+
+  const scores: number[] = scoresFromFrameScores.length ? scoresFromFrameScores : scoresFromTimeline;
+
+  const points: TimelineEntry[] = rawTimeline.length
+    ? rawTimeline
+        .map((pt: any, idx: number) => {
+          const s = num(pt?.fake_score ?? pt?.score);
+          if (s === null) return null;
+          const entry: TimelineEntry = {
+            frameIndex: num(pt?.frame_index) ?? idx,
+            origFrameIndex: num(pt?.orig_frame_index) ?? undefined,
+            timestampSec: num(pt?.timestamp_sec) ?? undefined,
+            score: s,
+            flagged: typeof pt?.is_flagged === "boolean" ? pt.is_flagged : s >= FLAG_THRESHOLD,
+          };
+          return entry;
+        })
+        .filter((e: TimelineEntry | null): e is TimelineEntry => e !== null)
+    : scores.map((s, i) => ({ frameIndex: i, score: s, flagged: s >= FLAG_THRESHOLD }));
+
+  const fromFrameEvidence: GradcamFrame[] = (Array.isArray(vEv?.frame_evidence) ? vEv.frame_evidence : [])
+    .map((f: any) => {
+      const b64 = sanitizeBase64Png(f?.heatmap_b64 ?? f?.overlay_b64);
+      if (!b64) return null;
+      return {
+        frameIndex: Number(f.frame_index) || 0,
+        origFrameIndex: num(f?.orig_frame_index) ?? undefined,
+        timestampSec: num(f?.timestamp_sec) ?? undefined,
+        region: typeof f?.region === "string" ? f.region : undefined,
+        sha256: typeof f?.sha256 === "string" ? f.sha256 : undefined,
+        score: num(f.fake_score) ?? 0,
+        heatmapB64: b64,
+      } as GradcamFrame;
+    })
+    .filter((g: GradcamFrame | null): g is GradcamFrame => g !== null);
+
+  const fromHeatmaps: GradcamFrame[] = (Array.isArray(vEv?.heatmaps) ? vEv.heatmaps : [])
+    .map((h: any) => {
+      const b64 = sanitizeBase64Png(h?.overlay_b64 ?? h?.heatmap_b64);
+      if (!b64) return null;
+      return {
+        frameIndex: Number(h.frame_index) || 0,
+        origFrameIndex: num(h?.orig_frame_index) ?? undefined,
+        timestampSec: num(h?.timestamp_sec) ?? undefined,
+        region: typeof h?.region === "string" ? h.region : undefined,
+        sha256: typeof h?.sha256 === "string" ? h.sha256 : undefined,
+        score: num(h.fake_score) ?? 0,
+        heatmapB64: b64,
+      } as GradcamFrame;
+    })
+    .filter((g: GradcamFrame | null): g is GradcamFrame => g !== null);
+
+  const seenFrames = new Set<number>();
+  const gradcam: GradcamFrame[] = [];
+  for (const g of [...fromFrameEvidence, ...fromHeatmaps]) {
+    if (!seenFrames.has(g.frameIndex)) {
+      seenFrames.add(g.frameIndex);
+      gradcam.push(g);
+    }
+  }
 
   const debateRaw = Array.isArray(judge.rounds) && judge.rounds.length ? judge.rounds : job?.debate_transcript ?? [];
   const isDemo = !job || Boolean(job.is_demo);
@@ -298,6 +383,7 @@ export function buildForensicReport(
       scores,
       flaggedFrames: scores.map((s, i) => (s >= FLAG_THRESHOLD ? i : -1)).filter((i) => i >= 0),
       flaggedRange: vEv?.flagged_range ? str(vEv.flagged_range) : null,
+      points,
     },
     narrative: {
       justification: str(judge.forensic_justification || job?.forensic_justification),
@@ -357,26 +443,39 @@ export function renderForensicReportHtml(r: ForensicReport, bundleName?: string)
     .join("");
 
   const timeline = r.timeline.scores.length
-    ? `<div class="tl">${r.timeline.scores
-        .map(
-          (s, i) =>
-            `<span title="frame ${i}: ${s.toFixed(3)}" style="height:${Math.max(4, Math.round(s * 48))}px;background:${
-              s >= FLAG_THRESHOLD ? "#dc2626" : "#94a3b8"
-            }"></span>`
-        )
-        .join("")}</div><p>Flagged sampled frames (p ≥ ${FLAG_THRESHOLD}): ${
-        r.timeline.flaggedFrames.length ? e(r.timeline.flaggedFrames.join(", ")) : "none"
-      }${r.timeline.flaggedRange ? ` · original-video range: ${e(r.timeline.flaggedRange)}` : ""}</p>`
+    ? (() => {
+        const pts: TimelineEntry[] = r.timeline.points && r.timeline.points.length === r.timeline.scores.length
+          ? r.timeline.points
+          : r.timeline.scores.map((s, i) => ({ frameIndex: i, score: s, flagged: s >= FLAG_THRESHOLD }));
+        const threshPct = Math.round(FLAG_THRESHOLD * 48);
+        return `<div class="tl-wrap"><div class="tl" role="img" aria-label="Per-frame synthetic suspicion timeline">${pts
+          .map(
+            (pt, i) =>
+              `<span title="frame ${pt.origFrameIndex ?? i}${pt.timestampSec !== undefined ? ` (${pt.timestampSec}s)` : ""}: ${pt.score.toFixed(3)}" style="height:${Math.max(4, Math.round(Math.max(0, Math.min(1, pt.score)) * 48))}px;background:${
+                pt.score >= FLAG_THRESHOLD ? "#dc2626" : pt.score >= 0.35 ? "#d97706" : "#64748b"
+              }"></span>`
+          )
+          .join("")}<div class="tl-thresh" style="bottom:${threshPct}px" title="Flag threshold p=${FLAG_THRESHOLD}"></div></div><div class="tl-axis"><span>frame 0</span><span>threshold p=${FLAG_THRESHOLD}</span><span>frame ${pts.length - 1}</span></div></div><p>Flagged sampled frames (p ≥ ${FLAG_THRESHOLD}): ${
+          r.timeline.flaggedFrames.length ? e(r.timeline.flaggedFrames.join(", ")) : "none"
+        }${r.timeline.flaggedRange ? ` · original-video range: ${e(r.timeline.flaggedRange)}` : ""}</p>`;
+      })()
     : "<p>No per-frame scores were produced for this input.</p>";
 
   const gradcam = r.gradcam.length
     ? `<div class="gc">${r.gradcam
-        .map(
-          (g) =>
-            `<figure><img alt="Grad-CAM frame ${g.frameIndex}" src="data:image/png;base64,${g.heatmapB64}"><figcaption>frame ${g.frameIndex} · p=${g.score.toFixed(
-              3
-            )}</figcaption></figure>`
-        )
+        .map((g) => {
+          const meta = [
+            `frame ${g.origFrameIndex ?? g.frameIndex}`,
+            g.timestampSec !== undefined ? `${g.timestampSec}s` : "",
+            `p=${g.score.toFixed(3)}`,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          const details = [g.region ? e(g.region) : "", g.sha256 ? `<code>sha256:${e(g.sha256.slice(0, 10))}</code>` : ""]
+            .filter(Boolean)
+            .join(" · ");
+          return `<figure><img alt="Grad-CAM frame ${g.origFrameIndex ?? g.frameIndex}${g.region ? ` (${e(g.region)})` : ""}" src="data:image/png;base64,${g.heatmapB64}"><figcaption>${e(meta)}${details ? `<br><small>${details}</small>` : ""}</figcaption></figure>`;
+        })
         .join("")}</div>`
     : "<p>No Grad-CAM overlays in the evidence (computed only for frames with p ≥ 0.35).</p>";
 
@@ -406,7 +505,7 @@ ${r.chain.transcriptHash ? `<tr><th>Debate transcript hash</th><td><code>${e(r.c
         .join(" ")}</td></tr>
 </table>
 <h3>hashes.sha256</h3><table><tr><th>File</th><th>SHA-256</th><th>Re-computed</th></tr>${r.chain.hashes
-        .map((h) => `<tr><td><code>${e(h.path)}</code></td><td><code>${e(h.sha256)}</code></td><td>${h.matches ? "match" : "MISMATCH"}</td></tr>`)
+        .map((h) => `<tr><td><code>${e(h.path)}</code></td><td><code>${e(h.sha256)}</code></td><td${h.matches ? "" : ' class="mismatch"'}>${h.matches ? "match" : "MISMATCH"}</td></tr>`)
         .join("")}</table>`
     : `<p><b>No hash chain.</b> ${e(r.integrity.detail)}</p>`;
 
@@ -431,13 +530,19 @@ table{border-collapse:collapse;width:100%;margin:6px 0}td,th{border:1px solid #c
 .banner{color:#fff;background:${bannerColor};padding:10px 14px;border-radius:6px;margin:12px 0}
 .banner b{display:block;font-size:14px;letter-spacing:.04em}
 .verdict{font-size:20px;font-weight:700}
-.tl{display:flex;align-items:flex-end;gap:1px;height:50px;border-bottom:1px solid #94a3b8}.tl span{flex:1;min-width:1px}
-.gc{display:flex;flex-wrap:wrap;gap:8px}.gc figure{margin:0;width:150px}.gc img{width:150px;height:150px;image-rendering:pixelated}
-.gc figcaption{font-size:11px;color:#475569}
+.tl-wrap{margin:6px 0}
+.tl{position:relative;display:flex;align-items:flex-end;gap:1px;height:52px;border-bottom:1px solid #94a3b8;background:#f8fafc;padding:2px 2px 0}
+.tl span{flex:1;min-width:2px}
+.tl-thresh{position:absolute;left:0;right:0;border-top:1px dashed #991b1b;pointer-events:none}
+.tl-axis{display:flex;justify-content:space-between;font-size:10px;color:#64748b;margin-top:2px;font-family:ui-monospace,Consolas,monospace}
+.gc{display:flex;flex-wrap:wrap;gap:10px}.gc figure{margin:0;width:168px;border:1px solid #cbd5e1;border-radius:6px;padding:6px;background:#f8fafc}.gc img{width:100%;height:132px;object-fit:contain;background:#0f172a;border-radius:4px}
+.gc figcaption{font-size:11px;color:#334155;margin-top:4px;line-height:1.35}
+.mismatch{color:#991b1b;font-weight:700}
 .verify{border:2px solid #065f46;border-radius:6px;padding:4px 14px;margin-top:20px}
 .wm{position:fixed;top:40%;left:0;right:0;text-align:center;font-size:64px;font-weight:800;color:rgba(220,38,38,.12);transform:rotate(-20deg);pointer-events:none}
 footer{margin-top:24px;font-size:11px;color:#64748b}
-@media print{body{margin:0}h2{break-after:avoid}table,figure,.verify{break-inside:avoid}}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media print{body{margin:0}h2{break-after:avoid}table,figure,.verify,.tl-wrap{break-inside:avoid}}
 </style></head><body>
 ${watermark}
 <h1>AEGIS Forensic Verification Report</h1>

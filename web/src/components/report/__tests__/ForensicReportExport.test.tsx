@@ -121,4 +121,25 @@ describe("ForensicReportExport", () => {
     await userEvent.click(screen.getByRole("button", { name: "Copy verify command" }));
     expect(write).toHaveBeenCalledWith(expect.stringContaining(BUNDLE));
   });
+
+  it("shows an explicit error alert when signed bundle zip export fails", async () => {
+    server.use(
+      http.get("/api/reports/:id/bundle", ({ request }) => {
+        const format = new URL(request.url).searchParams.get("format");
+        if (format === "zip") {
+          return HttpResponse.json(
+            { error: "vault_error", detail: "Evidence vault returned HTTP 502" },
+            { status: 502 }
+          );
+        }
+        return HttpResponse.json(SUMMARY);
+      })
+    );
+    render(<Harness job={SEALED_JOB} />);
+    await waitFor(() => expect(banner()).toHaveAttribute("data-integrity", "SEALED"));
+
+    await userEvent.click(screen.getByRole("link", { name: /Signed bundle \(\.zip\)/ }));
+    await waitFor(() => expect(screen.getByTestId("bundle-export-error")).toBeInTheDocument());
+    expect(screen.getByTestId("bundle-export-error")).toHaveTextContent("Evidence vault returned HTTP 502");
+  });
 });
