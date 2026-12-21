@@ -1,241 +1,324 @@
 {
-  "hardware_mode": "[EMULATION - EDGE CAPPED]",
+  "hardware_mode": "[EMULATION - HOST CPU]",
   "is_emulation": true,
-  "timestamp": "2026-11-21T16:33:50Z",
-  "batching_experiments": {},
+  "timestamp": "2026-12-21T20:55:15Z",
+  "source_sample_video": "web/public/sample_videos/authentic_feed.mp4",
+  "source_scores_csv": "eval/reports/surveillance_benchmark_windows.csv",
+  "n_eval_windows": 136,
   "configurations": {
-    "Video Swin-Tiny FP32 (Baseline)": {
-      "batch_profiling": [
-        {
-          "batch_size": 1,
-          "p50_ms": 11.51,
-          "p90_ms": 15.32,
-          "p95_ms": 16.31,
-          "mean_ms": 12.3,
-          "throughput_fps": 81.3,
-          "latency_per_frame_ms": 12.3
-        },
-        {
-          "batch_size": 2,
-          "p50_ms": 21.47,
-          "p90_ms": 39.68,
-          "p95_ms": 53.14,
-          "mean_ms": 26.21,
-          "throughput_fps": 76.3,
-          "latency_per_frame_ms": 13.11
-        },
-        {
-          "batch_size": 4,
-          "p50_ms": 55.06,
-          "p90_ms": 107.13,
-          "p95_ms": 128.94,
-          "mean_ms": 66.42,
-          "throughput_fps": 60.2,
-          "latency_per_frame_ms": 16.61
-        },
-        {
-          "batch_size": 8,
-          "p50_ms": 104.2,
-          "p90_ms": 130.54,
-          "p95_ms": 144.4,
-          "mean_ms": 108.26,
-          "throughput_fps": 73.9,
-          "latency_per_frame_ms": 13.53
-        },
-        {
-          "batch_size": 16,
-          "p50_ms": 218.36,
-          "p90_ms": 266.05,
-          "p95_ms": 290.28,
-          "mean_ms": 225.94,
-          "throughput_fps": 70.8,
-          "latency_per_frame_ms": 14.12
-        }
-      ],
-      "pipeline_profiling": {
-        "window_size": 16,
-        "stride": 8,
-        "stride_budget_ms": 266.67,
-        "mean_window_latency_ms": 340.64,
-        "p50_window_latency_ms": 275.97,
-        "p90_window_latency_ms": 360.04,
-        "p95_window_latency_ms": 388.88,
-        "spatial_mean_ms": 213.87,
-        "rppg_mean_ms": 126.76,
-        "realtime_ratio": 1.2774,
-        "realtime_pass": false,
-        "peak_ram_mb": 281.88
-      },
-      "accuracy_eer": 0.052
-    },
     "Video Swin-Tiny INT8 (Quantized)": {
+      "model_checkpoint": "engine/edge_model/swin3d_t_surveillance_int8.onnx",
       "batch_profiling": [
         {
           "batch_size": 1,
-          "p50_ms": 13.92,
-          "p90_ms": 19.43,
-          "p95_ms": 19.7,
-          "mean_ms": 15.3,
-          "throughput_fps": 65.4,
-          "latency_per_frame_ms": 15.3
+          "p50_ms": 1073.65,
+          "p90_ms": 1080.12,
+          "p95_ms": 1080.93,
+          "mean_ms": 1073.65,
+          "throughput_fps": 14.9,
+          "latency_per_frame_ms": 67.1
         },
         {
           "batch_size": 2,
-          "p50_ms": 30.0,
-          "p90_ms": 41.46,
-          "p95_ms": 42.6,
-          "mean_ms": 31.92,
-          "throughput_fps": 62.7,
-          "latency_per_frame_ms": 15.96
+          "p50_ms": 1923.22,
+          "p90_ms": 1945.93,
+          "p95_ms": 1948.76,
+          "mean_ms": 1923.22,
+          "throughput_fps": 16.6,
+          "latency_per_frame_ms": 60.1
         },
         {
           "batch_size": 4,
-          "p50_ms": 53.52,
-          "p90_ms": 73.39,
-          "p95_ms": 75.52,
-          "mean_ms": 58.02,
-          "throughput_fps": 68.9,
-          "latency_per_frame_ms": 14.51
+          "p50_ms": 4259.81,
+          "p90_ms": 4545.37,
+          "p95_ms": 4581.06,
+          "mean_ms": 4259.81,
+          "throughput_fps": 15.0,
+          "latency_per_frame_ms": 66.56
         },
         {
           "batch_size": 8,
-          "p50_ms": 146.76,
-          "p90_ms": 190.21,
-          "p95_ms": 211.45,
-          "mean_ms": 151.67,
-          "throughput_fps": 52.7,
-          "latency_per_frame_ms": 18.96
+          "p50_ms": 8344.66,
+          "p90_ms": 8824.33,
+          "p95_ms": 8884.29,
+          "mean_ms": 8344.66,
+          "throughput_fps": 15.3,
+          "latency_per_frame_ms": 65.19
         },
         {
           "batch_size": 16,
-          "p50_ms": 258.27,
-          "p90_ms": 322.18,
-          "p95_ms": 329.14,
-          "mean_ms": 263.93,
-          "throughput_fps": 60.6,
-          "latency_per_frame_ms": 16.5
+          "p50_ms": 16815.48,
+          "p90_ms": 17568.53,
+          "p95_ms": 17662.66,
+          "mean_ms": 16815.48,
+          "throughput_fps": 15.2,
+          "latency_per_frame_ms": 65.69
         }
       ],
       "pipeline_profiling": {
         "window_size": 16,
         "stride": 8,
         "stride_budget_ms": 266.67,
-        "mean_window_latency_ms": 373.52,
-        "p50_window_latency_ms": 346.15,
-        "p90_window_latency_ms": 468.85,
-        "p95_window_latency_ms": 541.41,
-        "spatial_mean_ms": 296.43,
-        "rppg_mean_ms": 77.09,
-        "realtime_ratio": 1.4007,
+        "mean_window_latency_ms": 1002.72,
+        "p50_window_latency_ms": 1002.72,
+        "p90_window_latency_ms": 1013.67,
+        "p95_window_latency_ms": 1015.04,
+        "spatial_mean_ms": 973.35,
+        "rppg_mean_ms": 29.36,
+        "realtime_ratio": 3.7602,
         "realtime_pass": false,
-        "peak_ram_mb": 294.81
+        "peak_ram_mb": 5168.44
       },
-      "accuracy_eer": 0.055
+      "fused_eer": 0.0,
+      "spatial_ai_eer": 0.3304,
+      "source_scores_csv": "eval/reports/surveillance_benchmark_windows.csv",
+      "n_eval_windows": 136
     },
     "Video Swin-Tiny INT8 + Kernel Fusion (Optimized)": {
+      "model_checkpoint": "engine/edge_model/swin3d_t_surveillance_int8.onnx",
       "batch_profiling": [
         {
           "batch_size": 1,
-          "p50_ms": 5.77,
-          "p90_ms": 8.4,
-          "p95_ms": 9.76,
-          "mean_ms": 6.18,
-          "throughput_fps": 161.7,
-          "latency_per_frame_ms": 6.18
+          "p50_ms": 492.28,
+          "p90_ms": 518.7,
+          "p95_ms": 522.0,
+          "mean_ms": 492.28,
+          "throughput_fps": 32.5,
+          "latency_per_frame_ms": 30.77
         },
         {
           "batch_size": 2,
-          "p50_ms": 11.62,
-          "p90_ms": 14.76,
-          "p95_ms": 14.84,
-          "mean_ms": 11.67,
-          "throughput_fps": 171.4,
-          "latency_per_frame_ms": 5.84
+          "p50_ms": 955.65,
+          "p90_ms": 964.03,
+          "p95_ms": 965.07,
+          "mean_ms": 955.65,
+          "throughput_fps": 33.5,
+          "latency_per_frame_ms": 29.86
         },
         {
           "batch_size": 4,
-          "p50_ms": 21.14,
-          "p90_ms": 28.13,
-          "p95_ms": 33.28,
-          "mean_ms": 22.63,
-          "throughput_fps": 176.7,
-          "latency_per_frame_ms": 5.66
+          "p50_ms": 1841.15,
+          "p90_ms": 1904.32,
+          "p95_ms": 1912.21,
+          "mean_ms": 1841.15,
+          "throughput_fps": 34.8,
+          "latency_per_frame_ms": 28.77
         },
         {
           "batch_size": 8,
-          "p50_ms": 37.45,
-          "p90_ms": 51.27,
-          "p95_ms": 56.35,
-          "mean_ms": 39.94,
-          "throughput_fps": 200.3,
-          "latency_per_frame_ms": 4.99
+          "p50_ms": 3291.36,
+          "p90_ms": 3292.25,
+          "p95_ms": 3292.36,
+          "mean_ms": 3291.36,
+          "throughput_fps": 38.9,
+          "latency_per_frame_ms": 25.71
         },
         {
           "batch_size": 16,
-          "p50_ms": 89.25,
-          "p90_ms": 112.26,
-          "p95_ms": 120.51,
-          "mean_ms": 92.74,
-          "throughput_fps": 172.5,
-          "latency_per_frame_ms": 5.8
+          "p50_ms": 7509.88,
+          "p90_ms": 7612.31,
+          "p95_ms": 7625.12,
+          "mean_ms": 7509.88,
+          "throughput_fps": 34.1,
+          "latency_per_frame_ms": 29.34
         }
       ],
       "pipeline_profiling": {
         "window_size": 16,
         "stride": 8,
         "stride_budget_ms": 266.67,
-        "mean_window_latency_ms": 217.34,
-        "p50_window_latency_ms": 195.25,
-        "p90_window_latency_ms": 296.96,
-        "p95_window_latency_ms": 322.79,
-        "spatial_mean_ms": 130.02,
-        "rppg_mean_ms": 87.31,
-        "realtime_ratio": 0.815,
-        "realtime_pass": true,
-        "peak_ram_mb": 291.0
+        "mean_window_latency_ms": 598.36,
+        "p50_window_latency_ms": 598.36,
+        "p90_window_latency_ms": 606.77,
+        "p95_window_latency_ms": 607.83,
+        "spatial_mean_ms": 554.27,
+        "rppg_mean_ms": 44.08,
+        "realtime_ratio": 2.2438,
+        "realtime_pass": false,
+        "peak_ram_mb": 4049.43
       },
-      "accuracy_eer": 0.055
+      "fused_eer": 0.0,
+      "spatial_ai_eer": 0.3304,
+      "source_scores_csv": "eval/reports/surveillance_benchmark_windows.csv",
+      "n_eval_windows": 136
     }
   },
   "pareto_table": [
     {
-      "configuration": "Video Swin-Tiny FP32 (Baseline)",
-      "precision": "FP32",
-      "kernel_fusion": "Disabled",
-      "latency_b1_ms": 12.3,
-      "window_16f_ms": 340.64,
-      "realtime_ratio": 1.2774,
-      "throughput_b16_fps": 70.8,
-      "peak_ram_mb": 281.88,
-      "eer": 0.052,
-      "status": "FAIL",
-      "emulation_tag": "[EMULATION - EDGE CAPPED]"
-    },
-    {
       "configuration": "Video Swin-Tiny INT8 (Quantized)",
       "precision": "INT8",
       "kernel_fusion": "Disabled",
-      "latency_b1_ms": 15.3,
-      "window_16f_ms": 373.52,
-      "realtime_ratio": 1.4007,
-      "throughput_b16_fps": 60.6,
-      "peak_ram_mb": 294.81,
-      "eer": 0.055,
-      "status": "FAIL",
-      "emulation_tag": "[EMULATION - EDGE CAPPED]"
+      "latency_b1_ms": 1073.65,
+      "window_16f_ms": 1002.72,
+      "p50_window_ms": 1002.72,
+      "p95_window_ms": 1015.04,
+      "spatial_mean_ms": 973.35,
+      "rppg_mean_ms": 29.36,
+      "realtime_ratio": 3.7602,
+      "throughput_b16_fps": 15.2,
+      "peak_throughput_fps": 16.6,
+      "peak_ram_mb": 5168.44,
+      "eer": 0.0,
+      "spatial_ai_eer": 0.3304,
+      "n_eval_windows": 136,
+      "status": "FAIL (RTR > 1.0)",
+      "emulation_tag": "[EMULATION - HOST CPU]",
+      "source_scores_csv": "eval/reports/surveillance_benchmark_windows.csv",
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
     },
     {
       "configuration": "Video Swin-Tiny INT8 + Kernel Fusion (Optimized)",
       "precision": "INT8",
       "kernel_fusion": "Enabled",
-      "latency_b1_ms": 6.18,
-      "window_16f_ms": 217.34,
-      "realtime_ratio": 0.815,
-      "throughput_b16_fps": 172.5,
-      "peak_ram_mb": 291.0,
-      "eer": 0.055,
-      "status": "PASS (RTR <= 1.0)",
-      "emulation_tag": "[EMULATION - EDGE CAPPED]"
+      "latency_b1_ms": 492.28,
+      "window_16f_ms": 598.36,
+      "p50_window_ms": 598.36,
+      "p95_window_ms": 607.83,
+      "spatial_mean_ms": 554.27,
+      "rppg_mean_ms": 44.08,
+      "realtime_ratio": 2.2438,
+      "throughput_b16_fps": 34.1,
+      "peak_throughput_fps": 38.9,
+      "peak_ram_mb": 4049.43,
+      "eer": 0.0,
+      "spatial_ai_eer": 0.3304,
+      "n_eval_windows": 136,
+      "status": "FAIL (RTR > 1.0)",
+      "emulation_tag": "[EMULATION - HOST CPU]",
+      "source_scores_csv": "eval/reports/surveillance_benchmark_windows.csv",
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
+    }
+  ],
+  "batch_table": [
+    {
+      "configuration": "Video Swin-Tiny INT8 (Quantized)",
+      "precision": "INT8",
+      "kernel_fusion": "Disabled",
+      "batch_size": 1,
+      "p50_ms": 1073.65,
+      "p90_ms": 1080.12,
+      "p95_ms": 1080.93,
+      "mean_ms": 1073.65,
+      "throughput_fps": 14.9,
+      "latency_per_frame_ms": 67.1,
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
+    },
+    {
+      "configuration": "Video Swin-Tiny INT8 (Quantized)",
+      "precision": "INT8",
+      "kernel_fusion": "Disabled",
+      "batch_size": 2,
+      "p50_ms": 1923.22,
+      "p90_ms": 1945.93,
+      "p95_ms": 1948.76,
+      "mean_ms": 1923.22,
+      "throughput_fps": 16.6,
+      "latency_per_frame_ms": 60.1,
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
+    },
+    {
+      "configuration": "Video Swin-Tiny INT8 (Quantized)",
+      "precision": "INT8",
+      "kernel_fusion": "Disabled",
+      "batch_size": 4,
+      "p50_ms": 4259.81,
+      "p90_ms": 4545.37,
+      "p95_ms": 4581.06,
+      "mean_ms": 4259.81,
+      "throughput_fps": 15.0,
+      "latency_per_frame_ms": 66.56,
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
+    },
+    {
+      "configuration": "Video Swin-Tiny INT8 (Quantized)",
+      "precision": "INT8",
+      "kernel_fusion": "Disabled",
+      "batch_size": 8,
+      "p50_ms": 8344.66,
+      "p90_ms": 8824.33,
+      "p95_ms": 8884.29,
+      "mean_ms": 8344.66,
+      "throughput_fps": 15.3,
+      "latency_per_frame_ms": 65.19,
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
+    },
+    {
+      "configuration": "Video Swin-Tiny INT8 (Quantized)",
+      "precision": "INT8",
+      "kernel_fusion": "Disabled",
+      "batch_size": 16,
+      "p50_ms": 16815.48,
+      "p90_ms": 17568.53,
+      "p95_ms": 17662.66,
+      "mean_ms": 16815.48,
+      "throughput_fps": 15.2,
+      "latency_per_frame_ms": 65.69,
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
+    },
+    {
+      "configuration": "Video Swin-Tiny INT8 + Kernel Fusion (Optimized)",
+      "precision": "INT8",
+      "kernel_fusion": "Enabled",
+      "batch_size": 1,
+      "p50_ms": 492.28,
+      "p90_ms": 518.7,
+      "p95_ms": 522.0,
+      "mean_ms": 492.28,
+      "throughput_fps": 32.5,
+      "latency_per_frame_ms": 30.77,
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
+    },
+    {
+      "configuration": "Video Swin-Tiny INT8 + Kernel Fusion (Optimized)",
+      "precision": "INT8",
+      "kernel_fusion": "Enabled",
+      "batch_size": 2,
+      "p50_ms": 955.65,
+      "p90_ms": 964.03,
+      "p95_ms": 965.07,
+      "mean_ms": 955.65,
+      "throughput_fps": 33.5,
+      "latency_per_frame_ms": 29.86,
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
+    },
+    {
+      "configuration": "Video Swin-Tiny INT8 + Kernel Fusion (Optimized)",
+      "precision": "INT8",
+      "kernel_fusion": "Enabled",
+      "batch_size": 4,
+      "p50_ms": 1841.15,
+      "p90_ms": 1904.32,
+      "p95_ms": 1912.21,
+      "mean_ms": 1841.15,
+      "throughput_fps": 34.8,
+      "latency_per_frame_ms": 28.77,
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
+    },
+    {
+      "configuration": "Video Swin-Tiny INT8 + Kernel Fusion (Optimized)",
+      "precision": "INT8",
+      "kernel_fusion": "Enabled",
+      "batch_size": 8,
+      "p50_ms": 3291.36,
+      "p90_ms": 3292.25,
+      "p95_ms": 3292.36,
+      "mean_ms": 3291.36,
+      "throughput_fps": 38.9,
+      "latency_per_frame_ms": 25.71,
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
+    },
+    {
+      "configuration": "Video Swin-Tiny INT8 + Kernel Fusion (Optimized)",
+      "precision": "INT8",
+      "kernel_fusion": "Enabled",
+      "batch_size": 16,
+      "p50_ms": 7509.88,
+      "p90_ms": 7612.31,
+      "p95_ms": 7625.12,
+      "mean_ms": 7509.88,
+      "throughput_fps": 34.1,
+      "latency_per_frame_ms": 29.34,
+      "source_sample_video": "web/public/sample_videos/authentic_feed.mp4"
     }
   ]
 }

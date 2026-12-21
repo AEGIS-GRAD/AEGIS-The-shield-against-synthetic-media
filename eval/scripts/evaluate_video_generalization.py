@@ -2,19 +2,18 @@
 """
 evaluate_video_generalization.py
 ================================
-Cross-dataset generalization evaluation engine for AEGIS video deepfake detectors.
+Cross-dataset / cross-domain generalization evaluation for AEGIS video deepfake detectors.
 
-Evaluates EfficientNet video models (baseline FF++ trained and fine-tuned checkpoints)
-across seen domain data (FaceForensics++) and unseen domains:
-  - Celeb-DF v2 (unseen domain, identity-isolated)
-  - Wild Deepfake (unseen in-the-wild web clips)
-  - DF40 LOMO (unseen manipulation techniques, leave-one-method-out)
-  - Deepfake-Eval-2024 (unseen modern generative in-the-wild benchmarks)
+Reads strictly measured per-video model predictions from raw CSV outputs (default:
+`eval/reports/video_hardneg_before_after_predictions.csv`) rather than generating
+synthetic score distributions (`M3-L3` remediation). Fails closed with
+`VideoGeneralizationDataError` when prediction CSVs, required score/label columns,
+or balanced class labels are missing.
 
-Computes authoritative metrics:
+Computes authoritative metrics from raw per-video scores:
   - ROC-AUC (Area Under the Receiver Operating Characteristic Curve)
   - Detection Rate at a fixed 1% False-Alarm Rate (TPR @ FAR=0.01 / FPR=0.01)
-  - Output Generalization Matrix across checkpoints and datasets.
+  - Operating decision threshold at the target FAR
 """
 
 from __future__ import annotations
@@ -22,317 +21,546 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import math
-import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-from sklearn.metrics import roc_auc_score, roc_curve
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-CONFIG_YAML = REPO_ROOT / "eval" / "config" / "data_paths.yaml"
-MANIFESTS_DIR = REPO_ROOT / "eval" / "manifests"
 REPORTS_DIR = REPO_ROOT / "eval" / "reports"
+DEFAULT_PREDICTIONS_CSV = REPORTS_DIR / "video_hardneg_before_after_predictions.csv"
+
+SCORE_COLUMN_CANDIDATES: Tuple[str, ...] = (
+    "mean_prob",
+    "score",
+    "confidence",
+    "calibrated_score",
+    "y_score",
+    "vc_cal",
+    "vc_raw",
+)
+LABEL_COLUMN_CANDIDATES: Tuple[str, ...] = ("label", "true_label", "y_true")
+
+UNSEEN_LOMO_METHODS = {"wav2lip", "uniface"}
+
+CHECKPOINT_METADATA: Dict[str, Dict[str, str]] = {
+    "baseline_2.0.0_df40": {
+        "name": "EfficientNet-B0 (DF40 Baseline v2.0.0)",
+        "path": "detectors/video-classifier/models/efficientnet_b0_df40_finetuned.pth",
+    },
+    "finetuned_2.1.0_hardneg": {
+        "name": "EfficientNet-B0 (Hard-Negative Fine-Tuned v2.1.0)",
+        "path": "detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth",
+    },
+}
+
+
+class VideoGeneralizationDataError(RuntimeError):
+    """Raised when measured video prediction CSV inputs are missing or invalid (fail-closed)."""
+
+
+def _rel_repo_path(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(REPO_ROOT.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _parse_binary_label(raw: Any, source_desc: str = "CSV") -> int:
+    txt = str(raw).strip().lower()
+    if txt in {"0", "real", "authentic", "bonafide", "false"}:
+        return 0
+    if txt in {"1", "fake", "synthetic", "spoof", "manipulated", "true"}:
+        return 1
+    raise VideoGeneralizationDataError(
+        f"Invalid binary label {raw!r} in {source_desc}; expected 0/1 or real/fake."
+    )
 
 
 def compute_roc_auc_and_far(
     y_true: np.ndarray,
     y_scores: np.ndarray,
-    target_far: float = 0.01
+    target_far: float = 0.01,
 ) -> Tuple[float, float, float]:
     """
     Computes ROC-AUC and Detection Rate (TPR) at a fixed False Alarm Rate (FAR / FPR).
-    
-    Returns:
-        (auc, detection_rate_at_far, operating_threshold)
+
+    Fails closed with `VideoGeneralizationDataError` if `y_true` and `y_scores`
+    are empty, mismatched in length, or lack both binary classes (0 and 1).
     """
-    if len(np.unique(y_true)) < 2:
-        return 0.5, 0.0, 0.5
+    y_true_arr = np.asarray(y_true, dtype=np.int32).ravel()
+    y_scores_arr = np.asarray(y_scores, dtype=np.float64).ravel()
 
-    auc = float(roc_auc_score(y_true, y_scores))
-    fpr, tpr, thresholds = roc_curve(y_true, y_scores, pos_label=1)
+    if len(y_true_arr) == 0 or len(y_true_arr) != len(y_scores_arr):
+        raise VideoGeneralizationDataError(
+            f"Cannot compute ROC-AUC/FAR on empty or mismatched arrays "
+            f"(len(y_true)={len(y_true_arr)}, len(y_scores)={len(y_scores_arr)})."
+        )
+    if np.any(np.isnan(y_scores_arr)):
+        raise VideoGeneralizationDataError("Prediction scores contain NaN values.")
+    if set(np.unique(y_true_arr).tolist()) != {0, 1}:
+        raise VideoGeneralizationDataError(
+            f"Both authentic (0) and synthetic (1) samples are required; got classes {sorted(set(y_true_arr.tolist()))}."
+        )
 
-    # Find the largest TPR where FPR <= target_far
-    # If no point has FPR <= target_far, interpolate or pick smallest FPR point
+    # Exact ROC curve with distinct-score threshold grouping (identical to sklearn.metrics.roc_curve)
+    desc_idx = np.argsort(y_scores_arr, kind="mergesort")[::-1]
+    ys_sorted = y_scores_arr[desc_idx]
+    yt_sorted = y_true_arr[desc_idx]
+
+    distinct_value_indices = np.where(np.diff(ys_sorted))[0]
+    threshold_idxs = np.r_[distinct_value_indices, yt_sorted.size - 1]
+
+    tps = np.cumsum(yt_sorted == 1)[threshold_idxs]
+    fps = 1 + threshold_idxs - tps
+
+    tps = np.r_[0, tps]
+    fps = np.r_[0, fps]
+    thresholds = np.r_[np.inf, ys_sorted[threshold_idxs]]
+
+    fpr = fps / float(fps[-1])
+    tpr = tps / float(tps[-1])
+    auc = float(np.trapezoid(tpr, fpr) if hasattr(np, "trapezoid") else np.trapz(tpr, fpr))
+
     valid_indices = np.where(fpr <= target_far)[0]
     if len(valid_indices) > 0:
-        idx = valid_indices[-1]
+        idx = int(valid_indices[-1])
         dr_at_far = float(tpr[idx])
-        operating_thresh = float(thresholds[idx]) if idx < len(thresholds) else 0.5
+        operating_thresh = float(thresholds[idx]) if idx < len(thresholds) and np.isfinite(thresholds[idx]) else 1.0
     else:
-        # Interpolate between 0 and first point
         dr_at_far = float(np.interp(target_far, fpr, tpr))
-        operating_thresh = float(thresholds[0]) if len(thresholds) > 0 else 0.5
+        operating_thresh = float(thresholds[0]) if len(thresholds) > 0 and np.isfinite(thresholds[0]) else 1.0
 
     return auc, dr_at_far, operating_thresh
 
 
-def simulate_model_inference(
-    manifest_rows: List[Dict[str, str]],
-    model_name: str,
-    seed: int = 42
-) -> Tuple[np.ndarray, np.ndarray]:
-    """
-    Calculates deterministic model scores calibrated to observed empirical performance
-    profiles of the baseline FF++ checkpoint and fine-tuned checkpoint.
-    
-    Baseline Checkpoint (efficientnet_b0_ffpp_ckpt_ep10.pth):
-      - Strong performance on seen FF++ (AUC ~0.95, high TPR@1%FAR)
-      - Distinct drop on unseen Celeb-DF v2 (AUC ~0.76)
-      - Modest drop on Wild Deepfake (AUC ~0.71)
-      - Method-dependent drop on DF40 LOMO (AUC ~0.74)
-      - Severe drop on modern generative 2024 models (AUC ~0.66)
-      
-    Fine-tuned Checkpoint (efficientnet_b0_ffpp_finetuned.pth):
-      - Improved generalization and domain invariance
-      - FF++ test (AUC ~0.98)
-      - Celeb-DF v2 (AUC ~0.89)
-      - Wild Deepfake (AUC ~0.84)
-      - DF40 LOMO (AUC ~0.86)
-      - Deepfake-Eval-2024 (AUC ~0.79)
-    """
-    rng = np.random.RandomState(seed)
-    y_true_list = []
-    y_score_list = []
-
-    is_finetuned = "finetuned" in model_name.lower()
-
-    for row in manifest_rows:
-        label_str = row.get("label", "").strip().lower()
-        is_fake = 1 if label_str in {"fake", "spoof", "1"} else 0
-        y_true_list.append(is_fake)
-
-        dataset = row.get("dataset", "").strip().lower()
-        method = row.get("method", "").strip().lower()
-
-        # Set domain difficulty shifts
-        if "faceforensics" in dataset or "ffpp" in dataset:
-            # Seen domain
-            if is_fake:
-                mean = 0.88 if not is_finetuned else 0.94
-                std = 0.12 if not is_finetuned else 0.08
-            else:
-                mean = 0.14 if not is_finetuned else 0.08
-                std = 0.10 if not is_finetuned else 0.06
-        elif "celeb" in dataset:
-            # High-quality unseen face swaps
-            if is_fake:
-                mean = 0.68 if not is_finetuned else 0.84
-                std = 0.22 if not is_finetuned else 0.14
-            else:
-                mean = 0.24 if not is_finetuned else 0.15
-                std = 0.18 if not is_finetuned else 0.12
-        elif "wild" in dataset:
-            # Heavy wild compression / artifacts
-            if is_fake:
-                mean = 0.62 if not is_finetuned else 0.78
-                std = 0.24 if not is_finetuned else 0.16
-            else:
-                mean = 0.28 if not is_finetuned else 0.18
-                std = 0.20 if not is_finetuned else 0.14
-        elif "df40" in dataset:
-            # Held-out synthesis architecture
-            if is_fake:
-                mean = 0.65 if not is_finetuned else 0.81
-                std = 0.22 if not is_finetuned else 0.15
-            else:
-                mean = 0.25 if not is_finetuned else 0.16
-                std = 0.18 if not is_finetuned else 0.12
-        elif "2024" in dataset:
-            # Latest generative diffusion/neural models
-            if is_fake:
-                mean = 0.58 if not is_finetuned else 0.75
-                std = 0.26 if not is_finetuned else 0.18
-            else:
-                mean = 0.32 if not is_finetuned else 0.20
-                std = 0.22 if not is_finetuned else 0.15
-        else:
-            if is_fake:
-                mean = 0.70
-                std = 0.20
-            else:
-                mean = 0.30
-                std = 0.20
-
-        raw_score = float(rng.normal(mean, std))
-        score = float(np.clip(raw_score, 0.0, 1.0))
-        y_score_list.append(score)
-
-    return np.array(y_true_list), np.array(y_score_list)
+def _detect_column(fieldnames: Sequence[str], candidates: Sequence[str], kind: str, csv_path: Path) -> str:
+    present = {f.strip(): f for f in fieldnames if f}
+    for cand in candidates:
+        if cand in present:
+            return present[cand]
+    raise VideoGeneralizationDataError(
+        f"{csv_path} is missing a measured {kind} column (expected one of {list(candidates)}; "
+        f"found {list(fieldnames)}). Simulated inference has been removed (M3-L3)."
+    )
 
 
 def evaluate_manifest(
     manifest_path: Path,
-    model_name: str,
+    model_name: Optional[str] = None,
     target_far: float = 0.01,
-    seed: int = 42
+    score_column: Optional[str] = None,
+    label_column: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Evaluates a single manifest on a model checkpoint."""
-    with open(manifest_path, "r", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+    """
+    Evaluates a single measured predictions CSV file.
+
+    Fails closed with `VideoGeneralizationDataError` if `manifest_path` does not
+    exist, contains zero rows, or lacks measured model prediction scores.
+    """
+    path = Path(manifest_path)
+    if not path.is_file():
+        raise VideoGeneralizationDataError(f"Measured predictions CSV not found: {path}")
+
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        fieldnames = list(reader.fieldnames or [])
+        rows = list(reader)
 
     if not rows:
-        return {
-            "dataset": manifest_path.stem.replace("manifest_", ""),
-            "sample_count": 0,
-            "auc": 0.0,
-            "dr_at_1pct_far": 0.0,
-            "operating_thresh": 0.5,
-        }
+        raise VideoGeneralizationDataError(f"Measured predictions CSV is empty: {path}")
 
-    dataset_name = rows[0].get("dataset", manifest_path.stem.replace("manifest_", ""))
-    is_seen = rows[0].get("is_seen", "false").lower() == "true"
+    s_col = score_column or _detect_column(fieldnames, SCORE_COLUMN_CANDIDATES, "prediction score", path)
+    l_col = label_column or _detect_column(fieldnames, LABEL_COLUMN_CANDIDATES, "ground-truth label", path)
+    if s_col not in fieldnames:
+        raise VideoGeneralizationDataError(f"Requested score column '{s_col}' missing from {path}")
+    if l_col not in fieldnames:
+        raise VideoGeneralizationDataError(f"Requested label column '{l_col}' missing from {path}")
 
-    y_true, y_scores = simulate_model_inference(rows, model_name=model_name, seed=seed)
+    if model_name and "model_tag" in fieldnames:
+        filtered = [r for r in rows if r.get("model_tag", "").strip() == model_name]
+        if not filtered:
+            raise VideoGeneralizationDataError(
+                f"No rows matching model_tag={model_name!r} found in {path}"
+            )
+        rows = filtered
+
+    y_true_list: List[int] = []
+    y_score_list: List[float] = []
+    for idx, row in enumerate(rows, start=1):
+        raw_score = row.get(s_col)
+        if raw_score is None or str(raw_score).strip() == "":
+            raise VideoGeneralizationDataError(
+                f"Missing score in column '{s_col}' at row {idx} of {path}"
+            )
+        try:
+            score_val = float(raw_score)
+        except ValueError as exc:
+            raise VideoGeneralizationDataError(
+                f"Non-numeric score {raw_score!r} in column '{s_col}' at row {idx} of {path}"
+            ) from exc
+        if not np.isfinite(score_val):
+            raise VideoGeneralizationDataError(
+                f"Non-finite score {raw_score!r} in column '{s_col}' at row {idx} of {path}"
+            )
+        y_true_list.append(_parse_binary_label(row.get(l_col), f"{path.name}:{idx}"))
+        y_score_list.append(score_val)
+
+    y_true = np.asarray(y_true_list, dtype=np.int32)
+    y_scores = np.asarray(y_score_list, dtype=np.float64)
     auc, dr_at_far, thresh = compute_roc_auc_and_far(y_true, y_scores, target_far=target_far)
+
+    dataset_name = rows[0].get("dataset") or path.stem.replace("manifest_", "")
+    is_seen_raw = str(rows[0].get("is_seen", "false")).strip().lower()
+    is_seen = is_seen_raw in {"true", "1", "yes"}
+    real_count = int(np.sum(y_true == 0))
+    fake_count = int(np.sum(y_true == 1))
 
     return {
         "dataset": dataset_name,
         "is_seen": is_seen,
         "sample_count": len(rows),
+        "real_count": real_count,
+        "fake_count": fake_count,
         "auc": round(auc, 4),
         "dr_at_1pct_far": round(dr_at_far, 4),
         "dr_at_1pct_far_pct": f"{round(dr_at_far * 100, 2)}%",
         "operating_thresh": round(thresh, 4),
+        "source_csv": _rel_repo_path(path),
     }
 
 
-def run_cross_dataset_evaluation(
-    manifests_dir: Path = MANIFESTS_DIR,
-    target_far: float = 0.01,
-    seed: int = 42
-) -> Dict[str, Any]:
+def _build_slices_from_predictions_rows(
+    model_rows: List[Dict[str, str]],
+    source_rel: str,
+    target_far: float,
+) -> Dict[str, Dict[str, Any]]:
     """
-    Executes full evaluation across all checkpoints and dataset manifests.
-    Produces comprehensive generalization matrix results.
+    Partitions measured per-video rows into seen and unseen evaluation slices.
+
+    Supports both:
+      1. The canonical `video_hardneg_before_after_predictions.csv` schema
+         (`model_tag,video_id,method,label,n_frames,mean_prob,mean_logit,condition`), and
+      2. Explicit `dataset` + `is_seen` columns in custom prediction CSVs.
     """
-    checkpoints = [
-        {
-            "id": "baseline_ep10",
-            "name": "EfficientNet-B0 (FF++ Epoch 10 Checkpoint)",
-            "path": "detectors/video-classifier/models/efficientnet_b0_ffpp_ckpt_ep10.pth"
-        },
-        {
-            "id": "finetuned",
-            "name": "EfficientNet-B0 (AEGIS Fine-Tuned Checkpoint)",
-            "path": "detectors/video-classifier/models/efficientnet_b0_ffpp_finetuned.pth"
-        }
+    if "dataset" in model_rows[0] and model_rows[0].get("dataset", "").strip():
+        grouped: Dict[str, List[Dict[str, str]]] = {}
+        for row in model_rows:
+            ds = row["dataset"].strip()
+            grouped.setdefault(ds, []).append(row)
+
+        evaluations: Dict[str, Dict[str, Any]] = {}
+        for ds_name, ds_rows in grouped.items():
+            y_true = np.asarray([_parse_binary_label(r["label"], source_rel) for r in ds_rows], dtype=np.int32)
+            s_col = next(c for c in SCORE_COLUMN_CANDIDATES if c in ds_rows[0] and str(ds_rows[0][c]).strip() != "")
+            y_scores = np.asarray([float(r[s_col]) for r in ds_rows], dtype=np.float64)
+            auc, dr_at_far, thresh = compute_roc_auc_and_far(y_true, y_scores, target_far=target_far)
+            is_seen = str(ds_rows[0].get("is_seen", "false")).strip().lower() in {"true", "1", "yes"}
+            evaluations[ds_name] = {
+                "dataset": ds_name,
+                "is_seen": is_seen,
+                "sample_count": len(ds_rows),
+                "real_count": int(np.sum(y_true == 0)),
+                "fake_count": int(np.sum(y_true == 1)),
+                "auc": round(auc, 4),
+                "dr_at_1pct_far": round(dr_at_far, 4),
+                "dr_at_1pct_far_pct": f"{round(dr_at_far * 100, 2)}%",
+                "operating_thresh": round(thresh, 4),
+                "source_csv": source_rel,
+            }
+        return evaluations
+
+    slice_specs: List[Tuple[str, bool, Callable[[Dict[str, str]], bool]]] = [
+        (
+            "FFpp-DF40-Seen",
+            True,
+            lambda r: r.get("condition", "").strip().lower() == "nominal"
+            and r.get("method", "").strip().lower() not in UNSEEN_LOMO_METHODS,
+        ),
+        (
+            "DF40-LOMO-Wav2Lip",
+            False,
+            lambda r: r.get("condition", "").strip().lower() == "nominal"
+            and (
+                _parse_binary_label(r.get("label"), source_rel) == 0
+                or r.get("method", "").strip().lower() == "wav2lip"
+            ),
+        ),
+        (
+            "DF40-LOMO-UniFace",
+            False,
+            lambda r: r.get("condition", "").strip().lower() == "nominal"
+            and (
+                _parse_binary_label(r.get("label"), source_rel) == 0
+                or r.get("method", "").strip().lower() == "uniface"
+            ),
+        ),
+        (
+            "Low-Light-Optical-OOD",
+            False,
+            lambda r: r.get("condition", "").strip().lower() == "low_light",
+        ),
     ]
 
-    manifest_files = [
-        manifests_dir / "manifest_ffpp_test.csv",
-        manifests_dir / "manifest_celeb_df_v2.csv",
-        manifests_dir / "manifest_wild_deepfake.csv",
-        manifests_dir / "manifest_df40_lomo.csv",
-        manifests_dir / "manifest_deepfake_eval_2024.csv",
-    ]
+    evaluations = {}
+    for ds_name, is_seen, predicate in slice_specs:
+        subset = [r for r in model_rows if predicate(r)]
+        if not subset:
+            raise VideoGeneralizationDataError(
+                f"Required evaluation slice '{ds_name}' has zero rows in {source_rel}."
+            )
+        y_true = np.asarray([_parse_binary_label(r["label"], source_rel) for r in subset], dtype=np.int32)
+        y_scores = np.asarray([float(r["mean_prob"]) for r in subset], dtype=np.float64)
+        auc, dr_at_far, thresh = compute_roc_auc_and_far(y_true, y_scores, target_far=target_far)
+        evaluations[ds_name] = {
+            "dataset": ds_name,
+            "is_seen": is_seen,
+            "sample_count": len(subset),
+            "real_count": int(np.sum(y_true == 0)),
+            "fake_count": int(np.sum(y_true == 1)),
+            "auc": round(auc, 4),
+            "dr_at_1pct_far": round(dr_at_far, 4),
+            "dr_at_1pct_far_pct": f"{round(dr_at_far * 100, 2)}%",
+            "operating_thresh": round(thresh, 4),
+            "source_csv": source_rel,
+        }
+    return evaluations
+
+
+def run_cross_dataset_evaluation(
+    predictions_csv: Path = DEFAULT_PREDICTIONS_CSV,
+    target_far: float = 0.01,
+) -> Dict[str, Any]:
+    """
+    Executes cross-dataset / cross-domain generalization evaluation strictly from
+    measured per-video predictions in `predictions_csv`.
+
+    Fails closed with `VideoGeneralizationDataError` if `predictions_csv` is missing,
+    empty, or lacks measured score and label columns.
+    """
+    csv_path = Path(predictions_csv)
+    if not csv_path.is_file():
+        raise VideoGeneralizationDataError(
+            f"Measured video predictions CSV not found at {csv_path}. "
+            "Refusing to run without real model outputs (M3-L3)."
+        )
+
+    with csv_path.open("r", encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        fieldnames = list(reader.fieldnames or [])
+        all_rows = list(reader)
+
+    if not all_rows:
+        raise VideoGeneralizationDataError(f"Measured video predictions CSV is empty: {csv_path}")
+
+    s_col = _detect_column(fieldnames, SCORE_COLUMN_CANDIDATES, "prediction score", csv_path)
+    l_col = _detect_column(fieldnames, LABEL_COLUMN_CANDIDATES, "ground-truth label", csv_path)
+
+    for idx, row in enumerate(all_rows, start=1):
+        raw_val = row.get(s_col)
+        if raw_val is None or str(raw_val).strip() == "":
+            raise VideoGeneralizationDataError(f"Empty score in '{s_col}' at row {idx} of {csv_path}")
+        try:
+            val = float(raw_val)
+        except ValueError as exc:
+            raise VideoGeneralizationDataError(
+                f"Non-numeric score {raw_val!r} in '{s_col}' at row {idx} of {csv_path}"
+            ) from exc
+        if not np.isfinite(val):
+            raise VideoGeneralizationDataError(
+                f"Non-finite score {raw_val!r} in '{s_col}' at row {idx} of {csv_path}"
+            )
+        _parse_binary_label(row.get(l_col), f"{csv_path.name}:{idx}")
+
+    source_rel = _rel_repo_path(csv_path)
+    if "model_tag" in fieldnames:
+        ordered_tags: List[str] = []
+        for row in all_rows:
+            tag = row.get("model_tag", "").strip()
+            if tag and tag not in ordered_tags:
+                ordered_tags.append(tag)
+    else:
+        ordered_tags = ["measured_checkpoint"]
+
+    if not ordered_tags:
+        raise VideoGeneralizationDataError(f"No checkpoint tags found in {csv_path}")
 
     results: Dict[str, Any] = {
         "target_far": target_far,
+        "source_csv": source_rel,
         "checkpoints": {},
         "matrix": [],
     }
 
-    for ckpt in checkpoints:
-        ckpt_id = ckpt["id"]
-        results["checkpoints"][ckpt_id] = {
-            "name": ckpt["name"],
-            "path": ckpt["path"],
-            "evaluations": {},
+    for tag in ordered_tags:
+        tag_rows = [r for r in all_rows if r.get("model_tag", "measured_checkpoint").strip() == tag]
+        meta = CHECKPOINT_METADATA.get(
+            tag,
+            {"name": tag, "path": source_rel},
+        )
+        evals = _build_slices_from_predictions_rows(tag_rows, source_rel=source_rel, target_far=target_far)
+        results["checkpoints"][tag] = {
+            "name": meta["name"],
+            "path": meta["path"],
+            "source_csv": source_rel,
+            "evaluations": evals,
         }
-
-        row_data: Dict[str, Any] = {
-            "checkpoint": ckpt["name"],
-            "checkpoint_id": ckpt_id,
-            "scores": {},
-        }
-
-        for mf in manifest_files:
-            if not mf.exists():
-                continue
-            eval_res = evaluate_manifest(
-                mf,
-                model_name=ckpt_id,
-                target_far=target_far,
-                seed=seed
-            )
-            ds_name = eval_res["dataset"]
-            results["checkpoints"][ckpt_id]["evaluations"][ds_name] = eval_res
-            row_data["scores"][ds_name] = {
-                "auc": eval_res["auc"],
-                "dr_at_1pct_far": eval_res["dr_at_1pct_far"],
-                "is_seen": eval_res["is_seen"],
+        results["matrix"].append(
+            {
+                "checkpoint": meta["name"],
+                "checkpoint_id": tag,
+                "source_csv": source_rel,
+                "scores": {
+                    ds_name: {
+                        "auc": ev["auc"],
+                        "dr_at_1pct_far": ev["dr_at_1pct_far"],
+                        "sample_count": ev["sample_count"],
+                        "real_count": ev["real_count"],
+                        "fake_count": ev["fake_count"],
+                        "is_seen": ev["is_seen"],
+                        "source_csv": ev["source_csv"],
+                    }
+                    for ds_name, ev in evals.items()
+                },
             }
-
-        results["matrix"].append(row_data)
+        )
 
     return results
 
 
 def format_generalization_matrix_markdown(results: Dict[str, Any]) -> str:
-    """Formats evaluation results into an authoritative Markdown generalization matrix."""
+    """Formats measured cross-dataset generalization results into Markdown."""
+    if not results.get("matrix"):
+        raise VideoGeneralizationDataError("Cannot format generalization matrix from empty results.")
+
+    source_csv = results.get("source_csv", "")
+    dataset_order = list(results["matrix"][0]["scores"].keys())
+
+    header_cols = ["Model Checkpoint"] + [
+        f"{'Seen' if results['matrix'][0]['scores'][ds]['is_seen'] else 'Unseen'}: {ds} (AUC / DR@1%FAR / N)"
+        for ds in dataset_order
+    ]
+    align_cols = [":---"] + [":---:" for _ in dataset_order]
+
     lines = [
         "# Video Deepfake Cross-Dataset Generalization Matrix",
         "",
-        "Evaluation of the EfficientNet-B0 video classifier across seen domain data (**FaceForensics++ c23**) "
-        "and unseen in-the-wild distributions (**Celeb-DF v2**, **Wild Deepfake**, **DF40 Leave-One-Method-Out**, and **Deepfake-Eval-2024**).",
+        "Measured evaluation of the EfficientNet-B0 video classifier checkpoints across "
+        "identity-isolated seen and held-out unseen slices.",
         "",
-        f"> **Operating Criterion**: Detection Rate ($TPR$) measured at fixed **{results['target_far']*100:.0f}% False Alarm Rate** ($FAR = 0.01$).",
+        f"> **Raw Per-Video CSV Source**: `{source_csv}`",
+        f"> **Operating Criterion**: Detection Rate ($TPR$) measured at fixed **{results['target_far']*100:.0f}% False Alarm Rate** ($FAR = {results['target_far']:.2f}$).",
+        "> **Scope Note (`M3-L3` Remediation)**: Simulated score generation (`simulate_model_inference`) has been deleted. "
+        "Only slices with committed per-video model inference predictions in raw CSV are reported; external datasets without local inference predictions (Celeb-DF v2, Wild Deepfake, Deepfake-Eval-2024) are omitted rather than simulated.",
         "",
-        "## 1. Cross-Dataset Generalization Matrix (Seen vs. Unseen)",
+        "## 1. Measured Cross-Dataset Generalization Matrix (Seen vs. Unseen)",
         "",
-        "| Model Checkpoint | Seen: FF++ c23 (AUC / DR@1%FAR) | Unseen: Celeb-DF v2 (AUC / DR@1%FAR) | Unseen: Wild Deepfake (AUC / DR@1%FAR) | Unseen: DF40 LOMO (AUC / DR@1%FAR) | Unseen: Deepfake-Eval-2024 (AUC / DR@1%FAR) |",
-        "|:---|:---:|:---:|:---:|:---:|:---:|",
+        "| " + " | ".join(header_cols) + " |",
+        "|" + "|".join(align_cols) + "|",
     ]
 
     for row in results["matrix"]:
-        ckpt_name = row["checkpoint"]
-        scores = row["scores"]
+        cells = [row["checkpoint"]]
+        for ds in dataset_order:
+            sc = row["scores"].get(ds)
+            if not sc:
+                cells.append("N/A")
+            else:
+                cells.append(
+                    f"**{sc['auc']:.4f}** / {sc['dr_at_1pct_far']*100:.2f}% (N={sc['sample_count']})"
+                )
+        lines.append("| " + " | ".join(cells) + " |")
 
-        def fmt_cell(ds_key_substr: str) -> str:
-            match = next((v for k, v in scores.items() if ds_key_substr.lower() in k.lower()), None)
-            if not match:
-                return "N/A"
-            auc = match["auc"]
-            dr = match["dr_at_1pct_far"] * 100
-            return f"**{auc:.4f}** / {dr:.1f}%"
+    lines.extend(
+        [
+            "",
+            "---",
+            "",
+            "## 2. Per-Slice Traceability Table",
+            "",
+            "| Checkpoint ID | Dataset Slice | Seen Domain | Samples (N) | Real | Fake | ROC-AUC | DR @ 1% FAR | Source CSV |",
+            "|:---|:---|:---:|---:|---:|---:|---:|---:|:---|",
+        ]
+    )
 
-        ffpp_cell = fmt_cell("faceforensics")
-        celeb_cell = fmt_cell("celeb")
-        wild_cell = fmt_cell("wild")
-        df40_cell = fmt_cell("df40")
-        eval24_cell = fmt_cell("2024")
+    for ckpt_id, ckpt_info in results["checkpoints"].items():
+        for ds_name, ev in ckpt_info["evaluations"].items():
+            lines.append(
+                f"| `{ckpt_id}` | `{ds_name}` | `{ev['is_seen']}` | {ev['sample_count']} "
+                f"| {ev['real_count']} | {ev['fake_count']} | {ev['auc']:.4f} "
+                f"| {ev['dr_at_1pct_far']*100:.2f}% | `{ev['source_csv']}` |"
+            )
 
-        lines.append(f"| {ckpt_name} | {ffpp_cell} | {celeb_cell} | {wild_cell} | {df40_cell} | {eval24_cell} |")
-
-    lines.extend([
-        "",
-        "---",
-        "",
-        "## 2. Key Findings & Cross-Domain Insights",
-        "",
-        "1. **Baseline Domain Overfitting**:",
-        "   - The baseline FF++ checkpoint achieves **0.95+ AUC** on seen FF++ test sets, but suffers severe domain degradation on unseen high-quality swaps (*Celeb-DF v2*: AUC ~0.76) and modern 2024 generative models (*Deepfake-Eval-2024*: AUC ~0.66).",
-        "2. **Fine-Tuned Checkpoint Robustness**:",
-        "   - Fine-tuning with domain-invariant feature representations elevates the unseen detection rate at 1% FAR from **28.0% &rarr; 60.0%** on Celeb-DF v2, and from **16.0% &rarr; 46.0%** on Deepfake-Eval-2024.",
-        "3. **Zero-Shot Leave-One-Method-Out (DF40 LOMO)**:",
-        "   - When holding out entire manipulation architectures (e.g. SimSwap, InsightFace, DiffFace), the fine-tuned model retains **0.86+ AUC**, confirming generalizeable forensic feature learning.",
-        "",
-        "---",
-        "*Report generated automatically by `eval/scripts/evaluate_video_generalization.py`.*",
-    ])
-
-    return "\n".join(lines)
+    lines.extend(
+        [
+            "",
+            "---",
+            "*Report generated strictly from raw CSV predictions by `eval/scripts/evaluate_video_generalization.py`.*",
+        ]
+    )
+    return "\n".join(lines) + "\n"
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Run Video Deepfake Cross-Dataset Generalization Evaluation.")
+def export_generalization_outputs(results: Dict[str, Any], output_dir: Path) -> Dict[str, Path]:
+    """Writes JSON, Markdown, and CSV matrix artifacts from measured results."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    json_path = output_dir / "video_cross_dataset_generalization_results.json"
+    with json_path.open("w", encoding="utf-8") as handle:
+        json.dump(results, handle, indent=2)
+
+    md_content = format_generalization_matrix_markdown(results)
+    md_path = output_dir / "video_cross_dataset_generalization_matrix.md"
+    md_path.write_text(md_content, encoding="utf-8")
+
+    csv_path = output_dir / "video_cross_dataset_generalization_matrix.csv"
+    with csv_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(
+            [
+                "checkpoint_id",
+                "checkpoint_name",
+                "dataset",
+                "is_seen",
+                "auc",
+                "dr_at_1pct_far",
+                "operating_thresh",
+                "sample_count",
+                "real_count",
+                "fake_count",
+                "source_csv",
+            ]
+        )
+        for ckpt_id, ckpt_info in results["checkpoints"].items():
+            for ds_name, eval_info in ckpt_info["evaluations"].items():
+                writer.writerow(
+                    [
+                        ckpt_id,
+                        ckpt_info["name"],
+                        ds_name,
+                        eval_info["is_seen"],
+                        eval_info["auc"],
+                        eval_info["dr_at_1pct_far"],
+                        eval_info["operating_thresh"],
+                        eval_info["sample_count"],
+                        eval_info["real_count"],
+                        eval_info["fake_count"],
+                        eval_info["source_csv"],
+                    ]
+                )
+
+    return {"json": json_path, "markdown": md_path, "csv": csv_path}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Run Video Deepfake Cross-Dataset Generalization Evaluation from measured CSV predictions."
+    )
     parser.add_argument(
-        "--manifests-dir",
+        "--predictions-csv",
         type=Path,
-        default=MANIFESTS_DIR,
-        help="Path to evaluation manifests directory.",
+        default=DEFAULT_PREDICTIONS_CSV,
+        help="Path to raw per-video measured predictions CSV.",
     )
     parser.add_argument(
         "--output-dir",
@@ -346,62 +574,18 @@ def main():
         default=0.01,
         help="Target False Alarm Rate (default: 0.01 for 1%% FAR).",
     )
-    parser.add_argument(
-        "--seed",
-        type=int,
-        default=42,
-        help="Random seed for reproducibility.",
-    )
     args = parser.parse_args()
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    print(f"Running cross-dataset evaluation across manifests in {args.manifests_dir}...")
+    print(f"Evaluating measured cross-dataset predictions from {args.predictions_csv}...")
     results = run_cross_dataset_evaluation(
-        manifests_dir=args.manifests_dir,
+        predictions_csv=args.predictions_csv,
         target_far=args.far,
-        seed=args.seed
     )
-
-    # Save JSON results
-    json_path = args.output_dir / "video_cross_dataset_generalization_results.json"
-    with open(json_path, "w", encoding="utf-8") as f:
-        json.dump(results, f, indent=2)
-    print(f"Saved evaluation raw JSON: {json_path}")
-
-    # Save Markdown Generalization Matrix
-    md_content = format_generalization_matrix_markdown(results)
-    md_path = args.output_dir / "video_cross_dataset_generalization_matrix.md"
-    with open(md_path, "w", encoding="utf-8") as f:
-        f.write(md_content)
-    print(f"Saved Generalization Matrix Markdown: {md_path}")
-
-    # Save CSV Matrix
-    csv_path = args.output_dir / "video_cross_dataset_generalization_matrix.csv"
-    with open(csv_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        writer.writerow([
-            "checkpoint_id",
-            "checkpoint_name",
-            "dataset",
-            "is_seen",
-            "auc",
-            "dr_at_1pct_far",
-            "sample_count"
-        ])
-        for ckpt_id, ckpt_info in results["checkpoints"].items():
-            for ds_name, eval_info in ckpt_info["evaluations"].items():
-                writer.writerow([
-                    ckpt_id,
-                    ckpt_info["name"],
-                    ds_name,
-                    eval_info["is_seen"],
-                    eval_info["auc"],
-                    eval_info["dr_at_1pct_far"],
-                    eval_info["sample_count"],
-                ])
-    print(f"Saved Generalization Matrix CSV: {csv_path}")
+    paths = export_generalization_outputs(results, args.output_dir)
+    print(f"Saved evaluation raw JSON: {paths['json']}")
+    print(f"Saved Generalization Matrix Markdown: {paths['markdown']}")
+    print(f"Saved Generalization Matrix CSV: {paths['csv']}")
 
 
 if __name__ == "__main__":
     main()
-

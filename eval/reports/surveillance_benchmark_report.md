@@ -39,38 +39,38 @@
 | Scenario | Expected | Actual | Result | Tier | Anomalies | Threat Windows |
 |---|---|---|---|---|---|---|
 | clean | AUTHENTIC | AUTHENTIC | CORRECT | Tier 2 | 0 | 0 |
-| splice_carried | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 4 | 17 |
-| splice_forged | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 0 | 17 |
-| replay_carried | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 27 | 17 |
-| replay_forged | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 0 | 17 |
-| reorder_carried | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 5 | 17 |
-| reorder_forged | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 0 | 17 |
-| prnu_splice | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 0 | 17 |
+| splice_carried | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 4 | 12 |
+| splice_forged | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 0 | 12 |
+| replay_carried | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 27 | 12 |
+| replay_forged | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 0 | 12 |
+| reorder_carried | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 5 | 12 |
+| reorder_forged | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 0 | 12 |
+| prnu_splice | INTEGRITY_UNKNOWN | INTEGRITY_UNKNOWN | CORRECT | Tier 1 | 0 | 12 |
 | auth_bypass | SKIP | SKIPPED | SKIPPED | mTLS | 0 | -- |
 
 ---
 
 ## Latency -- Per Scenario
 
-Real-time constraint (ratio <= 1.0): PASS -- all within real-time budget
+Real-time constraint (ratio <= 1.0): WARN -- some scenarios exceeded real-time budget (see table)
 
 | Scenario | Windows | Mean Latency (ms) | P95 Latency (ms) | Total (ms) | RT Ratio |
 |---|---|---|---|---|---|
-| clean | 17 | 55.0 | 63.8 | 1225.2 | 0.245 |
-| splice_carried | 17 | 48.7 | 55.4 | 1125.4 | 0.225 |
-| splice_forged | 17 | 46.8 | 50.4 | 1089.4 | 0.218 |
-| replay_carried | 17 | 49.1 | 55.1 | 1115.6 | 0.223 |
-| replay_forged | 17 | 43.5 | 47.3 | 1009.1 | 0.202 |
-| reorder_carried | 17 | 50.9 | 57.5 | 1171.6 | 0.234 |
-| reorder_forged | 17 | 48.2 | 51.5 | 1098.6 | 0.220 |
-| prnu_splice | 17 | 65.7 | 103.2 | 1422.6 | 0.285 |
+| clean | 17 | 452.8 | 481.9 | 9793.8 | 1.959 OVER |
+| splice_carried | 17 | 430.1 | 441.6 | 9345.2 | 1.869 OVER |
+| splice_forged | 17 | 455.9 | 481.4 | 9882.1 | 1.976 OVER |
+| replay_carried | 17 | 451.9 | 470.6 | 9742.1 | 1.948 OVER |
+| replay_forged | 17 | 464.2 | 492.9 | 10059.1 | 2.012 OVER |
+| reorder_carried | 17 | 472.7 | 542.8 | 10218.1 | 2.044 OVER |
+| reorder_forged | 17 | 444.6 | 489.6 | 9568.9 | 1.914 OVER |
+| prnu_splice | 17 | 445.2 | 480.8 | 9718.8 | 1.944 OVER |
 | auth_bypass | -- | -- | -- | -- | SKIPPED |
 
 **Aggregate latency across all active scenarios:**
 
-- Mean window latency : 51.0 ms
-- Max P95 latency     : 103.2 ms
-- Max realtime ratio  : 0.285
+- Mean window latency : 452.2 ms
+- Max P95 latency     : 542.8 ms
+- Max realtime ratio  : 2.044
 
 ---
 

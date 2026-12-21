@@ -1,0 +1,12 @@
+bundle_name,label,score,is_valid,correct,latency_ms,rss_mb
+genuine_audio_bundle.zip,0,0.0000,1,1,11.7259,39.22
+genuine_image_bundle.zip,0,0.0000,1,1,7.5910,39.22
+genuine_live_alert_bundle.zip,0,0.0000,1,1,7.0692,39.22
+genuine_multimodal_bundle.zip,0,0.0000,1,1,7.3426,39.22
+genuine_text_bundle.zip,0,0.0000,1,1,6.8542,39.23
+genuine_video_bundle.zip,0,0.0000,1,1,7.4149,39.23
+tampered_forged_signature.zip,1,1.0000,0,1,7.2070,39.23
+tampered_missing_signature.zip,1,1.0000,0,1,6.2739,39.23
+tampered_payload_swap.zip,1,1.0000,0,1,7.1923,39.23
+tampered_report_markdown.zip,1,1.0000,0,1,6.8588,39.23
+tampered_verdict_flip.zip,1,1.0000,0,1,6.7602,39.23

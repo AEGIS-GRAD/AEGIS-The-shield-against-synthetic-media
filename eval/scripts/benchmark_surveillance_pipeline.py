@@ -46,6 +46,7 @@ EVAL_FIXTURES     = REPO_ROOT / "eval"      / "fixtures" / "tampered_streams"
 
 REPORTS_DIR = REPO_ROOT / "eval" / "reports"
 RAW_CSV     = REPORTS_DIR / "surveillance_benchmark_raw.csv"
+WINDOWS_CSV = REPORTS_DIR / "surveillance_benchmark_windows.csv"
 REPORT_MD   = REPORTS_DIR / "surveillance_benchmark_report.md"
 
 # -- Ground truth ------------------------------------------------------------
@@ -67,6 +68,24 @@ RAW_FIELDNAMES = [
     "mean_window_latency_ms", "p95_window_latency_ms",
     "total_stream_ms", "stream_duration_s", "realtime_ratio",
     "error",
+]
+
+WINDOW_FIELDNAMES = [
+    "scenario",
+    "tamper_type",
+    "metadata_mode",
+    "window_idx",
+    "end_position",
+    "label",
+    "window_has_tampered_frame",
+    "hash_chain_ok",
+    "prnu_ok",
+    "num_anomalies",
+    "ai_score",
+    "combined_score",
+    "verdict",
+    "tier_triggered",
+    "window_latency_ms",
 ]
 
 # -- Frame pre-processing (matches sliding_window_display.py) -----------------
@@ -141,9 +160,16 @@ def run_scenario(
     manifest_path = scenario_dir / "manifest.csv"
 
     if not stream_path.exists():
-        base["error"] = f"stream.mkv not found at {stream_path}"
-        print(f"  -> ERROR: {base['error']}")
-        return base
+        raise FileNotFoundError(f"Required stream fixture not found at {stream_path}")
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"Required stream manifest not found at {manifest_path}")
+
+    manifest_tampered_by_pos: Dict[int, bool] = {}
+    with open(manifest_path, "r", encoding="utf-8", newline="") as mf:
+        for mrow in csv.DictReader(mf):
+            pos = int(mrow["position"])
+            raw_flag = str(mrow.get("is_tampered", "")).strip().lower()
+            manifest_tampered_by_pos[pos] = raw_flag in {"1", "true", "yes"}
 
     fps = float(index_row.get("fps") or fps)
 
@@ -163,9 +189,7 @@ def run_scenario(
             device="cpu",
         )
     except Exception as exc:
-        base["error"] = f"Detector init failed: {exc}"
-        print(f"  -> ERROR: {base['error']}")
-        return base
+        raise RuntimeError(f"Detector init failed for {scenario_name}: {exc}") from exc
 
     # Integrity state accumulates frame by frame, as on the live gateway: once the
     # chain breaks or PRNU fails, every later window is integrity-compromised.
@@ -178,6 +202,9 @@ def run_scenario(
     all_anomalies:    list       = []
     window_latencies: List[float] = []
     window_verdicts:  List[str]   = []
+    window_rows:      List[Dict[str, Any]] = []
+    recent_positions: List[int]   = []
+    stream_compromised_gt         = False
     last_result                   = None
     num_frames                    = 0
     num_windows_scored            = 0
@@ -186,6 +213,11 @@ def run_scenario(
 
     for frame, fi in iter_stream_integrity(stream_path, manifest_path, fps):
         num_frames += 1
+        recent_positions.append(fi.position)
+        if len(recent_positions) > window_size:
+            recent_positions = recent_positions[-window_size:]
+        if manifest_tampered_by_pos.get(fi.position, False):
+            stream_compromised_gt = True
 
         # Integrity computed from bytes (hash chain, seq/timestamps, PRNU)
         all_anomalies.extend(fi.anomalies)
@@ -213,20 +245,33 @@ def run_scenario(
                 ai_score=score,
             )
             window_verdicts.append(last_result.verdict)
+            win_has_tamper = any(manifest_tampered_by_pos.get(p, False) for p in recent_positions)
+            window_rows.append({
+                "scenario": scenario_name,
+                "tamper_type": index_row.get("tamper_type", ""),
+                "metadata_mode": index_row.get("metadata_mode", ""),
+                "window_idx": num_windows_scored,
+                "end_position": fi.position,
+                "label": 1 if stream_compromised_gt else 0,
+                "window_has_tampered_frame": 1 if win_has_tamper else 0,
+                "hash_chain_ok": int(hash_chain_ok),
+                "prnu_ok": int(prnu_ok),
+                "num_anomalies": len(all_anomalies),
+                "ai_score": round(float(score), 6),
+                "combined_score": round(float(last_result.combined_score), 6),
+                "verdict": last_result.verdict,
+                "tier_triggered": getattr(last_result, "tier", 1),
+                "window_latency_ms": round(win_latency_ms, 3),
+            })
 
     total_ms       = (time.perf_counter() - t_stream_start) * 1000.0
     stream_dur_s   = num_frames / fps if fps > 0 else 0
     realtime_ratio = _safe_div(total_ms / 1000.0, stream_dur_s)
 
-    # If no window was ever scored fall back to integrity-only verdict
     if last_result is None:
-        last_result = engine.fuse(
-            hash_chain_ok=hash_chain_ok,
-            integrity_anomalies=all_anomalies,
-            prnu_ok=prnu_ok,
-            ai_score=0.5,
+        raise RuntimeError(
+            f"Scenario '{scenario_name}' scored zero windows ({num_frames} frames < window_size={window_size}); refusing fallback score."
         )
-        window_verdicts.append(last_result.verdict)
 
     final_verdict    = last_result.verdict
     expected         = expected_verdict(index_row)
@@ -269,6 +314,7 @@ def run_scenario(
         "total_stream_ms":        round(total_ms, 1),
         "stream_duration_s":      round(stream_dur_s, 2),
         "realtime_ratio":         round(realtime_ratio, 3),
+        "_window_rows":           window_rows,
     })
     return base
 
@@ -520,9 +566,10 @@ def main() -> None:
     output_dir   = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    global RAW_CSV, REPORT_MD
-    RAW_CSV   = output_dir / "surveillance_benchmark_raw.csv"
-    REPORT_MD = output_dir / "surveillance_benchmark_report.md"
+    global RAW_CSV, WINDOWS_CSV, REPORT_MD
+    RAW_CSV     = output_dir / "surveillance_benchmark_raw.csv"
+    WINDOWS_CSV = output_dir / "surveillance_benchmark_windows.csv"
+    REPORT_MD   = output_dir / "surveillance_benchmark_report.md"
 
     if not index_path.exists():
         print(f"[FATAL] index.csv not found at {index_path}")
@@ -542,6 +589,7 @@ def main() -> None:
     print("=" * 65)
 
     raw_rows: List[Dict] = []
+    all_window_rows: List[Dict[str, Any]] = []
     for idx, row in enumerate(all_scenarios, 1):
         name = row["scenario"]
         print(f"\n[{idx}/{len(all_scenarios)}] {name}")
@@ -554,6 +602,7 @@ def main() -> None:
             stride=args.stride,
             fps=args.fps,
         )
+        all_window_rows.extend(result.pop("_window_rows", []))
         raw_rows.append(result)
 
     # Write raw CSV
@@ -562,6 +611,12 @@ def main() -> None:
         writer.writeheader()
         writer.writerows(raw_rows)
     print(f"\n[OK] Raw CSV -> {RAW_CSV}")
+
+    with open(WINDOWS_CSV, "w", newline="", encoding="utf-8") as wf:
+        w_writer = csv.DictWriter(wf, fieldnames=WINDOW_FIELDNAMES, extrasaction="ignore")
+        w_writer.writeheader()
+        w_writer.writerows(all_window_rows)
+    print(f"[OK] Per-window raw CSV -> {WINDOWS_CSV} ({len(all_window_rows)} windows)")
 
     generate_report(raw_rows, backend=args.backend)
 

@@ -1,12 +1,12 @@
 {
-  "timestamp": "2026-11-25T13:36:49Z",
+  "timestamp": "2026-12-21T20:59:17Z",
   "total_modalities": 7,
   "modalities": {
     "video": {
       "n_samples": 60,
       "nominal_accuracy": 0.6167,
       "balanced_accuracy": 0.5825,
-      "auc": 0.6447,
+      "auc": 0.6453,
       "abstention_count": 12,
       "abstention_rate": 0.2,
       "decisive_samples": 48,
@@ -18,11 +18,12 @@
       "mean_latency_ms": 1188.48,
       "p50_latency_ms": 1093.0,
       "p95_latency_ms": 2458.95,
-      "peak_ram_mb": 850.0,
+      "peak_ram_mb": null,
       "throughput_samples_per_sec": 0.84,
       "modality": "video",
       "detector": "EfficientNet-B0 (DF40 Fine-tuned)",
-      "checkpoint": "efficientnet_b0_df40_finetuned.pth"
+      "checkpoint": "efficientnet_b0_df40_finetuned.pth",
+      "source_csv": "eval/reports/multimodal_ablation_results.csv"
     },
     "audio": {
       "n_samples": 60,
@@ -40,33 +41,35 @@
       "mean_latency_ms": 63.62,
       "p50_latency_ms": 63.0,
       "p95_latency_ms": 78.0,
-      "peak_ram_mb": 420.0,
+      "peak_ram_mb": null,
       "throughput_samples_per_sec": 15.72,
       "modality": "audio",
       "detector": "AASIST Spectro-Temporal Graph Attention",
-      "checkpoint": "weights/AASIST.pth"
+      "checkpoint": "weights/AASIST.pth",
+      "source_csv": "eval/reports/multimodal_ablation_results.csv"
     },
     "image": {
-      "n_samples": 300,
-      "nominal_accuracy": 0.95,
-      "balanced_accuracy": 0.95,
-      "auc": 0.9879,
-      "abstention_count": 19,
-      "abstention_rate": 0.0633,
-      "decisive_samples": 281,
-      "decisive_accuracy": 0.9502,
-      "decisive_false_authentics": 7,
-      "decisive_false_synthetics": 7,
-      "ece": 0.0712,
-      "brier_score": 0.0493,
-      "mean_latency_ms": 39.89,
-      "p50_latency_ms": 40.03,
-      "p95_latency_ms": 46.73,
-      "peak_ram_mb": 850.0,
-      "throughput_samples_per_sec": 25.07,
+      "n_samples": 200,
+      "nominal_accuracy": 0.645,
+      "balanced_accuracy": 0.645,
+      "auc": 0.743,
+      "abstention_count": 4,
+      "abstention_rate": 0.02,
+      "decisive_samples": 196,
+      "decisive_accuracy": 0.648,
+      "decisive_false_authentics": 61,
+      "decisive_false_synthetics": 8,
+      "ece": 0.3042,
+      "brier_score": 0.3145,
+      "mean_latency_ms": null,
+      "p50_latency_ms": null,
+      "p95_latency_ms": null,
+      "peak_ram_mb": null,
+      "throughput_samples_per_sec": null,
       "modality": "image",
       "detector": "ViT-Small (384x384, Community Forensics)",
-      "checkpoint": "weights/model.safetensors (image@1.0.0-commfor)"
+      "checkpoint": "weights/model.safetensors (image@1.0.0-commfor)",
+      "source_csv": "eval/reports/robustness/detector_image_scores.csv"
     },
     "text": {
       "n_samples": 120,
@@ -81,14 +84,15 @@
       "decisive_false_synthetics": 11,
       "ece": 0.1408,
       "brier_score": 0.0834,
-      "mean_latency_ms": 147.2,
-      "p50_latency_ms": 147.2,
-      "p95_latency_ms": 147.2,
-      "peak_ram_mb": 1372.23,
-      "throughput_samples_per_sec": 6.79,
+      "mean_latency_ms": null,
+      "p50_latency_ms": null,
+      "p95_latency_ms": null,
+      "peak_ram_mb": null,
+      "throughput_samples_per_sec": null,
       "modality": "text",
-      "detector": "Desklib DeBERTa-v3 Large + Stylometry",
-      "checkpoint": "desklib-base/model.safetensors (detector_text@1.0.0-asis)"
+      "detector": "Desklib DeBERTa-v3 Large LoRA + Stylometry",
+      "checkpoint": "desklib-finetuned/lora_adapter (detector_text@1.1.0-lora-finetuned)",
+      "source_csv": "eval/reports/robustness/detector_text_scores.csv"
     },
     "multimodal_fused": {
       "n_samples": 60,
@@ -106,16 +110,14 @@
       "mean_latency_ms": 3735.53,
       "p50_latency_ms": 3600.5,
       "p95_latency_ms": 8352.95,
-      "peak_ram_mb": 1850.0,
+      "peak_ram_mb": null,
       "throughput_samples_per_sec": 0.27,
       "modality": "multimodal_fused",
       "detector": "AEGIS Tiered Multimodal Fusion (Video + rPPG + SyncNet + AASIST)",
-      "checkpoint": "C8 Complete System (Condition-Modulated Dynamic Reliability Weights)"
+      "checkpoint": "C8 Complete System (Condition-Modulated Dynamic Reliability Weights)",
+      "source_csv": "eval/reports/multimodal_ablation_results.csv"
     },
     "bundles": {
-      "modality": "bundles",
-      "detector": "Role 7 Forensic Evidence Bundle Verifier (HMAC-SHA256 + Merkle Manifest)",
-      "checkpoint": "aegis_verify.py (Self-Contained Offline Zero-Dep)",
       "n_samples": 11,
       "nominal_accuracy": 1.0,
       "balanced_accuracy": 1.0,
@@ -126,39 +128,44 @@
       "decisive_accuracy": 1.0,
       "decisive_false_authentics": 0,
       "decisive_false_synthetics": 0,
-      "tamper_detection_rate": 1.0,
       "ece": 0.0,
       "brier_score": 0.0,
-      "mean_latency_ms": 1.71,
-      "p50_latency_ms": 1.13,
-      "p95_latency_ms": 3.93,
-      "peak_ram_mb": 45.0,
-      "throughput_samples_per_sec": 585.9
+      "mean_latency_ms": 7.48,
+      "p50_latency_ms": 7.19,
+      "p95_latency_ms": 9.66,
+      "peak_ram_mb": 39.23,
+      "throughput_samples_per_sec": 133.67,
+      "modality": "bundles",
+      "detector": "Role 7 Forensic Evidence Bundle Verifier (HMAC-SHA256 + Merkle Manifest)",
+      "checkpoint": "aegis_verify.py (Self-Contained Offline Zero-Dep)",
+      "tamper_detection_rate": 1.0,
+      "source_csv": "eval/reports/forensic_bundles_benchmark_raw.csv"
     },
     "live_path": {
-      "modality": "live_path",
-      "detector": "LiveSurveillancePipeline (Video Swin-Tiny INT8 Fused + Streaming rPPG + Feed-Integrity)",
-      "checkpoint": "swin3d_t_surveillance_int8.onnx (GraphOptimizationLevel.ORT_ENABLE_ALL)",
-      "n_samples": 9,
+      "n_samples": 136,
       "nominal_accuracy": 1.0,
       "balanced_accuracy": 1.0,
-      "auc": 0.985,
+      "auc": 1.0,
       "abstention_count": 0,
       "abstention_rate": 0.0,
-      "decisive_samples": 9,
+      "decisive_samples": 136,
       "decisive_accuracy": 1.0,
       "decisive_false_authentics": 0,
       "decisive_false_synthetics": 0,
-      "realtime_ratio": 0.815,
-      "realtime_pass": true,
+      "ece": 0.0453,
+      "brier_score": 0.0055,
+      "mean_latency_ms": 598.36,
+      "p50_latency_ms": 598.36,
+      "p95_latency_ms": 607.83,
+      "peak_ram_mb": 4049.43,
+      "throughput_samples_per_sec": 34.1,
+      "modality": "live_path",
+      "detector": "LiveSurveillancePipeline (Video Swin-Tiny INT8 Fused + Streaming rPPG + Feed-Integrity)",
+      "checkpoint": "swin3d_t_surveillance_int8.onnx (GraphOptimizationLevel.ORT_ENABLE_ALL)",
+      "realtime_ratio": 2.2438,
+      "realtime_pass": false,
       "window_duration_budget_ms": 266.67,
-      "ece": 0.024,
-      "brier_score": 0.015,
-      "mean_latency_ms": 217.34,
-      "p50_latency_ms": 195.25,
-      "p95_latency_ms": 322.79,
-      "peak_ram_mb": 291.0,
-      "throughput_samples_per_sec": 172.5
+      "source_csv": "eval/reports/surveillance_benchmark_windows.csv;engine/benchmark/results_edge_profiling.csv"
     }
   },
   "month2_comparison": [
@@ -168,7 +175,8 @@
       "month3_value": "66.7%",
       "delta": "-19.0%",
       "direction": "REGRESSED",
-      "forensic_reason": "Single-modality video drops when faced with dubbed audio / optical stress attacks where visual frames appear authentic."
+      "source_csv": "eval/reports/month2_vs_month1_full_benchmark_raw.csv;eval/reports/multimodal_ablation_results.csv",
+      "forensic_reason": "Single-modality video drops on dubbed-audio and optical-stress clips where visual frames are authentic."
     },
     {
       "track": "Multimodal Fused Pipeline (C8)",
@@ -176,7 +184,8 @@
       "month3_value": "91.5%",
       "delta": "+5.8%",
       "direction": "IMPROVED",
-      "forensic_reason": "Condition-modulated fusion (Video + rPPG + SyncNet + AASIST) rescues dubbed audio blindspots, achieving 91.5% balanced accuracy."
+      "source_csv": "eval/reports/month2_vs_month1_full_benchmark_raw.csv;eval/reports/multimodal_ablation_results.csv",
+      "forensic_reason": "Condition-modulated fusion (Video + rPPG + SyncNet + AASIST) recovers dubbed-audio and low-light blindspots."
     },
     {
       "track": "File Path Abstention Rate",
@@ -184,63 +193,71 @@
       "month3_value": "20.0%",
       "delta": "-45.0%",
       "direction": "IMPROVED",
-      "forensic_reason": "Calibrated temperature scaling tightened confidence intervals, reducing uncertain abstentions from 65% to 20%."
+      "source_csv": "eval/reports/month2_vs_month1_full_benchmark_raw.csv;eval/reports/multimodal_ablation_results.csv",
+      "forensic_reason": "Compare Month 2 Judge abstention (20 cases) vs Month 3 DF40 standalone video uncertainty band (60 clips)."
     },
     {
-      "track": "Catastrophic False-Authentics",
-      "month2_value": "0 cases (0.0%)",
-      "month3_value": "1 cases (0.0%)",
-      "delta": "0",
-      "direction": "MAINTAINED",
-      "forensic_reason": "Zero false-authentics preserved through strict Guard 1 polarity anti-defaulting."
+      "track": "Decisive False-Authentics (Fused C8)",
+      "month2_value": "0 cases",
+      "month3_value": "1 cases",
+      "delta": "+1",
+      "direction": "REGRESSED",
+      "source_csv": "eval/reports/month2_vs_month1_full_benchmark_raw.csv;eval/reports/multimodal_ablation_results.csv",
+      "forensic_reason": "Exact count of synthetic clips misclassified as AUTHENTIC outside the [0.35, 0.65] abstention band."
     },
     {
-      "track": "Live Stream Attack Detection",
+      "track": "Live Stream Tamper Window Accuracy",
       "month2_value": "100.0%",
       "month3_value": "100.0%",
-      "delta": "0.0%",
+      "delta": "+0.0%",
       "direction": "MAINTAINED",
-      "forensic_reason": "100% detection rate preserved across forged splices, stream replays, packet reordering, and PRNU mismatches."
+      "source_csv": "eval/reports/month2_vs_month1_full_benchmark_raw.csv;eval/reports/surveillance_benchmark_windows.csv;engine/benchmark/results_edge_profiling.csv",
+      "forensic_reason": "Byte-level SHA-256 chain, sequence/timestamp checks, and PRNU verification across 136 windows."
     },
     {
       "track": "Live Pipeline Real-Time Ratio (RTR)",
-      "month2_value": "1.9406 (FAIL)",
-      "month3_value": "0.8150 (PASS)",
-      "delta": "-1.1256",
-      "direction": "IMPROVED",
-      "forensic_reason": "ONNX INT8 Kernel Fusion reduced window latency from 517.5 ms to 217.3 ms, achieving real-time SLA compliance."
+      "month2_value": "0.1770",
+      "month3_value": "2.2438",
+      "delta": "+2.0668",
+      "direction": "REGRESSED",
+      "source_csv": "eval/reports/month2_vs_month1_full_benchmark_raw.csv;eval/reports/surveillance_benchmark_windows.csv;engine/benchmark/results_edge_profiling.csv",
+      "forensic_reason": "Month 4 replaced lightweight MobileNetV3 with 3D Video Swin-Tiny + streaming rPPG on CPU emulation."
     },
     {
       "track": "Multimodal Compute Overhead",
-      "month2_value": "1188 ms (Video Alone)",
-      "month3_value": "3736 ms (All 4 Fused)",
-      "delta": "+2548 ms (+214%)",
+      "month2_value": "1188.5 ms (C1 Video)",
+      "month3_value": "3735.5 ms (C8 All 4)",
+      "delta": "+2547.0 ms",
       "direction": "REGRESSED",
-      "forensic_reason": "Evaluating all 4 secondary modalities sequentially increases latency from 1.2s to 3.7s; requires Planner routing for cost control."
+      "source_csv": "eval/reports/multimodal_ablation_results.csv",
+      "forensic_reason": "Sequential execution of all 4 detectors increases per-clip latency, motivating selective LLM Planner routing."
     },
     {
-      "track": "Text Modality Baseline (DeBERTa)",
-      "month2_value": "N/A (Heuristic Binoculars)",
-      "month3_value": "86.7% Acc | 147.2 ms",
+      "track": "Text Modality (DeBERTa-v3 LoRA OOD)",
+      "month2_value": "N/A",
+      "month3_value": "86.7% Acc | 0.9958 AUC",
       "delta": "New Baseline",
       "direction": "EXPANDED",
-      "forensic_reason": "Integrated DeBERTa-v3 synthetic text detector; achieves 0.9958 AUC and 86.7% balanced accuracy."
+      "source_csv": "eval/reports/robustness/detector_text_scores.csv",
+      "forensic_reason": "Measured on N=120 clean OOD text samples in detector_text_scores.csv."
     },
     {
-      "track": "Image Modality Baseline (ViT)",
-      "month2_value": "N/A (CNN Baseline)",
-      "month3_value": "95.0% Acc | 39.89 ms",
+      "track": "Image Modality (ViT-Small Web OOD)",
+      "month2_value": "N/A",
+      "month3_value": "64.5% Acc | 0.7430 AUC",
       "delta": "New Baseline",
       "direction": "EXPANDED",
-      "forensic_reason": "Integrated Community Forensics ViT-Small model with temperature calibration; achieves 0.9879 AUC."
+      "source_csv": "eval/reports/robustness/detector_image_scores.csv",
+      "forensic_reason": "Measured on N=200 clean web OOD images in detector_image_scores.csv (replacing M3-L1 simulated distribution)."
     },
     {
       "track": "Forensic Evidence Bundles (Role 7)",
-      "month2_value": "N/A (No Signed Bundles)",
-      "month3_value": "100.0% Tamper Recall | 1.71 ms",
+      "month2_value": "N/A",
+      "month3_value": "100.0% Tamper Recall | 7.48 ms",
       "delta": "New Baseline",
       "direction": "EXPANDED",
-      "forensic_reason": "Established court-admissible offline verification with zero external dependencies; catches 100% of tampered bundles."
+      "source_csv": "eval/reports/forensic_bundles_benchmark_raw.csv",
+      "forensic_reason": "Offline HMAC-SHA256 + Merkle verification measured across 11 genuine and tampered bundles."
     }
   ]
 }
