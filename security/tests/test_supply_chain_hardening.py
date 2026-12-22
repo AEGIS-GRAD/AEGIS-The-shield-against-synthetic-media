@@ -144,10 +144,13 @@ def test_video_classifier_rejects_malicious_checkpoint(tmp_path: Path):
 
 def test_all_dockerfiles_have_non_root_user_and_healthcheck():
     dockerfiles = sorted(
-        p for p in REPO_ROOT.rglob("Dockerfile")
-        if "venv" not in p.parts and "node_modules" not in p.parts and "Community-Forensics" not in p.parts
+        p for p in REPO_ROOT.rglob("Dockerfile*")
+        if p.is_file()
+        and "venv" not in p.parts
+        and "node_modules" not in p.parts
+        and "Community-Forensics" not in p.parts
     )
-    assert len(dockerfiles) >= 12
+    assert len(dockerfiles) >= 13
     for df in dockerfiles:
         text = df.read_text(encoding="utf-8")
         users = [

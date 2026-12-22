@@ -33,13 +33,17 @@ jobs:
         run: |
           # Scope git history scan to HEAD so PR checks aren't blocked by unrelated unmerged remote branches.
           gitleaks detect --source . --config .gitleaks.toml --log-opts="HEAD" --redact --report-format json --report-path gitleaks-report.json --exit-code 1
+          # Explicitly verify working tree matches clean secret hygiene (zero untracked dev keys or .env leaks).
+          gitleaks dir . --config .gitleaks.toml --redact --report-format json --report-path gitleaks-dir-report.json --exit-code 1
 
       - name: Upload Gitleaks report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gitleaks-report
-          path: gitleaks-report.json
+          path: |
+            gitleaks-report.json
+            gitleaks-dir-report.json
           if-no-files-found: ignore
 
   dependency-audit:
@@ -151,4 +155,4 @@ jobs:
       - name: Run Task 5 supply-chain & safe-loading tests
         env:
           PYTHONPATH: "."
-        run: pytest security/tests/test_supply_chain_hardening.py -v
+        run: pytest security/tests/test_supply_chain_hardening.py security/tests/test_container_secret_audit.py -v

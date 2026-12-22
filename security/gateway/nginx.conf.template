@@ -23,7 +23,7 @@ map $http_x_internal_token $is_valid_token {
 }
 
 server {
-    listen 80;
+    listen 8080;
 
     # Apply rate limiting (allow bursts up to 20 requests without delay)
     limit_req zone=aegis_limit burst=20 nodelay;

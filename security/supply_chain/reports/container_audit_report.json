@@ -1,0 +1,492 @@
+{
+  "generated_at_utc": "2026-12-22T23:18:40+00:00",
+  "all_compliant": true,
+  "services": [
+    {
+      "service": "mediamtx",
+      "image_or_build": "bluenviron/mediamtx:1.21.4",
+      "user_effective": "compose:65534:65534",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "wazuh_agent",
+      "image_or_build": "alpine:3.23.8",
+      "user_effective": "compose:65534:65534",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "api_gateway",
+      "image_or_build": "nginx/nginx-unprivileged:1.31.8-alpine",
+      "user_effective": "compose:101:101",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "gateway_validator",
+      "image_or_build": "build:security/gateway/validator/Dockerfile",
+      "user_effective": "dockerfile:appuser",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "orchestrator",
+      "image_or_build": "build:orchestrator/Dockerfile",
+      "user_effective": "dockerfile:appuser",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "web",
+      "image_or_build": "build:web/Dockerfile",
+      "user_effective": "dockerfile:node",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "engine",
+      "image_or_build": "alpine:3.23.8",
+      "user_effective": "compose:65534:65534",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "debate",
+      "image_or_build": "alpine:3.23.8",
+      "user_effective": "compose:65534:65534",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "eval",
+      "image_or_build": "alpine:3.23.8",
+      "user_effective": "compose:65534:65534",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "mcp",
+      "image_or_build": "alpine:3.23.8",
+      "user_effective": "compose:65534:65534",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "detector_aasist",
+      "image_or_build": "build:detectors/aasist/Dockerfile",
+      "user_effective": "dockerfile:appuser",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "detector_rppg",
+      "image_or_build": "build:detectors/rppg/Dockerfile",
+      "user_effective": "dockerfile:appuser",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "detector_syncnet",
+      "image_or_build": "build:detectors/syncnet/Dockerfile",
+      "user_effective": "dockerfile:appuser",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "detector_image",
+      "image_or_build": "build:detectors/image/Dockerfile",
+      "user_effective": "dockerfile:appuser",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "detector_text",
+      "image_or_build": "build:detectors/text-detector/Dockerfile",
+      "user_effective": "dockerfile:appuser",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "detector_video_classifier",
+      "image_or_build": "build:detectors/video-classifier/Dockerfile",
+      "user_effective": "dockerfile:appuser",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "prometheus",
+      "image_or_build": "prom/prometheus:v3.16.0",
+      "user_effective": "compose:65534:65534",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "grafana",
+      "image_or_build": "grafana/grafana:13.2.6",
+      "user_effective": "compose:472:472",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "ingestion",
+      "image_or_build": "build:security/gateway/ingestion/Dockerfile",
+      "user_effective": "dockerfile:appuser",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "rtsp_camera_sim",
+      "image_or_build": "jrottenberg/ffmpeg:4.4-alpine",
+      "user_effective": "compose:65534:65534",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "service": "rtsp_bridge",
+      "image_or_build": "build:security/gateway/rtsp_bridge/Dockerfile",
+      "user_effective": "dockerfile:appuser",
+      "non_root": true,
+      "read_only": true,
+      "cap_drop_all": true,
+      "cap_add": [],
+      "no_new_privileges": true,
+      "pinned_image": true,
+      "compose_secrets_clean": true,
+      "compliant": true,
+      "issues": []
+    }
+  ],
+  "dockerfiles": [
+    {
+      "path": "detectors/aasist/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "detectors/aasist",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "detectors/detector_image/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "detectors/detector_image",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "detectors/image/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "detectors/image",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "detectors/rppg/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "detectors/rppg",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "detectors/syncnet/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "detectors/syncnet",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "detectors/text-detector/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "detectors/text-detector",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "detectors/video-classifier/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "detectors/video-classifier",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "engine/docker/Dockerfile.edge_profile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "edgeuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": ".",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "orchestrator/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "orchestrator",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "security/gateway/ingestion/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": ".",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "security/gateway/rtsp_bridge/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "security/gateway/rtsp_bridge",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "security/gateway/validator/Dockerfile",
+      "base_images": [
+        "python:3.11.18-slim"
+      ],
+      "final_user": "appuser",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "security/gateway/validator",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    },
+    {
+      "path": "web/Dockerfile",
+      "base_images": [
+        "node:22.23.5-alpine"
+      ],
+      "final_user": "node",
+      "has_healthcheck": true,
+      "pinned_base": true,
+      "build_context": "web",
+      "dockerignore_blocks_secrets": true,
+      "no_hardcoded_secrets": true,
+      "compliant": true,
+      "issues": []
+    }
+  ],
+  "secret_hygiene": {
+    "gitleaks_config_valid": true,
+    "use_default_rules": true,
+    "tracked_secret_files": [],
+    "compose_dev_overrides_scoped": true,
+    "compliant": true,
+    "issues": []
+  }
+}

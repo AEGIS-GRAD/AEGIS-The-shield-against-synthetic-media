@@ -67,6 +67,7 @@ DEV_KEY_RELPATH = Path(".keys") / "vault_hmac.key"
 KNOWN_PLACEHOLDERS = frozenset({
     PUBLIC_DEV_HMAC_KEY,
     b"your_secure_token_here",
+    b"change-grafana-admin-password",
     b"changeme",
     b"change-me",
     b"secret",
@@ -240,6 +241,7 @@ _GENERATED_SECRETS: Sequence[tuple] = (
     (ENV_KEY, "evidence-vault HMAC signing key", 48),
     ("AEGIS_ANALYST_API_KEY", "analyst ground-truth feedback key", 32),
     ("AEGIS_TELEMETRY_INJECT_TOKEN", "SOC demo attack-injection token", 32),
+    ("GF_SECURITY_ADMIN_PASSWORD", "Grafana UI administrator password", 24),
 )
 
 

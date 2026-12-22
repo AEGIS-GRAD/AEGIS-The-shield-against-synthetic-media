@@ -2,7 +2,7 @@
 # Multi-stage Dockerfile emulating a Jetson-class edge device environment
 # Spec: 4 CPU cores, 4 GB RAM, ARM/x86 Linux edge runtime
 
-FROM python:3.11-slim
+FROM python:3.11.18-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -10,15 +10,23 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
     libgl1 libglib2.0-0 curl procps \
     && rm -rf /var/lib/apt/lists/* && \
     groupadd --gid 10001 edgeuser && \
-    useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash edgeuser
+    useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin edgeuser
 
 COPY engine/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
-    pip install --no-cache-dir onnxruntime==1.17.3 psutil==5.9.8 numpy==1.26.4 scipy opencv-python-headless tabulate && \
+RUN pip install --no-cache-dir --upgrade pip==26.3 setuptools==84.2.1 wheel==0.48.0 && \
+    rm -rf /usr/local/lib/python3.*/ensurepip && \
+    find /usr -path "*/pip/_vendor/bom.cdx.json" -delete && \
+    pip install --no-cache-dir \
+        onnxruntime==1.32.0 \
+        psutil==7.2.2 \
+        numpy==2.4.6 \
+        scipy==1.17.1 \
+        opencv-python-headless==4.14.0.94 \
+        tabulate==0.10.0 && \
     rm -f /tmp/requirements.txt
 
 # Copy engine codebase
@@ -28,6 +36,9 @@ RUN chown -R edgeuser:edgeuser /app
 ENV PYTHONPATH=/app:/app/engine
 
 USER edgeuser
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import onnxruntime, cv2; print('ok')" || exit 1
 
 # By default, run the edge profiler and output results
 ENTRYPOINT ["python", "/app/engine/benchmark/profile_edge_hardware.py"]
