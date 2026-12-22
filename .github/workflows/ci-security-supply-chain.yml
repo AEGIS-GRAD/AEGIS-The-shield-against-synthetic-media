@@ -65,10 +65,14 @@ jobs:
           pip install --no-cache-dir pip-audit
           mkdir -p reports
           status=0
+          # Temporary documented exception for unpatched upstream advisory GHSA-rr9w-vmjp-9cg9
+          # (Pillow <= 13.0.0, CVE-2026-137940, MODERATE CWE-190 in PIL.ImageMath INT32_MIN / -1):
+          # fixed_in=[] on PyPI as of 2026-12-23 and AEGIS has 0 calls to PIL.ImageMath.
+          # Remove --ignore-vuln once Pillow > 13.0.0 ships on PyPI.
           for req in $(find . -maxdepth 4 -name "requirements*.txt" ! -path "*/Community-Forensics/*" ! -path "*/venv/*" | sort); do
             echo "=== Auditing $req ==="
             out="reports/pip_audit_$(echo "$req" | tr '/.' '__').json"
-            if ! pip-audit -r "$req" --no-deps --disable-pip --format json --output "$out"; then
+            if ! pip-audit -r "$req" --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format json --output "$out"; then
               status=1
             fi
           done

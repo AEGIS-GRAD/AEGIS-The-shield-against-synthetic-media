@@ -5,7 +5,7 @@ pydantic==2.14.3
 prometheus-client==0.26.0
 psutil==7.2.2
 torch==2.14.1
-transformers==5.23.0
+transformers==5.25.0
 huggingface-hub==2.4.0
 peft==0.21.3
 sentencepiece==0.2.3
