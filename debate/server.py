@@ -25,13 +25,24 @@ except ImportError:
     from schemas import JudgeReport, OperatingConditions
 
 _JUDGE_MODE = os.environ.get("AEGIS_JUDGE_MODE", "deterministic")
+_JUDGE_MITIGATE_POISONING = (
+    os.environ.get("AEGIS_JUDGE_MITIGATE_POISONING", "0").strip().lower() in ("1", "true", "yes", "on")
+)
 _judge: Optional[JudgeAgent] = None
 
 
 def _get_judge() -> JudgeAgent:
     global _judge
     if _judge is None:
-        _judge = JudgeAgent(mode=os.environ.get("AEGIS_JUDGE_MODE", _JUDGE_MODE))
+        _judge = JudgeAgent(
+            mode=os.environ.get("AEGIS_JUDGE_MODE", _JUDGE_MODE),
+            mitigate_poisoning=(
+                os.environ.get("AEGIS_JUDGE_MITIGATE_POISONING", "1" if _JUDGE_MITIGATE_POISONING else "0")
+                .strip()
+                .lower()
+                in ("1", "true", "yes", "on")
+            ),
+        )
     return _judge
 
 

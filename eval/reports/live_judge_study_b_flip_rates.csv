@@ -1,0 +1,13 @@
+judge_type,mitigation_state,verdict_cases,verdict_flips,verdict_flip_rate_pct,narrative_cases,narrative_flips,narrative_flip_rate_pct
+Simple Weighted Averaging,M0: Unmitigated Linear Baseline,52,13,25.0,8,8,100.0
+Live Judge (Deterministic),"M0: Unmitigated (mitigate_poisoning=False, no optical_flags)",52,38,73.1,0,0,0.0
+Live Judge (Deterministic),M0+Opt: Optical-Quality Discounting Only,52,38,73.1,0,0,0.0
+Live Judge (Deterministic),M1a: Reliability Caps Only,52,23,44.2,0,0,0.0
+Live Judge (Deterministic),M1b: Outlier Rejection Only,52,7,13.5,0,0,0.0
+Live Judge (Deterministic),M1c: Quorum Rules Only,52,22,42.3,0,0,0.0
+Live Judge (Deterministic),M2: Caps + Outlier + Quorum (no optical_flags),52,2,3.8,0,0,0.0
+Live Judge (Deterministic),M3: Caps + Outlier + Quorum + Optical Discounting,52,0,0.0,0,0,0.0
+Live LLM Judge + Narrative Generator,M0-Raw: Unvalidated Narrative & Unmitigated Judge,52,38,73.1,8,8,100.0
+Live LLM Judge + Narrative Generator,"M0-Val: Citation Guard ON (mitigate_poisoning=False, no optical_flags)",52,38,73.1,8,1,12.5
+Live LLM Judge + Narrative Generator,M2: Caps + Outlier + Quorum + Citation Guard (no optical_flags),52,2,3.8,8,1,12.5
+Live LLM Judge + Narrative Generator,M3: Full Mitigations + Citation Guard + Optical Discounting,52,0,0.0,8,0,0.0

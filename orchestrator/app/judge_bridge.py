@@ -45,14 +45,22 @@ logger = logging.getLogger("aegis.orchestrator.judge_bridge")
 # Module-level singleton — JudgeAgent is stateless after __init__ (manifests are cached).
 # Mode is read from env var AEGIS_JUDGE_MODE (default: "deterministic").
 _JUDGE_MODE = os.environ.get("AEGIS_JUDGE_MODE", "deterministic")
+_JUDGE_MITIGATE_POISONING = (
+    os.environ.get("AEGIS_JUDGE_MITIGATE_POISONING", "0").strip().lower() in ("1", "true", "yes", "on")
+)
 _judge: Optional[JudgeAgent] = None
 
 
 def _get_judge() -> JudgeAgent:
     global _judge
     if _judge is None:
-        _judge = JudgeAgent(mode=_JUDGE_MODE)
-        logger.info(f"JudgeAgent singleton initialised (mode={_JUDGE_MODE})")
+        _judge = JudgeAgent(
+            mode=_JUDGE_MODE,
+            mitigate_poisoning=_JUDGE_MITIGATE_POISONING,
+        )
+        logger.info(
+            f"JudgeAgent singleton initialised (mode={_JUDGE_MODE}, mitigate_poisoning={_JUDGE_MITIGATE_POISONING})"
+        )
     return _judge
 
 

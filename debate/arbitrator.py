@@ -217,6 +217,7 @@ class JudgeArbitrator:
             return self._synthesize_consensus_verdict(
                 claims=claims,
                 analysis=analysis,
+                conditions=conditions,
                 verdict_id=verdict_id,
                 job_id=resolved_job_id,
                 evidence_hash=evidence_hash,
@@ -251,10 +252,11 @@ class JudgeArbitrator:
         fatal_warnings: Optional[List[str]] = None,
         cal_outcomes: Optional[Dict[str, CalibrationOutcome]] = None,
         assessments: Optional[Dict[str, ConditionReliabilityAssessment]] = None,
+        conditions: Optional[OperatingConditions] = None,
     ) -> CourtAdmissibleVerdict:
         """Fast-path consensus synthesis with Task 3 calibration & manifest reliability."""
         if cal_outcomes is None or assessments is None:
-            cal_outcomes, assessments, coverage_warnings, fatal_warnings = self._assess_claims(claims, None)
+            cal_outcomes, assessments, coverage_warnings, fatal_warnings = self._assess_claims(claims, conditions)
         fatal_list = fatal_warnings or []
 
         active_claims = [c for c in claims if not is_coverage_gap(c)]
@@ -295,6 +297,7 @@ class JudgeArbitrator:
 
             if c.detector_id in ("rppg", "streaming-rppg") and (
                 "rppg_degraded_optics" in c.flags
+                or (conditions is not None and bool(conditions.optical_flags))
                 or (c.operating_conditions is not None and c.operating_conditions.optical_flags)
             ):
                 eff_conf = 0.50
@@ -481,7 +484,7 @@ class JudgeArbitrator:
         duration_s = conditions.duration_seconds if conditions and conditions.duration_seconds is not None else 10.0
 
         vc_claim = claims_by_id.get("video-classifier")
-        rppg_claim = claims_by_id.get("rppg")
+        rppg_claim = claims_by_id.get("rppg") or claims_by_id.get("streaming-rppg")
         sync_claim = claims_by_id.get("syncnet")
         aasist_claim = claims_by_id.get("aasist")
         img_claim = claims_by_id.get("detector_image") or claims_by_id.get("image")
@@ -788,7 +791,7 @@ class JudgeArbitrator:
             accepted_conf = assess.adjusted_confidence
             discount_note = None
 
-            if c.detector_id == "rppg" and rppg_discounted:
+            if c.detector_id in ("rppg", "streaming-rppg") and rppg_discounted:
                 if rppg_rule7_mode is not None:
                     base_w *= 0.15
                     accepted_conf = 0.50
