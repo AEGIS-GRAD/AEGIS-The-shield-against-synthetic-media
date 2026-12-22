@@ -7,12 +7,11 @@ discounting, and the Week 14 Task 3 Court-Admissible narrative generator).
 
 from __future__ import annotations
 
+import importlib
 import os
 from pathlib import Path
 import sys
 from unittest.mock import patch
-
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ORCH_APP = REPO_ROOT / "orchestrator" / "app"
@@ -20,9 +19,7 @@ for _p in (str(REPO_ROOT), str(ORCH_APP)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from debate.citation_validator import EvidenceGroundTruth  # noqa: E402
 from debate.judge_agent import JudgeAgent  # noqa: E402
-from debate.prompt_security import validate_judge_output  # noqa: E402
 from debate.schemas import ClaimPolarity, EvidenceDomain, ForensicClaim, JudgeVerdictClass, OperatingConditions  # noqa: E402
 from eval.scripts.validate_live_judge_study_b import run_validation, write_outputs  # noqa: E402
 
@@ -179,7 +176,7 @@ def test_narrative_validator_blocks_rejected_outlier_cited_as_authoritative():
 
 
 def test_judge_bridge_supports_mitigate_poisoning_env(monkeypatch):
-    import judge_bridge  # noqa: E402
+    judge_bridge = importlib.import_module("judge_bridge")
 
     monkeypatch.setenv("AEGIS_JUDGE_MITIGATE_POISONING", "true")
     monkeypatch.setattr(judge_bridge, "_judge", None)
