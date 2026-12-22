@@ -2,7 +2,12 @@ node_modules
 .next
 out
 .git
-.env*.local
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+.keys/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

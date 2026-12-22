@@ -1,6 +1,6 @@
 # AEGIS SecDevOps & Cybersecurity Documentation Hub
 
-Chronologically organized documentation tree covering **Cybersecurity, Digital Forensics, and DevSecOps tasks** across **Weeks 1–15** (Months 1–4), complete with task owner, completion date, git commit attribution, operational runbooks, and supporting architecture specs.
+Chronologically organized documentation tree covering **Cybersecurity, Digital Forensics, and DevSecOps tasks** across **Weeks 1–16** (Months 1–4), complete with task owner, completion date, git commit attribution, operational runbooks, and supporting architecture specs.
 
 ---
 
@@ -100,6 +100,8 @@ security/docs/
 │   └── task06_ci_7_security_gates_verification.md
 ├── week15/
 │   └── task04_live_judge_study_b_validation.md
+├── week16/
+│   └── task05_secrets_and_container_audit.md
 ├── runbooks/
 │   ├── RB-01_detector_down.md
 │   ├── RB-02_certificate_expiry.md
@@ -203,7 +205,8 @@ security/docs/
 | **W14·T4** | [Validate Offline Verifier on Genuine & Tampered Court Bundles (28 Variants)](week14/task04_offline_verifier_tamper_matrix.md) | Yassine Yasser | `2026-12` | `0663107 / f07f4c8 PR #129` | `tools/evidence_verifier/aegis_verify.py` |
 | **W14·T5** | [Live Soak & Multi-Feed Stress Test (AI Inference + N-Frame Loop)](week14/task05_live_soak_and_multi_feed_stress.md) | Cybersecurity Team | `2026-12` | `d9172c0 PR #135` | `eval/scripts/soak_and_stress_live_loop.py` |
 | **W14·T6** | [Verify All 7 CI Security Gates Pass & Blocked-PR Guide](week14/task06_ci_7_security_gates_verification.md) | Omar Alaa | `2026-12-16` | `850c89e PR #134` | `.github/workflows/ci-security-gates.yml` |
-| **W15·T4** | [Validate Alignment Study B Poisoning Mitigations in the Live Judge](week15/task04_live_judge_study_b_validation.md) | Omar Alaa | `2026-12-23` | `feat/m4-w3-cyber-t4-live-judge-poisoning` | `eval/scripts/validate_live_judge_study_b.py` |
+| **W15·T4** | [Validate Alignment Study B Poisoning Mitigations in the Live Judge](week15/task04_live_judge_study_b_validation.md) | Omar Alaa | `2026-12-23` | `b54444e PR #138` | `eval/scripts/validate_live_judge_study_b.py` |
+| **W16·T5** | [Verify Zero Leaked Secrets, Dev Keys & Non-Root Container Audit](week16/task05_secrets_and_container_audit.md) | Omar Alaa | `2026-12-23` | `feat/m4-w4-cyber-t5-secrets-container-audit` | `security/supply_chain/audit_containers.py` |
 
 ---
 

@@ -14,7 +14,7 @@ map $http_x_internal_token $is_valid_token {
 }
 
 server {
-    listen 80;
+    listen 8080;
 
     limit_req zone=aegis_limit burst=20 nodelay;
     limit_req_status 429;
@@ -22,6 +22,9 @@ server {
     error_page 413 = @payload_too_large;
     error_page 429 = @rate_limited;
 
+    if ($http_x_internal_token = "") {
+        return 401 '{"error": "Unauthorized. Missing or invalid X-Internal-Token."}';
+    }
     if ($is_valid_token = 0) {
         return 401 '{"error": "Unauthorized. Missing or invalid X-Internal-Token."}';
     }

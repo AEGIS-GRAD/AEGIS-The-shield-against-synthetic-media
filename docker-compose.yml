@@ -12,6 +12,7 @@ services:
   mediamtx:
     <<: *hardened_defaults
     image: bluenviron/mediamtx:1.21.4
+    user: "65534:65534"
     container_name: aegis_mediamtx
     restart: always
     environment:
@@ -40,15 +41,11 @@ services:
 
   api_gateway:
     <<: *hardened_defaults
-    image: nginx:1.31.8-alpine
+    image: nginx/nginx-unprivileged:1.31.8-alpine
+    user: "101:101"
     container_name: aegis_api_gateway
-    cap_add:
-      - NET_BIND_SERVICE
-      - CHOWN
-      - SETUID
-      - SETGID
     ports:
-      - "8081:80"
+      - "8081:8080"
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
     volumes:
@@ -424,6 +421,7 @@ services:
   prometheus:
     <<: *hardened_defaults
     image: prom/prometheus:v3.16.0
+    user: "65534:65534"
     container_name: aegis_prometheus
     restart: unless-stopped
     ports:
@@ -440,12 +438,13 @@ services:
   grafana:
     <<: *hardened_defaults
     image: grafana/grafana:13.2.6
+    user: "472:472"
     container_name: aegis_grafana
     restart: unless-stopped
     ports:
       - "3001:3000"
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:-change-grafana-admin-password}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:-}
       - GF_SECURITY_ALLOW_EMBEDDING=true
       - GF_AUTH_ANONYMOUS_ENABLED=${GF_AUTH_ANONYMOUS_ENABLED:-false}
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer

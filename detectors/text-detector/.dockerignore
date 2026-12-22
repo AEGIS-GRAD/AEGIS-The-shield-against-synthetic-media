@@ -11,4 +11,8 @@ eval/data/
 *.bin
 *.pth
 *.pt
+.env*
+*.key
+*.pem
+.keys/
 .cache/

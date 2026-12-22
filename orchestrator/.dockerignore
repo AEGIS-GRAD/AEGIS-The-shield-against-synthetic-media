@@ -11,4 +11,7 @@ __pycache__
 *.sqlite3
 *.log
 .env*
+*.key
+*.pem
+.keys/
 !requirements.txt

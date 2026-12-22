@@ -6,3 +6,6 @@ __pycache__
 .coverage
 *.log
 .env*
+*.key
+*.pem
+.keys/

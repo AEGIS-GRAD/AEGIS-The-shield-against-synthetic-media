@@ -21,6 +21,17 @@ build/
 docs/
 *.md
 !CLAUDE.md
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+.keys/
+**/.keys/
+security/transport/certs/
+security/vault/
 security/supply_chain/aegis_sbom.cdx.json
 security/supply_chain/reports/
 *.pt
