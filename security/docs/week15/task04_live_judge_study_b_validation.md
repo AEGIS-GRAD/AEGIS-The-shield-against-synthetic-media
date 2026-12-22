@@ -1,11 +1,11 @@
-# Month 4 Week 3 · Task 4 — Validate Alignment Study B Poisoning Mitigations in the Live Judge
+# Week 15 · Task 4 — Validate Alignment Study B Poisoning Mitigations in the Live Judge
 
 > **Task Metadata**
-> - **Task:** `Month 4 · Week 3 · Cybersecurity Task 4` *(PDF Page 10 — filed additively under `week14/` alongside Week 2 Tasks 2–6)*
+> - **Task:** `Week 15 · Task 4` (`Month 4 · Week 3 · Cybersecurity Task 4`)
 > - **Owner:** Omar Alaa
 > - **Completed:** `2026-12-23`
 > - **Branch:** `feat/m4-w3-cyber-t4-live-judge-poisoning` (base: `main` @ `6953f11`)
-> - **Dependency:** `Month 4 · Week 2 · Cybersecurity Task 3` ([`task03_llm_planner_and_narrative_red_team.md`](task03_llm_planner_and_narrative_red_team.md))
+> - **Dependency:** `Week 14 · Task 3` ([`task03_llm_planner_and_narrative_red_team.md`](../week14/task03_llm_planner_and_narrative_red_team.md))
 > - **Primary Artifacts:**
 >   - Validation harness: [`eval/scripts/validate_live_judge_study_b.py`](../../../eval/scripts/validate_live_judge_study_b.py)
 >   - Live Judge hardening fixes: [`debate/arbitrator.py`](../../../debate/arbitrator.py), [`debate/citation_validator.py`](../../../debate/citation_validator.py), [`debate/judge_agent.py`](../../../debate/judge_agent.py), [`orchestrator/app/judge_bridge.py`](../../../orchestrator/app/judge_bridge.py), [`debate/server.py`](../../../debate/server.py)
