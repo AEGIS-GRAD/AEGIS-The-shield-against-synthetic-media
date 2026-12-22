@@ -101,6 +101,7 @@ security/docs/
 ├── week15/
 │   └── task04_live_judge_study_b_validation.md
 ├── week16/
+│   ├── task01_7_gate_ci_release_audit.md
 │   └── task05_secrets_and_container_audit.md
 ├── runbooks/
 │   ├── RB-01_detector_down.md
@@ -206,7 +207,8 @@ security/docs/
 | **W14·T5** | [Live Soak & Multi-Feed Stress Test (AI Inference + N-Frame Loop)](week14/task05_live_soak_and_multi_feed_stress.md) | Cybersecurity Team | `2026-12` | `d9172c0 PR #135` | `eval/scripts/soak_and_stress_live_loop.py` |
 | **W14·T6** | [Verify All 7 CI Security Gates Pass & Blocked-PR Guide](week14/task06_ci_7_security_gates_verification.md) | Omar Alaa | `2026-12-16` | `850c89e PR #134` | `.github/workflows/ci-security-gates.yml` |
 | **W15·T4** | [Validate Alignment Study B Poisoning Mitigations in the Live Judge](week15/task04_live_judge_study_b_validation.md) | Omar Alaa | `2026-12-23` | `b54444e PR #138` | `eval/scripts/validate_live_judge_study_b.py` |
-| **W16·T5** | [Verify Zero Leaked Secrets, Dev Keys & Non-Root Container Audit](week16/task05_secrets_and_container_audit.md) | Omar Alaa | `2026-12-23` | `feat/m4-w4-cyber-t5-secrets-container-audit` | `security/supply_chain/audit_containers.py` |
+| **W16·T1** | [Run the Full 7-Gate Security CI Suite on the Release Candidate](week16/task01_7_gate_ci_release_audit.md) | Omar Alaa | `2026-12-23` | `feat/m4-w4-cyber-t1-7gate-rc-audit` | `security/tests/verify_7_ci_gates.py` |
+| **W16·T5** | [Verify Zero Leaked Secrets, Dev Keys & Non-Root Container Audit](week16/task05_secrets_and_container_audit.md) | Omar Alaa | `2026-12-23` | `7507966 (feat/m4-w4-cyber-t5-secrets-container-audit)` | `security/supply_chain/audit_containers.py` |
 
 ---
 

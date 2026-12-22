@@ -1,6 +1,6 @@
 {
   "audit": "week14_task6_7_ci_security_gates",
-  "generated_utc": "2026-12-16T10:02:44+00:00",
+  "generated_utc": "2026-12-22T23:24:56+00:00",
   "all_unconditional": true,
   "all_fail_closed": true,
   "local_run_executed": true,
@@ -15,8 +15,8 @@
       "fail_closed_configured": true,
       "local_verification_mode": "policy+ci_runner_only",
       "local_passed": true,
-      "elapsed_s": 1.11,
-      "detail": ".                                                                        [100%] | 1 passed, 5 deselected in 0.16s"
+      "elapsed_s": 0.78,
+      "detail": ".                                                                        [100%] | 1 passed, 5 deselected in 0.07s"
     },
     {
       "gate_number": 2,
@@ -27,8 +27,8 @@
       "fail_closed_configured": true,
       "local_verification_mode": "policy+pin_tests",
       "local_passed": true,
-      "elapsed_s": 5.49,
-      "detail": ".                                                                        [100%] | 1 passed, 8 deselected in 4.07s"
+      "elapsed_s": 4.21,
+      "detail": ".                                                                        [100%] | 1 passed, 8 deselected in 3.07s"
     },
     {
       "gate_number": 3,
@@ -39,8 +39,8 @@
       "fail_closed_configured": true,
       "local_verification_mode": "policy+container_tests",
       "local_passed": true,
-      "elapsed_s": 16.36,
-      "detail": " | -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html | 9 passed, 3 warnings in 14.32s"
+      "elapsed_s": 14.29,
+      "detail": " | -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html | 14 passed, 3 warnings in 12.37s"
     },
     {
       "gate_number": 4,
@@ -51,8 +51,8 @@
       "fail_closed_configured": true,
       "local_verification_mode": "full_local_pytest",
       "local_passed": true,
-      "elapsed_s": 17.89,
-      "detail": "........................................................................ [ 56%] | ........................................................                 [100%] | 128 passed in 16.18s"
+      "elapsed_s": 30.31,
+      "detail": "........................................................................ [ 82%] | ..............................                                           [100%] | 174 passed in 27.92s"
     },
     {
       "gate_number": 5,
@@ -63,8 +63,8 @@
       "fail_closed_configured": true,
       "local_verification_mode": "full_local_pytest",
       "local_passed": true,
-      "elapsed_s": 8.53,
-      "detail": "........................................................................ [ 91%] | .......                                                                  [100%] | 79 passed in 7.33s"
+      "elapsed_s": 5.96,
+      "detail": "........................................................................ [ 91%] | .......                                                                  [100%] | 79 passed in 5.18s"
     },
     {
       "gate_number": 6,
@@ -75,8 +75,8 @@
       "fail_closed_configured": true,
       "local_verification_mode": "full_local_pytest",
       "local_passed": true,
-      "elapsed_s": 9.9,
-      "detail": "...................                                                      [100%] | 19 passed in 7.79s"
+      "elapsed_s": 24.57,
+      "detail": "...................                                                      [100%] | 19 passed in 22.80s"
     },
     {
       "gate_number": 7,
@@ -87,8 +87,8 @@
       "fail_closed_configured": true,
       "local_verification_mode": "full_local_pytest+audit",
       "local_passed": true,
-      "elapsed_s": 48.67,
-      "detail": "..............................................                           [100%] | 46 passed in 47.47s"
+      "elapsed_s": 48.24,
+      "detail": "..............................................                           [100%] | 46 passed in 47.30s"
     }
   ]
 }
