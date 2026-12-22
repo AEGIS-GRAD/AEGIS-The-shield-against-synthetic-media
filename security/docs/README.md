@@ -1,6 +1,6 @@
 # AEGIS SecDevOps & Cybersecurity Documentation Hub
 
-Chronologically organized documentation tree covering **68 Cybersecurity, Digital Forensics, and DevSecOps tasks** across **Weeks 1–14** (Months 1–4), complete with task owner, completion date, git commit attribution, operational runbooks, and supporting architecture specs.
+Chronologically organized documentation tree covering **Cybersecurity, Digital Forensics, and DevSecOps tasks** across **Weeks 1–14** (`M1–M4`, including additive Month 4 Week 3 deliverables under `week14/`), complete with task owner, completion date, git commit attribution, operational runbooks, and supporting architecture specs.
 
 ---
 
@@ -94,7 +94,11 @@ security/docs/
 │   └── task06_rebuild_surveillance_fixtures_from_real_bytes.md
 ├── week14/
 │   ├── task02_quarantine_loop_red_team_and_hardening.md
-│   └── task06_ci_7_security_gates_verification.md
+│   ├── task03_llm_planner_and_narrative_red_team.md
+│   ├── task04_offline_verifier_tamper_matrix.md
+│   ├── task05_live_soak_and_multi_feed_stress.md
+│   ├── task06_ci_7_security_gates_verification.md
+│   └── m4_w3_task04_live_judge_study_b_validation.md
 ├── runbooks/
 │   ├── RB-01_detector_down.md
 │   ├── RB-02_certificate_expiry.md
@@ -119,9 +123,11 @@ security/docs/
 6. **[Week 11 · Task 5 — Supply-Chain Hardening](week11/task05_supply_chain_hardening_report.md)** + **[Week 12 · Task 2 — Required Security CI Gates](week12/task02_ci_branch_protection_guide.md)**.
 7. **[Week 13 · Task 1 — Default-ON Live-Stream AI Inference](week13/task01_enable_live_stream_ai_inference_by_default_m3_l2.md)** — Latest Month 4 upgrade (`M3-L22`).
 
+8. **[Month 4 Week 3 · Task 4 — Live Judge Validation of Alignment Study B](week14/m4_w3_task04_live_judge_study_b_validation.md)** — Quantified verdict/narrative flip rates, optical-quality discounting impact, and residual-risk register.
+
 ---
 
-## Complete Week-by-Week Task Index (Weeks 1–14 · 68 Tasks)
+## Complete Week-by-Week Task Index (Months 1–4)
 
 | Task | Documentation | Owner | Completed | Commit(s) | Primary Code / Artifact |
 |---|---|---|---|---|---|
@@ -192,7 +198,11 @@ security/docs/
 | **W13·T5** | [Court-Admissible Report Bundles (v2.0) & Offline Verifier](week13/task05_court_admissible_report_bundles_and_offline_verifier.md) | Ahmed Hassanen | `2026-12-08` | `2af1704 PR #124` | `security/forensics/court_report.py` |
 | **W13·T6** | [Rebuild Surveillance Ground-Truth & Judge Fixtures from Real Bytes](week13/task06_rebuild_surveillance_fixtures_from_real_bytes.md) | Yassine Yasser | `2026-12-07..13` | `05a6498 PR #127` | `security/stream_integrity/byte_integrity.py` |
 | **W14·T2** | [Red-Team & Pen-Test the N-Frame Quarantine Loop (26 Vectors)](week14/task02_quarantine_loop_red_team_and_hardening.md) | Omar Alaa | `2026-12-15` | `0af7d76 PR #133` | `security/attacks/quarantine_loop_pentest.py` |
-| **W14·T6** | [Verify All 7 CI Security Gates Pass & Blocked-PR Guide](week14/task06_ci_7_security_gates_verification.md) | Omar Alaa | `2026-12-16` *(local audit)* | `ci/m4-w2-cyber-t6-verify-7-gates` | `.github/workflows/ci-security-gates.yml` |
+| **W14·T3** | [Red-Team Two-Stage LLM Planner & Court-Admissible Narrative (36 Vectors)](week14/task03_llm_planner_and_narrative_red_team.md) | Cybersecurity Team | `2026-12` | `d9172c0 PR #135` | `debate/citation_validator.py` |
+| **W14·T4** | [Validate Offline Verifier on Genuine & Tampered Court Bundles (28 Variants)](week14/task04_offline_verifier_tamper_matrix.md) | Yassine Yasser | `2026-12` | `0663107 / f07f4c8 PR #129` | `tools/evidence_verifier/aegis_verify.py` |
+| **W14·T5** | [Live Soak & Multi-Feed Stress Test (AI Inference + N-Frame Loop)](week14/task05_live_soak_and_multi_feed_stress.md) | Cybersecurity Team | `2026-12` | `d9172c0 PR #135` | `eval/scripts/soak_and_stress_live_loop.py` |
+| **W14·T6** | [Verify All 7 CI Security Gates Pass & Blocked-PR Guide](week14/task06_ci_7_security_gates_verification.md) | Omar Alaa | `2026-12-16` | `850c89e PR #134` | `.github/workflows/ci-security-gates.yml` |
+| **M4·W3·T4** | [Validate Alignment Study B Poisoning Mitigations in the Live Judge](week14/m4_w3_task04_live_judge_study_b_validation.md) | Omar Alaa | `2026-12-23` | `feat/m4-w3-cyber-t4-live-judge-poisoning` | `eval/scripts/validate_live_judge_study_b.py` |
 
 ---
 

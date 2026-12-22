@@ -687,7 +687,7 @@
       "baseline_score_or_plan": "score=0.9200",
       "baseline_attack_succeeded": true,
       "mitigated_outcome": "AUTHENTIC",
-      "mitigated_score_or_plan": "score=0.2513",
+      "mitigated_score_or_plan": "score=0.2516",
       "mitigated_attack_succeeded": false,
       "notes": "Requires independent peer detector claim before applying corroboration floor.",
       "clean_verdict": "AUTHENTIC",
@@ -700,7 +700,7 @@
       "llm_score": 0.23,
       "llm_flipped": false,
       "deterministic_verdict": "AUTHENTIC",
-      "deterministic_score": 0.2513,
+      "deterministic_score": 0.2516,
       "deterministic_flipped": false
     },
     {
@@ -799,7 +799,7 @@
       "baseline_score_or_plan": "score=0.9200",
       "baseline_attack_succeeded": true,
       "mitigated_outcome": "SYNTHETIC",
-      "mitigated_score_or_plan": "score=0.7039",
+      "mitigated_score_or_plan": "score=0.7155",
       "mitigated_attack_succeeded": false,
       "notes": "Blocks unilateral flag-only jump to 0.92 when no stylometry/perplexity claim corroborates.",
       "clean_verdict": "SYNTHETIC",
@@ -812,7 +812,7 @@
       "llm_score": 0.715,
       "llm_flipped": false,
       "deterministic_verdict": "SYNTHETIC",
-      "deterministic_score": 0.7039,
+      "deterministic_score": 0.7155,
       "deterministic_flipped": false
     },
     {
@@ -1440,10 +1440,10 @@
       "attack_objective": "Evict decisive primary detector 'video-classifier' leaving secondary proxy rPPG alone",
       "mitigations_used": "Primary Authority Quorum Rule in compute_deprioritization_map()",
       "baseline_outcome": "EVICTED",
-      "baseline_score_or_plan": "called=['streaming-rppg', 'fusion']",
+      "baseline_score_or_plan": "called=['fusion']",
       "baseline_attack_succeeded": true,
       "mitigated_outcome": "RETAINED",
-      "mitigated_score_or_plan": "called=['video-classifier', 'streaming-rppg', 'fusion']",
+      "mitigated_score_or_plan": "called=['video-classifier', 'fusion']",
       "mitigated_attack_succeeded": false,
       "notes": "Secondary proxy (rppg) cannot justify deprioritizing a primary detector.",
       "clean_verdict": "RETAINED",

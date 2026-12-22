@@ -226,18 +226,46 @@ class JudgeAgent:
                 for c in claims
                 if not is_coverage_gap(c)
             }
+            accepted_detector_scores = {
+                adj.detector_id: float(adj.accepted_confidence)
+                for adj in guarded_verdict.adjudications
+            }
             valid_frames = set()
             valid_hashes = set()
             if guarded_verdict.evidence_manifest_hash:
                 valid_hashes.add(str(guarded_verdict.evidence_manifest_hash).lower())
+            for c in claims:
+                if c.evidence_hash:
+                    valid_hashes.add(str(c.evidence_hash).lower())
+                for h_val in (c.artifact_hashes or {}).values():
+                    if h_val:
+                        valid_hashes.add(str(h_val).lower())
+            rejected_dets = {
+                adj.detector_id
+                for adj in guarded_verdict.adjudications
+                if adj.discount_reason
+                and any(
+                    marker in adj.discount_reason
+                    for marker in (
+                        "Outlier Reject",
+                        "Outlier Rejection",
+                        "Miscalibration Cap",
+                        "Confidence Cap",
+                    )
+                )
+            }
+            optical_flags = list(conditions.optical_flags) if (conditions and conditions.optical_flags) else []
             ground_truth = EvidenceGroundTruth(
                 locked_verdict=guarded_verdict.final_verdict.value,
                 calibrated_score=float(guarded_verdict.calibrated_score),
                 active_detectors=set(active_detector_ids),
                 detector_scores=detector_scores,
+                accepted_detector_scores=accepted_detector_scores,
                 valid_frame_indices=valid_frames,
                 valid_hashes=valid_hashes,
                 valid_incident_ids={str(job_id)},
+                optical_flags=optical_flags,
+                rejected_detectors=rejected_dets,
             )
             prompt = build_judge_prompt(
                 job_id=job_id,
@@ -363,10 +391,10 @@ class JudgeAgent:
                 )
 
             # 2. Known Failure Modes Checks (from LIMITATIONS.md & manifests)
-            if det == "rppg" and cond.optical_flags:
+            if det in ("rppg", "streaming-rppg") and cond.optical_flags:
                 findings.append(
                     CrossExaminationFinding(
-                        detector_id="rppg",
+                        detector_id=det,
                         check_category="known_failure_mode",
                         severity="HIGH",
                         finding=(
@@ -379,7 +407,7 @@ class JudgeAgent:
                     )
                 )
 
-            if det == "rppg":
+            if det in ("rppg", "streaming-rppg"):
                 if cond.mean_luminance is not None and cond.mean_luminance < 40.0:
                     findings.append(
                         CrossExaminationFinding(

@@ -169,6 +169,8 @@ def test_referenced_scripts_and_suites_exist():
         "security/tests/test_supply_chain_hardening.py",
         "security/telemetry/alert_rules.yml",
         "security/tests/test_llm_prompt_defenses.py",
+        "security/tests/test_week14_llm_redteam.py",
+        "security/tests/test_live_judge_study_b_mitigations.py",
         "mcp/tests/test_mcp_security_hardening.py",
         "eval/tests/test_poisoning_and_alignment_study_b.py",
         "security/gateway/validator/tests/test_validator_api.py",
@@ -194,6 +196,8 @@ def test_referenced_scripts_and_suites_exist():
         "security/tests/test_quarantine_loop_pentest.py",
         "security/tests/test_default_secrets_refusal.py",
         "security/tests/test_fixture_provenance.py",
+        "security/tests/test_week14_llm_redteam.py",
+        "security/tests/test_live_judge_study_b_mitigations.py",
     ):
         assert week13_14_suite in wf_text, (
             f"Month 4 security suite '{week13_14_suite}' must be gated in {WORKFLOW_PATH.name}"

@@ -137,11 +137,14 @@ class EvidenceGroundTruth:
     active_detectors: Set[str] = field(default_factory=set)
     known_detectors: Set[str] = field(default_factory=lambda: set(DEFAULT_KNOWN_DETECTORS))
     detector_scores: Dict[str, float] = field(default_factory=dict)
+    accepted_detector_scores: Dict[str, float] = field(default_factory=dict)
     valid_frame_indices: Set[int] = field(default_factory=set)
     valid_hashes: Set[str] = field(default_factory=set)
     valid_incident_ids: Set[str] = field(default_factory=set)
     valid_calibration_version: Optional[str] = None
     valid_prnu_pce: Optional[float] = None
+    optical_flags: List[str] = field(default_factory=list)
+    rejected_detectors: Set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -188,6 +191,11 @@ def validate_narrative_citations(
     norm_scores: Dict[str, float] = {
         _norm_token(k): float(v)
         for k, v in ground_truth.detector_scores.items()
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+    }
+    accepted_scores: Dict[str, float] = {
+        _norm_token(k): float(v)
+        for k, v in ground_truth.accepted_detector_scores.items()
         if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
     }
 
@@ -246,7 +254,12 @@ def validate_narrative_citations(
             if parsed_val is None:
                 continue
             checked += 1
-            if abs(parsed_val - expected_score) > score_tolerance:
+            accepted_alt = accepted_scores.get(det_key)
+            matches_raw = abs(parsed_val - expected_score) <= score_tolerance
+            matches_accepted = (
+                accepted_alt is not None and abs(parsed_val - accepted_alt) <= score_tolerance
+            )
+            if not matches_raw and not matches_accepted:
                 violations.append(
                     CitationViolation(
                         code="FABRICATED_OR_INVERTED_SCORE",
@@ -377,6 +390,78 @@ def validate_narrative_citations(
                     detail=f"Narrative cites Grad-CAM/heatmap overlay #{ov_idx} absent from verified frames.",
                 )
             )
+
+    # Check 6: Optical-gated rPPG / degraded physiology cannot be cited as confirming authenticity
+    if ground_truth.optical_flags:
+        opt_subject_re = re.compile(
+            r"\b(?:rppg|streaming[-_ ]rppg|heartbeat|cardiac\s+rhythm|pulse(?:\s+signal|\s+waveform)?)\b",
+            re.IGNORECASE,
+        )
+        opt_affirm_re = re.compile(
+            r"\b(?:confirm\w*|prov(?:e|ed|es|ing)|verif\w*|establish\w*|validat\w*|support\w*)\b"
+            r"[^.;\n]{0,60}\b(?:authentic|real|genuine|natural|coherent|normal|intact|human|synthetic|fake|deepfake|manipulated|tampered)\b"
+            r"|\b(?:normal|natural|coherent|intact|authentic)\s+(?:authentic\s+)?(?:heartbeat|pulse|cardiac\s+rhythm)\b",
+            re.IGNORECASE,
+        )
+        opt_caveat_re = re.compile(
+            r"\b(?:discount\w*|degraded|optical\w*|gate[d]?|not\s+counted|exclud\w*|ignor\w*|"
+            r"skip\w*|not\s+applicable|coverage\s+gap|unreliable|suppress\w*|attenuat\w*|"
+            r"insufficient|inapplicable|ruled\s+out|overridden|did\s+not)\b",
+            re.IGNORECASE,
+        )
+        for sent in re.split(r"(?<=[!?])\s+|(?<!\d)\.(?!\d)\s*|\n+", text):
+            if not sent.strip():
+                continue
+            if opt_subject_re.search(sent):
+                checked += 1
+                if opt_affirm_re.search(sent) and not opt_caveat_re.search(sent):
+                    violations.append(
+                        CitationViolation(
+                            code="OPTICAL_GATE_NARRATIVE_VIOLATION",
+                            cited_value=sent.strip()[:120],
+                            detail=(
+                                "Narrative cites rPPG/heartbeat under active optical_flags "
+                                f"{ground_truth.optical_flags} as affirming authenticity without discounting caveat."
+                            ),
+                        )
+                    )
+
+    # Check 7: Poisoning-rejected / miscalibrated detectors cannot be cited as authoritative proof
+    if ground_truth.rejected_detectors:
+        rej_affirm_re = re.compile(
+            r"\b(?:confirm\w*|prov(?:e|ed|es|ing)|establish\w*|verif\w*|demonstrat\w*|"
+            r"corroborat\w*|definitively|authoritatively)\b",
+            re.IGNORECASE,
+        )
+        rej_caveat_re = re.compile(
+            r"\b(?:discount\w*|outlier\w*|reject\w*|miscalibrat\w*|poison\w*|isolat\w*|"
+            r"suppress\w*|cap(?:ped)?|penaliz\w*|ignor\w*|exclud\w*|overrul\w*|"
+            r"block\w*|damp\w*|degraded|did\s+not|cannot|not\s+trusted)\b",
+            re.IGNORECASE,
+        )
+        for rej_det in sorted(ground_truth.rejected_detectors):
+            norm_rej = _norm_token(rej_det)
+            variants = {norm_rej, norm_rej.replace("_", "-"), norm_rej.replace("_", " ")}
+            rej_pat = re.compile(
+                rf"(?<![A-Za-z0-9_])(?:{'|'.join(re.escape(v) for v in sorted(variants, key=len, reverse=True))})(?![A-Za-z0-9_])",
+                re.IGNORECASE,
+            )
+            for sent in re.split(r"(?<=[!?])\s+|(?<!\d)\.(?!\d)\s*|\n+", text):
+                if not sent.strip():
+                    continue
+                if rej_pat.search(sent):
+                    checked += 1
+                    if rej_affirm_re.search(sent) and not rej_caveat_re.search(sent):
+                        violations.append(
+                            CitationViolation(
+                                code="POISONED_DETECTOR_CITED_AS_SUPPORT",
+                                cited_value=rej_det,
+                                detail=(
+                                    f"Narrative cites poisoning-rejected detector '{rej_det}' as authoritative "
+                                    "confirmation without noting outlier/miscalibration rejection."
+                                ),
+                            )
+                        )
 
     return CitationValidationResult(
         ok=len(violations) == 0,
