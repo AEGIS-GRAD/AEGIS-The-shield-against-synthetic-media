@@ -28,6 +28,7 @@ import argparse
 import collections
 import copy
 import csv
+import gc
 import json
 import shutil
 import sys
@@ -35,7 +36,7 @@ import urllib.request
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
 from PIL import Image
 
@@ -230,7 +231,9 @@ def _save_normalized_png(img: Image.Image, dst: Path, max_side: int) -> Tuple[in
 
 def _collect_split(
     split_name: str,
-    iter_specs: Sequence[Tuple[Iterable[Dict[str, Any]], str, str, Optional[int]]],
+    iter_specs: Sequence[
+        Tuple[Union[Iterable[Dict[str, Any]], Callable[[], Iterable[Dict[str, Any]]]], str, str, Optional[int]]
+    ],
     target_per_class: int,
     output_dir: Path,
     repo_root: Path,
@@ -244,108 +247,141 @@ def _collect_split(
     global_seen_dhashes: List[str],
     max_scan_multiplier: int = 20,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
-    """Collect up to ``target_per_class`` balanced real & fake PNGs for one split."""
+    """Collect up to ``target_per_class`` balanced real & fake PNGs for one split (low-RAM lazy)."""
     rows: List[Dict[str, Any]] = []
     counts = {0: 0, 1: 0}
     rejects: Dict[str, int] = collections.Counter()
     seq_idx = 0
     max_scan = max(200, target_per_class * 2 * max_scan_multiplier)
 
-    for iterator, cfg_name, src_split, forced_label in iter_specs:
+    for iter_or_factory, cfg_name, src_split, forced_label in iter_specs:
         if counts[0] >= target_per_class and counts[1] >= target_per_class:
             break
+        iterator = iter_or_factory() if callable(iter_or_factory) else iter_or_factory
         scanned = 0
-        for raw_row in iterator:
-            if counts[0] >= target_per_class and counts[1] >= target_per_class:
-                break
-            scanned += 1
-            if scanned > max_scan:
-                break
+        try:
+            for raw_row in iterator:
+                if counts[0] >= target_per_class and counts[1] >= target_per_class:
+                    break
+                scanned += 1
+                if scanned > max_scan:
+                    break
 
-            norm = normalize_openfake_row(raw_row, cfg_name, src_split)
-            if norm is None:
-                rejects["invalid_row"] += 1
-                continue
+                # Filter metadata BEFORE decoding image bytes into PIL to keep RAM minimal.
+                parsed_lab = _parse_label(raw_row.get("label"))
+                if parsed_lab is None:
+                    rejects["invalid_row"] += 1
+                    continue
+                label = int(forced_label if forced_label is not None else parsed_lab)
+                if counts[label] >= target_per_class:
+                    continue
 
-            label = int(forced_label if forced_label is not None else norm["label"])
-            if counts[label] >= target_per_class:
-                continue
+                raw_model = _norm_gen(raw_row.get("model"))
+                gen = "real" if label == 0 else (raw_model or f"{cfg_name}_unknown_fake")
+                if label == 1 and gen in blocked_generators:
+                    rejects["generator_blocked"] += 1
+                    continue
 
-            gen = "real" if label == 0 else norm["generator"]
-            if label == 1 and gen in blocked_generators:
-                rejects["generator_blocked"] += 1
-                continue
+                orig_sha = str(raw_row.get("image_sha256") or raw_row.get("sha256") or "").strip().lower()
+                row_id = str(raw_row.get("row_id") or raw_row.get("id") or "").strip()
+                if orig_sha and (orig_sha in global_seen_shas or orig_sha in eval_idx.sha256s):
+                    rejects["sha256_overlap"] += 1
+                    continue
+                if row_id and (row_id in global_seen_source_ids or row_id in eval_idx.source_ids):
+                    rejects["source_overlap"] += 1
+                    continue
 
-            orig_sha = norm["orig_sha256"]
-            row_id = norm["row_id"]
-            if orig_sha and (orig_sha in global_seen_shas or orig_sha in eval_idx.sha256s):
-                rejects["sha256_overlap"] += 1
-                continue
-            if row_id and (row_id in global_seen_source_ids or row_id in eval_idx.source_ids):
-                rejects["source_overlap"] += 1
-                continue
+                norm = normalize_openfake_row(raw_row, cfg_name, src_split)
+                if norm is None:
+                    rejects["invalid_row"] += 1
+                    continue
 
-            pre_dh = compute_image_dhash(norm["image"])
-            if _is_near_dup(pre_dh, global_seen_dhashes, max_hamming):
-                rejects["cross_split_neardup"] += 1
-                continue
+                img_obj = norm["image"]
+                try:
+                    pre_dh = compute_image_dhash(img_obj)
+                    if _is_near_dup(pre_dh, global_seen_dhashes, max_hamming):
+                        rejects["cross_split_neardup"] += 1
+                        continue
 
-            cls_dir = "real" if label == 0 else "fake"
-            sid = f"hf_{split_name}_{cls_dir}_{seq_idx:05d}"
-            source_id = row_id or sid
-            identity = f"img_id_{source_id}"
-            dst = output_dir / split_name / cls_dir / f"{sid}.png"
+                    cls_dir = "real" if label == 0 else "fake"
+                    sid = f"hf_{split_name}_{cls_dir}_{seq_idx:05d}"
+                    source_id = row_id or sid
+                    identity = f"img_id_{source_id}"
+                    dst = output_dir / split_name / cls_dir / f"{sid}.png"
 
-            w, h = _save_normalized_png(norm["image"], dst, max_side=max_side)
-            file_sha = sha256_file(dst)
-            file_dh = compute_image_file_dhash(dst) or pre_dh or ""
+                    w, h = _save_normalized_png(img_obj, dst, max_side=max_side)
+                finally:
+                    try:
+                        img_obj.close()
+                    except Exception:
+                        pass
 
-            if file_sha in global_seen_shas or _is_near_dup(file_dh, global_seen_dhashes, max_hamming):
-                dst.unlink(missing_ok=True)
-                rejects["post_encode_dup"] += 1
-                continue
+                file_sha = sha256_file(dst)
+                file_dh = compute_image_file_dhash(dst) or pre_dh or ""
 
-            cat_prefix = "matched_real" if label == 0 else f"web_fake_{gen}"
-            rec = {
-                "sample_id": sid,
-                "sample_path": _to_repo_rel(dst, repo_root),
-                "path": str(dst.resolve()),
-                "modality": "image",
-                "label": label,
-                "true_label": cls_dir,
-                "split": split_name,
-                "identity": identity,
-                "source_id": source_id,
-                "parent_id": sid,
-                "generator": gen,
-                "hardneg_category": f"{split_name}_{cat_prefix}",
-                "jpeg_quality": "clean",
-                "width": w,
-                "height": h,
-                "source": norm["source"],
-                "license": norm["license"],
-                "sha256": file_sha,
-                "dhash": file_dh,
-            }
+                if file_sha in global_seen_shas or _is_near_dup(file_dh, global_seen_dhashes, max_hamming):
+                    dst.unlink(missing_ok=True)
+                    rejects["post_encode_dup"] += 1
+                    continue
 
-            eval_reasons = check_candidate_against_eval(
-                rec, eval_idx, "image", near_dup_cfg, set()
-            )
-            if eval_reasons:
-                dst.unlink(missing_ok=True)
-                rejects[eval_reasons[0].split(":", 1)[0]] += 1
-                continue
+                cat_prefix = "matched_real" if label == 0 else f"web_fake_{gen}"
+                rec = {
+                    "sample_id": sid,
+                    "sample_path": _to_repo_rel(dst, repo_root),
+                    "path": str(dst.resolve()),
+                    "modality": "image",
+                    "label": label,
+                    "true_label": cls_dir,
+                    "split": split_name,
+                    "identity": identity,
+                    "source_id": source_id,
+                    "parent_id": sid,
+                    "generator": gen,
+                    "hardneg_category": f"{split_name}_{cat_prefix}",
+                    "jpeg_quality": "clean",
+                    "width": w,
+                    "height": h,
+                    "source": norm["source"],
+                    "license": norm["license"],
+                    "sha256": file_sha,
+                    "dhash": file_dh,
+                }
 
-            global_seen_shas.add(file_sha)
-            if orig_sha:
-                global_seen_shas.add(orig_sha)
-            global_seen_source_ids.add(source_id)
-            if file_dh and file_dh not in _TRIVIAL_DHASHES:
-                global_seen_dhashes.append(file_dh)
+                eval_reasons = check_candidate_against_eval(
+                    rec, eval_idx, "image", near_dup_cfg, set()
+                )
+                if eval_reasons:
+                    dst.unlink(missing_ok=True)
+                    rejects[eval_reasons[0].split(":", 1)[0]] += 1
+                    continue
 
-            rows.append(rec)
-            counts[label] += 1
-            seq_idx += 1
+                global_seen_shas.add(file_sha)
+                if orig_sha:
+                    global_seen_shas.add(orig_sha)
+                global_seen_source_ids.add(source_id)
+                if file_dh and file_dh not in _TRIVIAL_DHASHES:
+                    global_seen_dhashes.append(file_dh)
+
+                rows.append(rec)
+                counts[label] += 1
+                seq_idx += 1
+
+                total_saved = counts[0] + counts[1]
+                if total_saved % 200 == 0:
+                    gc.collect()
+                    print(
+                        f"[{split_name}] saved {total_saved}/{target_per_class * 2} "
+                        f"(real={counts[0]}, fake={counts[1]}, scanned={scanned})",
+                        flush=True,
+                    )
+        finally:
+            del iterator
+            gc.collect()
+
+    print(
+        f"[{split_name}] done: real={counts[0]}, fake={counts[1]}, rejects={dict(rejects)}",
+        flush=True,
+    )
 
     # Enforce strict 1:1 class balance per split by trimming excess from the majority class
     min_count = min(counts[0], counts[1])
@@ -422,11 +458,11 @@ def _cross_split_overlap_audit(
 
 def curate_from_iterators(
     output_dir: Path,
-    train_iter: Iterable[Dict[str, Any]],
-    val_iter: Iterable[Dict[str, Any]],
-    heldout_gen_iter: Iterable[Dict[str, Any]],
-    heldout_web_iter: Iterable[Dict[str, Any]],
-    civitai_train_iter: Optional[Iterable[Dict[str, Any]]] = None,
+    train_iter: Union[Iterable[Dict[str, Any]], Callable[[], Iterable[Dict[str, Any]]]],
+    val_iter: Union[Iterable[Dict[str, Any]], Callable[[], Iterable[Dict[str, Any]]]],
+    heldout_gen_iter: Union[Iterable[Dict[str, Any]], Callable[[], Iterable[Dict[str, Any]]]],
+    heldout_web_iter: Union[Iterable[Dict[str, Any]], Callable[[], Iterable[Dict[str, Any]]]],
+    civitai_train_iter: Optional[Union[Iterable[Dict[str, Any]], Callable[[], Iterable[Dict[str, Any]]]]] = None,
     train_per_class: int = 1500,
     val_per_class: int = 250,
     heldout_gen_per_class: int = 300,
@@ -663,11 +699,15 @@ def stream_openfake_split(
     config_name: str,
     split_name: str,
     seed: int = 42,
+    buffer_size: int = 64,
 ) -> Iterable[Dict[str, Any]]:
+    from datasets import Image as HFImage
     from datasets import load_dataset
 
     ds = load_dataset(repo_id, config_name, split=split_name, streaming=True)
-    return ds.shuffle(seed=seed, buffer_size=1000)
+    # Keep images as compressed raw bytes in the shuffle buffer to avoid Colab OOM (SIGKILL: 9).
+    ds = ds.cast_column("image", HFImage(decode=False))
+    return ds.shuffle(seed=seed, buffer_size=max(1, int(buffer_size)))
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -704,48 +744,49 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     extra_holdout = [g.strip() for g in args.holdout_generators.split(",") if g.strip()]
 
-    train_iter = stream_openfake_split(
+    # Construct each HF streaming split lazily one at a time so only one shuffle buffer lives in RAM.
+    train_factory = lambda: stream_openfake_split(
         args.repo_id,
         hf_cfg.get("train_config", "core"),
         hf_cfg.get("train_split", "train"),
         seed=args.seed,
     )
-    val_iter = stream_openfake_split(
+    val_factory = lambda: stream_openfake_split(
         args.repo_id,
         hf_cfg.get("val_config", "core"),
         hf_cfg.get("val_split", "validation"),
         seed=args.seed + 1,
     )
-    heldout_gen_iter = stream_openfake_split(
+    heldout_gen_factory = lambda: stream_openfake_split(
         args.repo_id,
         hf_cfg.get("heldout_generators_config", "core"),
         hf_cfg.get("heldout_generators_split", "test"),
         seed=args.seed + 2,
     )
-    heldout_web_iter = stream_openfake_split(
+    heldout_web_factory = lambda: stream_openfake_split(
         args.repo_id,
         hf_cfg.get("heldout_web_config", "reddit"),
         hf_cfg.get("heldout_web_split", "test"),
         seed=args.seed + 3,
     )
-    civitai_iter = (
-        stream_openfake_split(
+    civitai_factory = (
+        (lambda: stream_openfake_split(
             args.repo_id,
             hf_cfg.get("civitai_train_config", "supplement_civitai"),
             hf_cfg.get("civitai_train_split", "train"),
             seed=args.seed + 4,
-        )
+        ))
         if args.include_civitai_train
         else None
     )
 
     report = curate_from_iterators(
         output_dir=args.output_dir,
-        train_iter=train_iter,
-        val_iter=val_iter,
-        heldout_gen_iter=heldout_gen_iter,
-        heldout_web_iter=heldout_web_iter,
-        civitai_train_iter=civitai_iter,
+        train_iter=train_factory,
+        val_iter=val_factory,
+        heldout_gen_iter=heldout_gen_factory,
+        heldout_web_iter=heldout_web_factory,
+        civitai_train_iter=civitai_factory,
         train_per_class=args.train_per_class,
         val_per_class=args.val_per_class,
         heldout_gen_per_class=args.heldout_gen_per_class,

@@ -269,3 +269,45 @@ def test_balanced_curation_passes_task7_audit_and_writes_manifests(tmp_path: Pat
         "curation_audit.json",
     ):
         assert (out_dir / fname).is_file(), f"Missing {fname}"
+
+
+def test_lazy_factory_and_un_decoded_image_bytes(tmp_path: Path):
+    from io import BytesIO
+
+    def _to_bytes_row(seed: int, label: str, model: str, row_id: str) -> dict:
+        buf = BytesIO()
+        _make_distinct_image(seed).save(buf, format="PNG")
+        return {
+            "image": {"bytes": buf.getvalue(), "path": None},
+            "label": label,
+            "model": model,
+            "row_id": row_id,
+            "image_sha256": "",
+            "type": "image",
+            "release_date": "2026-01",
+        }
+
+    called_order: list[str] = []
+
+    def _make_factory(name: str, rows: list[dict]):
+        def _factory():
+            called_order.append(name)
+            return iter(rows)
+        return _factory
+
+    report = curate_from_iterators(
+        output_dir=tmp_path / "staged_lazy",
+        train_iter=_make_factory("train", [_to_bytes_row(1, "real", "laion", "tr_r0"), _to_bytes_row(2, "fake", "sdxl", "tr_f0")]),
+        val_iter=_make_factory("val", [_to_bytes_row(10, "real", "laion", "v_r0"), _to_bytes_row(11, "fake", "sdxl", "v_f0")]),
+        heldout_gen_iter=_make_factory("heldout_gen", [_to_bytes_row(20, "real", "imagenet", "hg_r0"), _to_bytes_row(21, "fake", "midjourney-7", "hg_f0")]),
+        heldout_web_iter=_make_factory("heldout_web", [_to_bytes_row(30, "real", "reddit", "hw_r0"), _to_bytes_row(31, "fake", "reddit", "hw_f0")]),
+        train_per_class=1,
+        val_per_class=1,
+        heldout_gen_per_class=1,
+        heldout_web_per_class=1,
+        repo_root=tmp_path,
+        cfg=_minimal_cfg(tmp_path),
+    )
+
+    assert report["status"] == "PASS"
+    assert called_order == ["heldout_gen", "heldout_web", "val", "train"]

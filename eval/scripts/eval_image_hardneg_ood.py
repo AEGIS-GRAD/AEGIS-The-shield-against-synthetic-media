@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import hashlib
 import json
 import sys
@@ -556,15 +557,33 @@ def evaluate_before_after(
     hg_clean_records: List[Dict[str, Any]] = []
 
     # Score val_clean first so we can fit v2.1.0 calibrator before writing final calibrated probs.
+    # Process images in chunks of `batch_size` to avoid holding all perturbed PIL images in RAM.
     temp_slice_outputs: Dict[str, Tuple[List[Dict[str, Any]], List[float], List[float]]] = {}
+    chunk_sz = max(1, int(batch_size))
     for split_name, slice_name, rows, pert, strength in slice_plan:
-        imgs: List[Image.Image] = []
-        for idx, rec in enumerate(rows):
-            with Image.open(rec["path"]) as im:
-                imgs.append(_apply_perturbation(im.convert("RGB"), pert, strength, seed=seed + idx))
-        b_probs = base_fn(imgs)
-        f_probs = ft_fn(imgs)
+        b_probs: List[float] = []
+        f_probs: List[float] = []
+        for start in range(0, len(rows), chunk_sz):
+            batch_rows = rows[start : start + chunk_sz]
+            imgs: List[Image.Image] = []
+            try:
+                for offset, rec in enumerate(batch_rows):
+                    with Image.open(rec["path"]) as im:
+                        imgs.append(
+                            _apply_perturbation(im.convert("RGB"), pert, strength, seed=seed + start + offset)
+                        )
+                b_probs.extend(base_fn(imgs))
+                f_probs.extend(ft_fn(imgs))
+            finally:
+                for im in imgs:
+                    try:
+                        im.close()
+                    except Exception:
+                        pass
+                imgs.clear()
         temp_slice_outputs[slice_name] = (rows, b_probs, f_probs)
+        print(f"[eval] scored {slice_name} (n={len(rows)})", flush=True)
+        gc.collect()
         if slice_name == "val_clean":
             val_labels_list = [int(r["label"]) for r in rows]
             val_ft_probs = list(f_probs)
