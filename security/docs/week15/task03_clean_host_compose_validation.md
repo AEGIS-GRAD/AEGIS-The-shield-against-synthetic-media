@@ -7,8 +7,17 @@
 
 ## Status: NOT COMPLETE. The stack has not been run on a clean host yet
 
-The laptop used has no Docker (neither Windows nor its WSL Ubuntu). The findings below come from reading the code and from
-running the setup scripts without Docker. No first-run result or startup time is claimed.
+The laptop used has no Docker and too little free disk for it (28 GB on E:, 11 GB on C:; the Python downloads alone are
+4.3 GB before Docker unpacks them). The run is therefore set up for a fresh GitHub machine:
+[`clean-host-validation.yml`](../../../.github/workflows/clean-host-validation.yml) runs
+[`clean_host_validation.py`](../../tests/clean_host_validation.py), which executes the README's own command blocks and
+times every step. It starts when the pull request is opened. Copy its result table here afterwards.
+
+The findings below come from reading the code and from running the setup scripts without Docker. No first-run result or
+startup time is claimed.
+
+Limits of that machine: GitHub preinstalls tools besides Docker, and Git has already cloned the repository. The run fails
+if `.env` exists, and it prints the cached images at the start.
 
 | Check | Prod | `--profile live` |
 |---|---|---|
