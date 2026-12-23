@@ -175,6 +175,21 @@ hardneg:
       jpeg_qualities: [30, 45, 65]
       match_real_to_fake_ratio: 1.0
       max_side: 1024
+    hf_streaming:
+      repo_id: "ComplexDataLab/OpenFake"
+      train_config: "core"
+      train_split: "train"
+      val_config: "core"
+      val_split: "validation"
+      heldout_generators_config: "core"
+      heldout_generators_split: "test"
+      heldout_web_config: "reddit"
+      heldout_web_split: "test"
+      civitai_train_config: "supplement_civitai"
+      civitai_train_split: "train"
+      # Disjoint on-the-fly training augmentations for finetune_hardneg.py
+      train_jpeg_qualities: [30, 45, 65, 82]
+      train_resize_scales: [0.35, 0.60, 0.85]
     quotas:
       web_fake_max: 300
       matched_real_max: 300
@@ -185,6 +200,7 @@ hardneg:
         - "eval/data/image_eval/manifest.csv"
         - "eval/data/robustness/image_manifest.json"
         - "eval/datasets/hard_negatives/hard_negatives_manifest.csv"
+        - "eval/manifests/image_gate_subset.jsonl"
       dirs:
         - "eval/data/image_eval"
         - "eval/data/robustness/images"
