@@ -107,6 +107,8 @@ MAX_STREAMS_PER_IP = int(os.environ.get("AEGIS_MAX_STREAMS_PER_IP", "5"))
 STREAM_IDLE_TIMEOUT = float(os.environ.get("AEGIS_STREAM_IDLE_TIMEOUT", "10.0"))
 MAX_STREAM_FPS = float(os.environ.get("AEGIS_MAX_STREAM_FPS", "60.0"))
 BURST_CAPACITY = float(os.environ.get("AEGIS_STREAM_BURST_CAPACITY", "30.0"))
+# Nominal camera frame rate for the timestamp check; docker-compose sets it to the bridge's rate.
+STREAM_EXPECTED_FPS = float(os.environ.get("AEGIS_STREAM_EXPECTED_FPS", "30.0"))
 
 # PRNU Hardware Fingerprinting Parameters
 PRNU_PCE_THRESHOLD = float(os.environ.get("AEGIS_PRNU_PCE_THRESHOLD", "50.0"))
@@ -368,7 +370,7 @@ async def handle_camera_stream(reader: asyncio.StreamReader, writer: asyncio.Str
     print(f"\n[+] SECURE CONNECTION: {camera_id} ({stream_id}) authenticated via mTLS.")
 
     # Initialize validators and DoS rate limiter for this stream
-    stream_validator = StreamValidator(fps=30)
+    stream_validator = StreamValidator(fps=STREAM_EXPECTED_FPS)
     # Session binding (Week 11 Task 6): fresh nonce -> session-bound chain genesis,
     # plus absolute-clock checks, so a recording from another session cannot replay.
     session_genesis_hash = None

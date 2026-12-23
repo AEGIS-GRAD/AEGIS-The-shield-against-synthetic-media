@@ -99,6 +99,22 @@ def analyze_sample() -> str:
     return f"verdict {result.get('aggregated_verdict')}, detectors {result.get('detectors_called')}"
 
 
+def live_camera_verified(window_s: int = 40, limit_s: int = 240) -> str:
+    """The genuine demo camera must stream for a whole window without the gateway raising an alarm."""
+    start = time.monotonic()
+    while True:
+        time.sleep(window_s)
+        log = subprocess.run(["docker", "compose", "--profile", "live", "logs", "--no-color", "--since", f"{window_s}s",
+                              "ingestion", "rtsp_bridge"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        alarms = [ln.split("|", 1)[-1].strip() for ln in log.splitlines()
+                  if re.search(r"INTEGRITY COMPROMISED|^[^|]*\|\s+->|SEVERING|interrupted", ln)]
+        batches = log.count("Streamed frame seq=")
+        if batches >= 5 and not alarms:
+            return f"{window_s} s without an alarm, at least {batches * 30 - 30} frames, after {time.monotonic() - start:.0f} s"
+        expect(time.monotonic() - start < limit_s,
+               f"genuine camera not accepted: {batches} batches of 30 frames, alarms {alarms[-4:]}, last lines {log.splitlines()[-3:]}")
+
+
 def inject_attack() -> str:
     body = json.dumps({"attack_type": "hash_chain_break", "camera_id": "camera-001", "frames": 30}).encode()
     code, raw = http("/api/live/inject", body)
@@ -140,6 +156,7 @@ def main() -> int:
         ("README 5: offline bundle verification", lambda: shell(blocks[4])),
         ("README 4: certificates and live profile", lambda: shell(blocks[3])),
         ("Live containers healthy", lambda: wait_healthy(live)),
+        ("Genuine live camera accepted", live_camera_verified),
         ("Injected attack", inject_attack),
     ]
     rows = []
@@ -155,7 +172,7 @@ def main() -> int:
 
     if not all(r["ok"] for r in rows):
         subprocess.run(["docker", "compose", *live, "ps", "-a"], cwd=ROOT)
-        subprocess.run(["docker", "compose", *live, "logs", "--no-color", "--tail", "60"], cwd=ROOT)
+        subprocess.run(["docker", "compose", *live, "logs", "--no-color", "--tail", "150"], cwd=ROOT)
     (ROOT / "clean_host_results.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
     table = ["| Step | Result | Seconds | Detail |", "|---|---|---|---|"] + [
         f"| {r['step']} | {'OK' if r['ok'] else 'FAILED'} | {r['seconds']} | "
