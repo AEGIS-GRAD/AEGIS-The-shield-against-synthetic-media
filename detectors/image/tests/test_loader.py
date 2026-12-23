@@ -25,16 +25,18 @@ def test_resolve_active_image_artifact_from_registry(monkeypatch):
     monkeypatch.delenv("COMMFOR_CALIBRATOR_PATH", raising=False)
     monkeypatch.setenv("AEGIS_USE_MODEL_REGISTRY", "1")
 
-    weights_file = Path(__file__).resolve().parents[1] / "weights" / "model.safetensors"
+    weights_file = Path(__file__).resolve().parents[1] / "weights" / "commfor_vit_s_hardneg_v1.1.safetensors"
     if not weights_file.is_file():
-        pytest.skip("Local Community Forensics weights not downloaded on this host.")
+        pytest.skip("Local hard-negative fine-tuned ViT-S weights not present on this host.")
 
     artifact = resolve_active_image_artifact()
     assert artifact["source"] == "model_registry"
-    assert artifact["registry_entry_id"] == "image@1.0.0-commfor"
-    assert artifact["expected_sha256"] == COMMFOR_SAFETENSORS_SHA256
+    assert artifact["registry_entry_id"] == "image@1.1.0-hardneg-finetuned"
+    assert artifact["model_version"] == "commfor-vit-s-hardneg-v1.1-fp16"
+    assert artifact["expected_sha256"] == "2204630442e62d3fce28204f2b333354602956eef2da1734b18fcefad8664371"
     assert Path(artifact["checkpoint_path"]).resolve() == weights_file.resolve()
     assert artifact["calibrator_path"] is not None
+    assert artifact["calibrator_path"].replace("\\", "/").endswith("image_temperature_v2.1.0.json")
 
 
 def test_resolve_active_image_artifact_env_override(monkeypatch, tmp_path):

@@ -201,6 +201,7 @@ hardneg:
         - "eval/data/robustness/image_manifest.json"
         - "eval/datasets/hard_negatives/hard_negatives_manifest.csv"
         - "eval/manifests/image_gate_subset.jsonl"
+        - "eval/manifests/image_gate_subset_v2.jsonl"
       dirs:
         - "eval/data/image_eval"
         - "eval/data/robustness/images"

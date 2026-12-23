@@ -19,6 +19,13 @@
       "size_bytes": 87262324,
       "sha256": "b89f36275f3bf5e2b040eee36597a8f19db051bff9a473a9cf7b2466284fb387"
     },
+    "detectors/image/weights/commfor_vit_s_hardneg_v1.1.safetensors": {
+      "modality": "image",
+      "source_type": "tracked_git",
+      "format": "safetensors",
+      "size_bytes": 87261716,
+      "sha256": "2204630442e62d3fce28204f2b333354602956eef2da1734b18fcefad8664371"
+    },
     "detectors/text-detector/models/desklib-base/model.safetensors": {
       "modality": "text",
       "source_type": "huggingface_hub",
