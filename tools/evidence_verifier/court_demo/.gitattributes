@@ -1,0 +1,4 @@
+# Checksummed files: never let git rewrite line endings.
+bundles/** -text
+trust/** -text
+expected.json -text

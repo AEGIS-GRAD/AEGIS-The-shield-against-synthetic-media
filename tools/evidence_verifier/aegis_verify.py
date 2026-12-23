@@ -940,9 +940,13 @@ def _check_restated_artifacts(
             for line in md.splitlines():
                 if line.startswith("- **Final Verdict:** ") and line != f"- **Final Verdict:** **{locked_verdict}**":
                     return "report.md verdict diverges from locked evidence.json verdict", "report.md"
-                if line.startswith("- **Forensic Justification:** ") and line.rstrip() != (
-                    f"- **Forensic Justification:** {transcript.get('forensic_justification', '')}".rstrip()
-                ):
+            # Judge narratives may span several lines, so compare the whole text, not one line.
+            md = md.replace("\r\n", "\n")
+            locked = str(transcript.get("forensic_justification", "")).replace("\r\n", "\n").rstrip()
+            for m in re.finditer(r"^- \*\*Forensic Justification:\*\* ", md, re.M):
+                stated = md[m.end():]
+                rest = stated[len(locked):].lstrip(" ")
+                if not stated.startswith(locked) or (rest and not rest.startswith("\n")):
                     return "report.md forensic justification diverges from locked evidence.json", "report.md"
     return None
 

@@ -69,10 +69,16 @@ def compute_artifact_chain(
 
 
 def extract_flagged_timeline(
-    timeline: Optional[Dict[str, Any]],
+    timeline: Any,
     threshold: float = FLAG_THRESHOLD,
 ) -> Dict[str, Any]:
-    """Normalizes detector timeline payloads with explicit flagged-frame indices."""
+    """Normalizes detector timeline payloads with explicit flagged-frame indices.
+
+    Accepts the ``{"frame_scores": [...]}`` form and the bare list of timeline
+    points that the video-classifier service returns.
+    """
+    if isinstance(timeline, list):
+        timeline = {"frame_scores": timeline}
     if not isinstance(timeline, dict):
         return {"scores": [], "flagged_frames": [], "threshold": threshold}
     out = dict(timeline)
@@ -156,7 +162,7 @@ def render_court_report_html(
         )
         hm_cards.append(
             f"<div class='card'><div><strong>Frame {esc(str(idx))}</strong> "
-            f"(score={esc(str(hm.get('score', 'N/A')))})</div>"
+            f"(score={esc(str(hm.get('score', hm.get('fake_score', 'N/A'))))})</div>"
             f"<div><code>sha256:{esc(str(sha))}</code></div>{img_tag}</div>"
         )
     hm_html = "\n".join(hm_cards) if hm_cards else "<p>No Grad-CAM heatmap overlays attached.</p>"
