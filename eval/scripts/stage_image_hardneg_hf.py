@@ -28,10 +28,13 @@ import argparse
 import collections
 import copy
 import csv
+import ctypes
 import gc
 import json
+import random
 import shutil
 import sys
+import time
 import urllib.request
 from datetime import datetime, timezone
 from io import BytesIO
@@ -63,6 +66,42 @@ BLOCKED_EVAL_RESIZE_SCALES: frozenset[float] = frozenset({0.25, 0.4, 0.5, 0.75})
 _NON_GENERATOR_LABELS = frozenset({"", "real", "human", "original", "none", "unknown"})
 _TRIVIAL_DHASHES = frozenset({"0" * 16, "f" * 16})
 _OPENFAKE_LICENSE = "OpenFake HF dataset (research/non-commercial subsets — verify per generator)"
+_OPENFAKE_WANTED_COLUMNS: Tuple[str, ...] = (
+    "image",
+    "label",
+    "model",
+    "type",
+    "release_date",
+    "row_id",
+    "image_sha256",
+    "license",
+)
+
+
+def _release_memory() -> None:
+    """Release Python garbage, PyArrow memory pool buffers, and glibc heap arenas."""
+    gc.collect()
+    pa_mod = sys.modules.get("pyarrow")
+    if pa_mod is not None:
+        try:
+            pa_mod.default_memory_pool().release_unused()
+        except Exception:
+            pass
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except Exception:
+            pass
+
+
+def _rss_mb() -> Optional[float]:
+    """Return current process RSS in MB if psutil is available."""
+    try:
+        import psutil
+
+        return psutil.Process().memory_info().rss / 1e6
+    except Exception:
+        return None
 
 
 def validate_disjoint_augmentations(
@@ -367,16 +406,24 @@ def _collect_split(
                 seq_idx += 1
 
                 total_saved = counts[0] + counts[1]
-                if total_saved % 200 == 0:
-                    gc.collect()
+                if total_saved % 100 == 0:
+                    _release_memory()
+                    rss = _rss_mb()
+                    rss_str = f", rss={rss:.0f}MB" if rss is not None else ""
                     print(
                         f"[{split_name}] saved {total_saved}/{target_per_class * 2} "
-                        f"(real={counts[0]}, fake={counts[1]}, scanned={scanned})",
+                        f"(real={counts[0]}, fake={counts[1]}, scanned={scanned}{rss_str})",
                         flush=True,
                     )
         finally:
+            try:
+                close_fn = getattr(iterator, "close", None)
+                if callable(close_fn):
+                    close_fn()
+            except Exception:
+                pass
             del iterator
-            gc.collect()
+            _release_memory()
 
     print(
         f"[{split_name}] done: real={counts[0]}, fake={counts[1]}, rejects={dict(rejects)}",
@@ -694,6 +741,91 @@ def list_openfake_generators(repo_id: str = "ComplexDataLab/OpenFake", sample_le
     return summary
 
 
+def _resolve_openfake_shards(
+    repo_id: str,
+    config_name: str,
+    split_name: str,
+    fs: Any,
+) -> Tuple[List[str], Optional[str]]:
+    """Resolve Parquet shard paths for an OpenFake config/split via HfFileSystem."""
+    pattern = f"datasets/{repo_id}/{config_name}/{split_name}-*.parquet"
+    shards = sorted(fs.glob(pattern))
+    if shards:
+        return shards, None
+
+    encoded = urllib.request.quote(repo_id, safe="")
+    url = (
+        f"https://datasets-server.huggingface.co/parquet"
+        f"?dataset={encoded}&config={config_name}&split={split_name}"
+    )
+    fallback_shards: List[str] = []
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "aegis-openfake-curator/1.0"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        for entry in data.get("parquet_files", []):
+            if entry.get("config") == config_name and entry.get("split") == split_name:
+                filename = str(entry.get("filename") or "").strip()
+                if filename:
+                    fallback_shards.append(
+                        f"datasets/{repo_id}@refs/convert/parquet/{config_name}/{split_name}/{filename}"
+                    )
+    except Exception as exc:
+        raise RuntimeError(
+            f"Failed to discover Parquet shards for {repo_id} ({config_name}/{split_name}): {exc}"
+        ) from exc
+
+    if fallback_shards:
+        return sorted(fallback_shards), "refs/convert/parquet"
+
+    raise RuntimeError(f"No Parquet shards found for {repo_id} ({config_name}/{split_name})")
+
+
+def _iter_parquet_file_rows(
+    file_obj: Any,
+    seed: int,
+    max_row_groups: Optional[int] = None,
+    row_group_indices: Optional[Sequence[int]] = None,
+) -> Iterable[Dict[str, Any]]:
+    """Yield rows from one Parquet file reading strictly ONE row group at a time."""
+    import pyarrow.parquet as pq
+
+    pf = pq.ParquetFile(file_obj)
+    available = set(pf.schema_arrow.names)
+    wanted_cols = [c for c in _OPENFAKE_WANTED_COLUMNS if c in available]
+    if not wanted_cols:
+        return
+
+    rng = random.Random(seed)
+    if row_group_indices is not None:
+        rg_order = list(row_group_indices)
+    else:
+        rg_order = list(range(pf.metadata.num_row_groups))
+        rng.shuffle(rg_order)
+        if max_row_groups is not None:
+            rg_order = rg_order[: max(0, int(max_row_groups))]
+
+    for rg_idx in rg_order:
+        table = None
+        cols = None
+        try:
+            table = pf.read_row_group(rg_idx, columns=wanted_cols, use_threads=False)
+            num_rows = table.num_rows
+            if num_rows == 0:
+                continue
+            cols = {name: table.column(name) for name in wanted_cols}
+            row_indices = list(range(num_rows))
+            rng.shuffle(row_indices)
+            for idx in row_indices:
+                yield {name: col[idx].as_py() for name, col in cols.items()}
+        finally:
+            if cols is not None:
+                del cols
+            if table is not None:
+                del table
+            _release_memory()
+
+
 def stream_openfake_split(
     repo_id: str,
     config_name: str,
@@ -701,13 +833,87 @@ def stream_openfake_split(
     seed: int = 42,
     buffer_size: int = 64,
 ) -> Iterable[Dict[str, Any]]:
-    from datasets import Image as HFImage
-    from datasets import load_dataset
+    """Stream OpenFake Parquet shards via HfFileSystem, one row group in RAM at a time."""
+    del buffer_size  # Kept for backwards-compatible signature.
+    import pyarrow.parquet as pq
+    from huggingface_hub import HfFileSystem
 
-    ds = load_dataset(repo_id, config_name, split=split_name, streaming=True)
-    # Keep images as compressed raw bytes in the shuffle buffer to avoid Colab OOM (SIGKILL: 9).
-    ds = ds.cast_column("image", HFImage(decode=False))
-    return ds.shuffle(seed=seed, buffer_size=max(1, int(buffer_size)))
+    fs = HfFileSystem()
+    shards, revision_note = _resolve_openfake_shards(repo_id, config_name, split_name, fs)
+    rng = random.Random(seed)
+    shard_order = list(shards)
+    rng.shuffle(shard_order)
+
+    rgs_per_shard = 4 if len(shard_order) >= 20 else 12
+    rev_str = f" via {revision_note}" if revision_note else ""
+    print(
+        f"[stream] {repo_id}:{config_name}/{split_name} -> {len(shard_order)} shards{rev_str} "
+        f"(pass1={rgs_per_shard} rgs/shard)",
+        flush=True,
+    )
+
+    def _open_and_iter_shard(
+        shard_path: str,
+        shard_seed: int,
+        rg_slice: Optional[Tuple[Optional[int], Optional[int]]],
+    ) -> Iterable[Dict[str, Any]]:
+        last_exc: Optional[BaseException] = None
+        for attempt in range(3):
+            file_obj = None
+            try:
+                file_obj = fs.open(shard_path, "rb", block_size=2 * 1024 * 1024)
+                pf_meta = pq.ParquetFile(file_obj).metadata
+                num_rgs = pf_meta.num_row_groups
+                rg_rng = random.Random(shard_seed)
+                rg_order = list(range(num_rgs))
+                rg_rng.shuffle(rg_order)
+                start_i, end_i = rg_slice if rg_slice is not None else (None, None)
+                selected = rg_order[start_i:end_i]
+                if not selected:
+                    return
+                yield from _iter_parquet_file_rows(
+                    file_obj,
+                    seed=shard_seed,
+                    row_group_indices=selected,
+                )
+                return
+            except GeneratorExit:
+                raise
+            except Exception as exc:
+                last_exc = exc
+                if attempt < 2:
+                    wait_s = 2 * (attempt + 1)
+                    print(
+                        f"[stream] retry {attempt + 1}/2 on {shard_path.rsplit('/', 1)[-1]} "
+                        f"after error: {exc} (sleep {wait_s}s)",
+                        flush=True,
+                    )
+                    time.sleep(wait_s)
+            finally:
+                if file_obj is not None:
+                    try:
+                        file_obj.close()
+                    except Exception:
+                        pass
+                _release_memory()
+        if last_exc is not None:
+            raise last_exc
+
+    # Pass 1: sample a few shuffled row groups per shard for cross-shard diversity.
+    for shard_idx, shard_path in enumerate(shard_order):
+        yield from _open_and_iter_shard(
+            shard_path,
+            shard_seed=seed * 10007 + shard_idx,
+            rg_slice=(0, rgs_per_shard),
+        )
+
+    # Pass 2: visit remaining row groups only if pass 1 did not satisfy the split quota.
+    for shard_idx, shard_path in enumerate(shard_order):
+        yield from _open_and_iter_shard(
+            shard_path,
+            shard_seed=seed * 10007 + shard_idx,
+            rg_slice=(rgs_per_shard, None),
+        )
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

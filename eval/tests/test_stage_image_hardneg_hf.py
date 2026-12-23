@@ -311,3 +311,123 @@ def test_lazy_factory_and_un_decoded_image_bytes(tmp_path: Path):
 
     assert report["status"] == "PASS"
     assert called_order == ["heldout_gen", "heldout_web", "val", "train"]
+
+
+def test_iter_parquet_file_rows_low_ram_and_early_exit(tmp_path: Path):
+    from io import BytesIO
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from eval.scripts.stage_image_hardneg_hf import _iter_parquet_file_rows
+
+    def _png_bytes(seed: int) -> bytes:
+        buf = BytesIO()
+        _make_distinct_image(seed).save(buf, format="PNG")
+        return buf.getvalue()
+
+    img_struct_type = pa.struct([("bytes", pa.binary()), ("path", pa.string())])
+    schema = pa.schema(
+        [
+            ("image", img_struct_type),
+            ("prompt", pa.string()),
+            ("label", pa.string()),
+            ("model", pa.string()),
+            ("type", pa.string()),
+            ("release_date", pa.string()),
+            ("row_id", pa.string()),
+            ("image_sha256", pa.string()),
+        ]
+    )
+
+    parquet_path = tmp_path / "openfake_sample.parquet"
+    batches = [
+        [
+            {"image": {"bytes": _png_bytes(1), "path": None}, "prompt": "p1", "label": "real", "model": "laion", "type": "image", "release_date": "2026-01", "row_id": "r1", "image_sha256": ""},
+            {"image": {"bytes": _png_bytes(2), "path": None}, "prompt": "p2", "label": "fake", "model": "sdxl", "type": "image", "release_date": "2026-01", "row_id": "f1", "image_sha256": ""},
+            {"image": {"bytes": _png_bytes(3), "path": None}, "prompt": "p3", "label": "real", "model": "pexels", "type": "image", "release_date": "2026-01", "row_id": "r2", "image_sha256": ""},
+        ],
+        [
+            {"image": {"bytes": _png_bytes(4), "path": None}, "prompt": "p4", "label": "fake", "model": "flux.1-dev", "type": "image", "release_date": "2026-01", "row_id": "f2", "image_sha256": ""},
+            {"image": {"bytes": _png_bytes(5), "path": None}, "prompt": "p5", "label": "real", "model": "laion", "type": "image", "release_date": "2026-01", "row_id": "r3", "image_sha256": ""},
+            {"image": {"bytes": _png_bytes(6), "path": None}, "prompt": "p6", "label": "fake", "model": "sd-3.5", "type": "image", "release_date": "2026-01", "row_id": "f3", "image_sha256": ""},
+        ],
+    ]
+
+    with pq.ParquetWriter(parquet_path, schema) as writer:
+        for batch_rows in batches:
+            writer.write_table(pa.Table.from_pylist(batch_rows, schema=schema))
+
+    # Measure PyArrow pool baseline after ParquetWriter (mimalloc retains a static 64-byte buffer).
+    baseline_alloc = pa.default_memory_pool().bytes_allocated()
+
+    # Deterministic ordering for the same seed and unused 'prompt' column skipped.
+    with open(parquet_path, "rb") as fh1, open(parquet_path, "rb") as fh2:
+        rows_a = list(_iter_parquet_file_rows(fh1, seed=123))
+        rows_b = list(_iter_parquet_file_rows(fh2, seed=123))
+    assert [r["row_id"] for r in rows_a] == [r["row_id"] for r in rows_b]
+    assert len(rows_a) == 6
+    assert "prompt" not in rows_a[0]
+    assert isinstance(rows_a[0]["image"]["bytes"], bytes)
+
+    # Early break mid-row-group must release PyArrow memory pool allocations cleanly.
+    with open(parquet_path, "rb") as fh:
+        gen = _iter_parquet_file_rows(fh, seed=7)
+        first = next(gen)
+        assert first["row_id"] in {"r1", "f1", "r2", "f2", "r3", "f3"}
+        gen.close()
+    assert pa.default_memory_pool().bytes_allocated() == baseline_alloc
+
+    # End-to-end integration with curate_from_iterators.
+    def _pq_factory(path: Path, seed: int, label_override: str | None = None, model_override: str | None = None):
+        def _factory():
+            with open(path, "rb") as fh:
+                for row in _iter_parquet_file_rows(fh, seed=seed):
+                    if label_override is not None:
+                        row["label"] = label_override
+                    if model_override is not None:
+                        row["model"] = model_override
+                    yield row
+        return _factory
+
+    # Build separate tiny parquet files per split so hashes/ids don't collide across splits.
+    def _write_split_pq(name: str, items: list[dict]) -> Path:
+        p = tmp_path / f"{name}.parquet"
+        with pq.ParquetWriter(p, schema) as w:
+            w.write_table(pa.Table.from_pylist(items, schema=schema))
+        return p
+
+    def _item(seed: int, label: str, model: str, rid: str) -> dict:
+        return {
+            "image": {"bytes": _png_bytes(seed), "path": None},
+            "prompt": "unused",
+            "label": label,
+            "model": model,
+            "type": "image",
+            "release_date": "2026-01",
+            "row_id": rid,
+            "image_sha256": "",
+        }
+
+    p_tr = _write_split_pq("tr", [_item(10, "real", "laion", "tr_r0"), _item(11, "fake", "sdxl", "tr_f0")])
+    p_va = _write_split_pq("va", [_item(20, "real", "pexels", "va_r0"), _item(21, "fake", "flux.1-dev", "va_f0")])
+    p_hg = _write_split_pq("hg", [_item(30, "real", "imagenet", "hg_r0"), _item(31, "fake", "midjourney-7", "hg_f0")])
+    p_hw = _write_split_pq("hw", [_item(40, "real", "reddit", "hw_r0"), _item(41, "fake", "reddit", "hw_f0")])
+
+    report = curate_from_iterators(
+        output_dir=tmp_path / "staged_pq",
+        train_iter=_pq_factory(p_tr, seed=1),
+        val_iter=_pq_factory(p_va, seed=2),
+        heldout_gen_iter=_pq_factory(p_hg, seed=3),
+        heldout_web_iter=_pq_factory(p_hw, seed=4),
+        train_per_class=1,
+        val_per_class=1,
+        heldout_gen_per_class=1,
+        heldout_web_per_class=1,
+        repo_root=tmp_path,
+        cfg=_minimal_cfg(tmp_path),
+    )
+    assert report["status"] == "PASS"
+    assert report["cross_split_audit"]["whole_generator_disjoint"] is True
+    assert pa.default_memory_pool().bytes_allocated() == baseline_alloc
+
