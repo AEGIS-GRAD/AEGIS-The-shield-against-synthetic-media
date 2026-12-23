@@ -10,9 +10,10 @@
     },
     "image": {
       "modality": "image",
-      "manifest_path": "eval/manifests/image_gate_subset.jsonl",
-      "manifest_sha256": "f744935b488344262476869d6661fea10fc7f77038d3577bfd60c34d943af43c",
-      "n_samples": 8
+      "manifest_path": "eval/manifests/image_gate_subset_v2.jsonl",
+      "manifest_sha256": "ff4113c1fd508771da309dfeecc07839706ec6c16984111b64472d607df2a74b",
+      "n_samples": 32,
+      "legacy_manifest_note": "Replaced eval/manifests/image_gate_subset.jsonl (N=8) after C2PA audit revealed web/public/subject.jpg and web/public/cctv.jpg carry embedded OpenAI gpt-image trainedAlgorithmicMedia provenance signatures despite label=0. Legacy manifest is preserved untouched on disk."
     },
     "detector_text": {
       "modality": "text",

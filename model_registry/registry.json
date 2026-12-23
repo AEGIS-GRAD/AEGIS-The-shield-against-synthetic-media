@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-21T20:40:06.480924+00:00",
+  "updated_at": "2026-12-23T20:53:22.988781+00:00",
   "active": {
-    "image": "image@1.0.0-commfor",
+    "image": "image@1.1.0-hardneg-finetuned",
     "detector_text": "detector_text@1.0.0-asis",
     "video-classifier": "video-classifier@2.1.0-hardneg-finetuned",
     "aasist": "aasist@1.0.0-asvspoof19"
@@ -14,7 +14,7 @@
       "modality": "image",
       "version": "1.0.0-commfor",
       "model_version": "commfor-model-384-fp16",
-      "status": "active",
+      "status": "archived",
       "description": "Community Forensics ViT-Small (384x384, fp16) baseline image forgery detector.",
       "checkpoint": {
         "path": "detectors/image/weights/model.safetensors",
@@ -558,6 +558,76 @@
         "preprocessing": "shared/video_preprocessing.py (1.3x margin, INTER_AREA 256->224)"
       },
       "registered_at": "2026-12-20T21:24:28.841868+00:00"
+    },
+    "image@1.1.0-hardneg-finetuned": {
+      "entry_id": "image@1.1.0-hardneg-finetuned",
+      "detector_name": "image",
+      "modality": "image",
+      "version": "1.1.0-hardneg-finetuned",
+      "model_version": "commfor-vit-s-hardneg-v1.1-fp16",
+      "status": "active",
+      "description": "Community Forensics ViT-Small (384x384) fine-tuned on OpenFake web/JPEG hard negatives with symmetric disjoint augmentations and whole-generator holdout (Reddit clean AUC 0.6744->0.7989, recall@0.5 17.33%->52.67%, Reddit JPEG-25 AUC 0.4609->0.6917, held-out 18-generator AUC 0.9143->0.9590, clean val AUC 0.9279->0.9775).",
+      "checkpoint": {
+        "path": "detectors/image/weights/commfor_vit_s_hardneg_v1.1.safetensors",
+        "format": "safetensors",
+        "sha256": "2204630442e62d3fce28204f2b333354602956eef2da1734b18fcefad8664371",
+        "size_bytes": 87261716,
+        "source_type": "tracked_git",
+        "base_hf_repo": "OwensLab/commfor-model-384",
+        "base_hf_revision": "6076002bf0d9dd37537f965ee2f06f826c333b61",
+        "load_config": {
+          "use_fp16": true,
+          "input_size": 384
+        }
+      },
+      "calibration": {
+        "path": "eval/calibration/checkpoints/v2/image_temperature_v2.1.0.json",
+        "sha256": "b19aa108ed73957b279307b132d1d01b148eaaece6e2ec113d203a1e2a66fc34",
+        "calibrator_type": "temperature",
+        "preferred_method": "temperature",
+        "version": "2.1.0",
+        "source": "heldout_real",
+        "checkpoint_sha256": "2204630442e62d3fce28204f2b333354602956eef2da1734b18fcefad8664371",
+        "uncalibrated_ece": 0.0336,
+        "calibrated_ece": 0.031,
+        "n_samples": 500,
+        "fitted_at": "2026-12-23T20:33:57.455796+00:00"
+      },
+      "manifest_path": "capability_manifests/image.json",
+      "budgets": {
+        "max_avg_latency_ms": 150.0,
+        "max_p95_latency_ms": 250.0,
+        "max_vram_mb": 4096.0,
+        "max_ram_mb": 4096.0,
+        "cpu_max_avg_latency_ms": 2500.0,
+        "cpu_max_p95_latency_ms": 4000.0
+      },
+      "regression_policy": {
+        "eval_manifest": "eval/manifests/image_gate_subset_v2.jsonl",
+        "min_auroc": 0.9,
+        "max_auroc_drop": 0.03,
+        "min_accuracy": 0.8,
+        "max_accuracy_drop": 0.03
+      },
+      "measured_metrics": {
+        "n_samples": 32,
+        "auroc": 0.9609,
+        "calibrated_auroc": 0.9609,
+        "accuracy": 0.8438,
+        "precision": 0.9231,
+        "recall": 0.75,
+        "f1": 0.8276,
+        "tpr_at_1pct_fpr": 0.625,
+        "uncalibrated_ece": 0.1319,
+        "calibrated_ece": 0.1419,
+        "device": "cpu",
+        "avg_latency_ms": 392.3,
+        "p95_latency_ms": 466.27,
+        "peak_ram_mb": 1196.82,
+        "peak_vram_mb": null,
+        "eval_manifest": "eval/manifests/image_gate_subset_v2.jsonl"
+      },
+      "registered_at": "2026-12-23T20:51:36.805459+00:00"
     }
   },
   "promotion_history": [
@@ -1243,6 +1313,138 @@
         "all_verified": true
       },
       "manifest_snapshot": null
+    },
+    {
+      "timestamp": "2026-12-23T20:51:37.248134+00:00",
+      "action": "register",
+      "detector_name": "image",
+      "from_entry_id": "image@1.0.0-commfor",
+      "to_entry_id": "image@1.1.0-hardneg-finetuned",
+      "gate_passed": null,
+      "reason": "Task 6 (M3-L11): register hard-negative fine-tuned ViT-Small image detector with C2PA-audited N=32 gate manifest (min_accuracy=0.80 approved)",
+      "gate_summary": null
+    },
+    {
+      "timestamp": "2026-12-23T20:52:10.621293+00:00",
+      "action": "promote",
+      "detector_name": "image",
+      "from_entry_id": "image@1.0.0-commfor",
+      "to_entry_id": "image@1.1.0-hardneg-finetuned",
+      "gate_passed": true,
+      "reason": "Task 6 (M3-L11): initial 5-check PromotionGate activation on C2PA-audited N=32 manifest",
+      "gate_summary": {
+        "passed_checks": 5,
+        "total_checks": 5,
+        "failed_checks": [],
+        "auroc": 0.9609,
+        "accuracy": 0.8438,
+        "avg_latency_ms": 442.36,
+        "p95_latency_ms": 533.57,
+        "device": "cpu"
+      },
+      "manifest_snapshot": {
+        "version": "commfor-model-384-fp16",
+        "description": "Community Forensics (OwensLab/commfor-model-384). Backbone: ViT-Small (vit_small_patch16_384). Training data: 2.7M synthetic images from thousands of community generators + OpenFake subset. License: MIT. Evidence signals: FFT upsampling grid anomaly + EXIF consistency.",
+        "performance": {
+          "avg_latency_ms": 22.93,
+          "p95_latency_ms": 35.99,
+          "avg_ram_usage_mb": 1502.31,
+          "avg_vram_usage_mb": 143.5,
+          "measured_on": "PromotionGate (CUDA) on eval/manifests/image_gate_subset.jsonl (N=8, AUROC=1.0)"
+        },
+        "calibration": {
+          "modality": "image",
+          "preferred_method": "temperature",
+          "checkpoint": "eval/calibration/checkpoints/v2/image_temperature_v2.0.0.json",
+          "version": "2.0.0"
+        },
+        "model_metadata": {
+          "registry_entry_id": "image@1.0.0-commfor",
+          "checkpoint_sha256": "b89f36275f3bf5e2b040eee36597a8f19db051bff9a473a9cf7b2466284fb387"
+        },
+        "registry_entry_id": "image@1.0.0-commfor"
+      },
+      "release_tag": "m4-w4-model-freeze-v1.1-rc1"
+    },
+    {
+      "timestamp": "2026-12-23T20:52:25.527011+00:00",
+      "action": "rollback",
+      "detector_name": "image",
+      "from_entry_id": "image@1.1.0-hardneg-finetuned",
+      "to_entry_id": "image@1.0.0-commfor",
+      "gate_passed": null,
+      "reason": "Task 6 rollback rehearsal: restore image@1.0.0-commfor baseline",
+      "gate_summary": null
+    },
+    {
+      "timestamp": "2026-12-23T20:53:09.256239+00:00",
+      "action": "promote",
+      "detector_name": "image",
+      "from_entry_id": "image@1.0.0-commfor",
+      "to_entry_id": "image@1.1.0-hardneg-finetuned",
+      "gate_passed": true,
+      "reason": "Task 6 (M3-L11): roll-forward gate-approved hard-negative ViT-S under release tag m4-w4-model-freeze-v1.1",
+      "gate_summary": {
+        "passed_checks": 5,
+        "total_checks": 5,
+        "failed_checks": [],
+        "auroc": 0.9609,
+        "accuracy": 0.8438,
+        "avg_latency_ms": 392.3,
+        "p95_latency_ms": 466.27,
+        "device": "cpu"
+      },
+      "manifest_snapshot": {
+        "version": "commfor-model-384-fp16",
+        "description": "Community Forensics (OwensLab/commfor-model-384). Backbone: ViT-Small (vit_small_patch16_384). Training data: 2.7M synthetic images from thousands of community generators + OpenFake subset. License: MIT. Evidence signals: FFT upsampling grid anomaly + EXIF consistency.",
+        "performance": {
+          "avg_latency_ms": 22.93,
+          "p95_latency_ms": 35.99,
+          "avg_ram_usage_mb": 1502.31,
+          "avg_vram_usage_mb": 143.5,
+          "measured_on": "PromotionGate (CUDA) on eval/manifests/image_gate_subset.jsonl (N=8, AUROC=1.0)"
+        },
+        "calibration": {
+          "modality": "image",
+          "preferred_method": "temperature",
+          "checkpoint": "eval/calibration/checkpoints/v2/image_temperature_v2.0.0.json",
+          "version": "2.0.0"
+        },
+        "model_metadata": {
+          "registry_entry_id": "image@1.0.0-commfor",
+          "checkpoint_sha256": "b89f36275f3bf5e2b040eee36597a8f19db051bff9a473a9cf7b2466284fb387"
+        },
+        "registry_entry_id": "image@1.0.0-commfor"
+      },
+      "release_tag": "m4-w4-model-freeze-v1.1"
+    },
+    {
+      "timestamp": "2026-12-23T20:53:22.988781+00:00",
+      "action": "freeze",
+      "detector_name": "all",
+      "from_entry_id": null,
+      "to_entry_id": "m4-w4-model-freeze-v1.1",
+      "gate_passed": true,
+      "reason": "Task 6 (M3-L11): freeze updated model registry with gate-approved image@1.1.0-hardneg-finetuned and image@cal-2.1.0 after rollback rehearsal",
+      "gate_summary": {
+        "frozen_detectors": [
+          "aasist",
+          "detector_text",
+          "image",
+          "video-classifier"
+        ],
+        "frozen_calibrators": [
+          "aasist@cal-2.0.0",
+          "detector_text@cal-2.0.0",
+          "detector_text_lora@cal-2.0.0",
+          "image@cal-2.0.0",
+          "image@cal-2.1.0",
+          "video-classifier@cal-2.0.0",
+          "video-classifier@cal-2.1.0"
+        ],
+        "all_verified": true
+      },
+      "manifest_snapshot": null
     }
   ],
   "calibrators": {
@@ -1347,13 +1549,30 @@
       "uncalibrated_ece": 0.0959,
       "calibrated_ece": 0.053,
       "fitted_at": "2026-12-20T21:22:59.827768+00:00"
+    },
+    "image@cal-2.1.0": {
+      "calibrator_id": "image@cal-2.1.0",
+      "detector_name": "image",
+      "modality": "image",
+      "version": "2.1.0",
+      "method": "temperature",
+      "path": "eval/calibration/checkpoints/v2/image_temperature_v2.1.0.json",
+      "sha256": "b19aa108ed73957b279307b132d1d01b148eaaece6e2ec113d203a1e2a66fc34",
+      "source": "heldout_real",
+      "checkpoint_sha256": "2204630442e62d3fce28204f2b333354602956eef2da1734b18fcefad8664371",
+      "registry_entry_id": "image@1.1.0-hardneg-finetuned",
+      "n_samples": 500,
+      "eval_protocol": "heldout_val_split",
+      "uncalibrated_ece": 0.0336,
+      "calibrated_ece": 0.031,
+      "fitted_at": "2026-12-23T20:33:57.455796+00:00"
     }
   },
   "freeze": {
     "frozen": true,
-    "freeze_tag": "m4-w3-model-freeze-v1.0",
-    "frozen_at": "2026-12-21T20:40:06.480924+00:00",
-    "git_commit": "998175d",
+    "freeze_tag": "m4-w4-model-freeze-v1.1",
+    "frozen_at": "2026-12-23T20:53:22.988781+00:00",
+    "git_commit": "d3a773f",
     "policy": "No model or calibrator changes permitted without a full PromotionGate run and a new release tag.",
     "frozen_active": {
       "aasist": {
@@ -1389,20 +1608,20 @@
         "manifest_sha256": "b16d0039e89ebe34834cdb7ea191ee03ffaa371503fc71a641d20ec7d4e6b65c"
       },
       "image": {
-        "entry_id": "image@1.0.0-commfor",
+        "entry_id": "image@1.1.0-hardneg-finetuned",
         "detector_name": "image",
         "modality": "image",
-        "version": "1.0.0-commfor",
-        "model_version": "commfor-model-384-fp16",
-        "checkpoint_path": "detectors/image/weights/model.safetensors",
-        "checkpoint_sha256": "b89f36275f3bf5e2b040eee36597a8f19db051bff9a473a9cf7b2466284fb387",
+        "version": "1.1.0-hardneg-finetuned",
+        "model_version": "commfor-vit-s-hardneg-v1.1-fp16",
+        "checkpoint_path": "detectors/image/weights/commfor_vit_s_hardneg_v1.1.safetensors",
+        "checkpoint_sha256": "2204630442e62d3fce28204f2b333354602956eef2da1734b18fcefad8664371",
         "adapter_path": null,
         "adapter_sha256": null,
-        "calibration_path": "eval/calibration/checkpoints/v2/image_temperature_v2.0.0.json",
-        "calibration_sha256": "de3f2a7d130987c0adcf38cdbd3b91e4de2db246e3e45829984363b3029a20c4",
-        "calibration_version": "2.0.0",
+        "calibration_path": "eval/calibration/checkpoints/v2/image_temperature_v2.1.0.json",
+        "calibration_sha256": "b19aa108ed73957b279307b132d1d01b148eaaece6e2ec113d203a1e2a66fc34",
+        "calibration_version": "2.1.0",
         "manifest_path": "capability_manifests/image.json",
-        "manifest_sha256": "232bffcfb6f2f3b58261dc8424c4cc833d4c3ccc64c2d2f2e86f420028dd406b"
+        "manifest_sha256": "2dfacbf48eb51638d939b99978792f4231f7e1592b4983f1a943f83499cefb84"
       },
       "video-classifier": {
         "entry_id": "video-classifier@2.1.0-hardneg-finetuned",
@@ -1466,6 +1685,17 @@
         "source": "heldout_real",
         "registry_entry_id": "image@1.0.0-commfor"
       },
+      "image@cal-2.1.0": {
+        "calibrator_id": "image@cal-2.1.0",
+        "detector_name": "image",
+        "modality": "image",
+        "version": "2.1.0",
+        "method": "temperature",
+        "path": "eval/calibration/checkpoints/v2/image_temperature_v2.1.0.json",
+        "sha256": "b19aa108ed73957b279307b132d1d01b148eaaece6e2ec113d203a1e2a66fc34",
+        "source": "heldout_real",
+        "registry_entry_id": "image@1.1.0-hardneg-finetuned"
+      },
       "video-classifier@cal-2.0.0": {
         "calibrator_id": "video-classifier@cal-2.0.0",
         "detector_name": "video-classifier",
@@ -1490,8 +1720,8 @@
       }
     },
     "smoke_manifest_path": "eval/manifests/freeze_smoke_set.json",
-    "smoke_manifest_sha256": "d0ada0e7fee82b802b8b5b15416f917c8c86df7164f1b3a934faedac1446ad49",
-    "rehearsal_log_path": "eval/reports/model_freeze_rollback_rehearsal.json",
+    "smoke_manifest_sha256": "0c3d10af578bf0a12ad6f0894f592c8ebf44986228584a18e3f340ee69c5e4dc",
+    "rehearsal_log_path": "eval/reports/image_hardneg_promotion_rollback.json",
     "freeze_statement_path": "docs/MODEL_FREEZE_STATEMENT.md"
   }
 }
