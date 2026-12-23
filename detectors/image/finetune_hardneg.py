@@ -37,7 +37,6 @@ import torch.nn as nn
 import torchvision.transforms as T
 from PIL import Image, ImageFilter
 from safetensors.torch import load_file, save_file
-from sklearn.metrics import roc_auc_score, roc_curve
 from torch.utils.data import DataLoader, Dataset
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -289,6 +288,25 @@ class CSVImageDataset(Dataset):
         return tensor, torch.tensor([lab], dtype=torch.float32)
 
 
+def _roc_curve_and_auc(y: np.ndarray, p: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """Compute exact tie-aware ROC curve and trapezoidal AUC in pure NumPy."""
+    desc_idx = np.argsort(p, kind="mergesort")[::-1]
+    p_sorted = p[desc_idx]
+    y_sorted = y[desc_idx]
+    distinct_idx = np.where(np.diff(p_sorted))[0]
+    thr_idxs = np.r_[distinct_idx, y_sorted.size - 1]
+    tps = np.cumsum(y_sorted == 1)[thr_idxs].astype(np.float64)
+    fps = (1 + thr_idxs - tps).astype(np.float64)
+    thresholds = p_sorted[thr_idxs]
+    tps = np.r_[0.0, tps]
+    fps = np.r_[0.0, fps]
+    thresholds = np.r_[np.inf, thresholds]
+    tpr = tps / tps[-1]
+    fpr = fps / fps[-1]
+    auc = float(np.sum(np.diff(fpr) * (tpr[:-1] + tpr[1:]) * 0.5))
+    return fpr, tpr, thresholds, auc
+
+
 def compute_binary_metrics(y_true: Sequence[int], probs: Sequence[float]) -> Dict[str, float]:
     """Compute ROC-AUC, Recall @ 1% FPR, Recall/FPR @ 0.5, and balanced accuracy."""
     y = np.asarray(y_true, dtype=np.int64)
@@ -296,8 +314,7 @@ def compute_binary_metrics(y_true: Sequence[int], probs: Sequence[float]) -> Dic
     if len(y) == 0 or len(set(y.tolist())) < 2:
         raise ValueError("Need at least one sample of each class to compute binary metrics.")
 
-    auc = float(roc_auc_score(y, p))
-    fpr_arr, tpr_arr, thr_arr = roc_curve(y, p)
+    fpr_arr, tpr_arr, thr_arr, auc = _roc_curve_and_auc(y, p)
     valid_idx = np.where(fpr_arr <= 0.01)[0]
     best_i = int(valid_idx[-1]) if len(valid_idx) > 0 else 0
     rec_1pct = float(tpr_arr[best_i])
