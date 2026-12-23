@@ -32,7 +32,7 @@ It must end with `Result: ALL AS EXPECTED (8 bundles)`. Send the `confirmation_<
 ## Verify one bundle by hand, using only `aegis_verify.py`
 
 ```bash
-python aegis_verify.py bundles/genuine_video.zip --trusted-keys trust/trusted_keys.json --tsa-cert trust/tsa.pem --require-authenticity --require-court-bundle --require-timestamp --verbose
+python aegis_verify.py bundles/genuine_video.zip --trusted-keys trust/trusted_keys.json --tsa-cert trust/tsa.crt --require-authenticity --require-court-bundle --require-timestamp --verbose
 ```
 
 Exit code `0` is PASS and `1` is FAIL. Change the file name to try the others; a failure names the tampered file.

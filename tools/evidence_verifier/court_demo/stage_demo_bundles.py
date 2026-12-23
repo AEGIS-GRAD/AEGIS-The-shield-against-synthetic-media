@@ -11,7 +11,7 @@ Teammates do NOT need this script: they only need the README in this folder.
 
 Keys: the Ed25519 node key and the TSA key are created in a temporary folder and
 deleted when the script ends. Only the public halves (trust/trusted_keys.json and
-trust/tsa.pem) are kept. The HMAC layer uses the published development key on
+trust/tsa.crt) are kept. The HMAC layer uses the published development key on
 purpose, so no secret has to be shared to verify the demo; authenticity comes from
 the Ed25519 seal and the timestamp.
 
@@ -410,10 +410,10 @@ def stage(out: Path, checksums: Path, image_weights: Path, text_model: Path) -> 
             shutil.copyfile(z, bundles / z.name)
         keyring.export_trusted(trust / "trusted_keys.json")
         from cryptography.hazmat.primitives.serialization import Encoding
-        (trust / "tsa.pem").write_bytes(tsa.cert.public_bytes(Encoding.PEM))
+        (trust / "tsa.crt").write_bytes(tsa.cert.public_bytes(Encoding.PEM))
 
     (out / "expected.json").write_text(json.dumps({"bundles": entries}, indent=2) + "\n", encoding="utf-8", newline="\n")
-    listed = sorted(bundles.glob("*.zip")) + [trust / "trusted_keys.json", trust / "tsa.pem", out / "expected.json"]
+    listed = sorted(bundles.glob("*.zip")) + [trust / "trusted_keys.json", trust / "tsa.crt", out / "expected.json"]
     checksums.parent.mkdir(parents=True, exist_ok=True)
     checksums.write_text("".join(f"{_sha(p.read_bytes())}  {p.relative_to(out).as_posix()}\n" for p in listed),
                          encoding="utf-8", newline="\n")

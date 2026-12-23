@@ -57,7 +57,7 @@ def check_checksums(listing: Path) -> list:
     for path in (HERE / "bundles").glob("*.zip"):
         if f"bundles/{path.name}" not in listed:
             problems.append(f"bundles/{path.name}: not in the checksum list")
-    for rel in ("trust/trusted_keys.json", "trust/tsa.pem", "expected.json"):
+    for rel in ("trust/trusted_keys.json", "trust/tsa.crt", "expected.json"):
         if rel not in listed:
             problems.append(f"{rel}: not in the checksum list")
     return problems
@@ -66,7 +66,7 @@ def check_checksums(listing: Path) -> list:
 def verify(tool: Path, bundle: Path) -> tuple:
     cmd = [sys.executable, "-I", "-S", str(tool), str(bundle),
            "--trusted-keys", str(HERE / "trust" / "trusted_keys.json"),
-           "--tsa-cert", str(HERE / "trust" / "tsa.pem"),
+           "--tsa-cert", str(HERE / "trust" / "tsa.crt"),
            # An unset variable name, so a deployment key in the shell is never picked up.
            "--key-env", "AEGIS_COURT_DEMO_NO_KEY",
            "--require-authenticity", "--require-court-bundle", "--require-timestamp", "--json"]

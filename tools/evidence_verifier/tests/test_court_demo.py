@@ -63,10 +63,10 @@ def test_script_reports_a_swapped_bundle(handout):
 
 def test_script_reports_replaced_trust_anchors(handout):
     demo, run = handout
-    with open(demo / "trust" / "tsa.pem", "ab") as fh:
+    with open(demo / "trust" / "tsa.crt", "ab") as fh:
         fh.write(b"\n")
     proc = run()
-    assert proc.returncode == 1 and "trust/tsa.pem: checksum mismatch" in proc.stdout
+    assert proc.returncode == 1 and "trust/tsa.crt: checksum mismatch" in proc.stdout
 
 
 NARRATIVE = "ARBITRATION RULING (POLARITY_INVERSION): \nConflict between detectors. \nScore 0.46, UNCERTAIN."
