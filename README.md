@@ -43,22 +43,67 @@ See [docs/failure_notes.md](docs/failure_notes.md) for per-detector failure trac
 
 ## 🚀 Getting Started
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/user/AEGIS.git
-   cd AEGIS
-   ```
-2. Verify / download detector model weights:
-   ```bash
-   python scripts/setup_models.py
-   ```
-3. Start the entire system (all detector microservices, orchestrator, and web interface):
-   ```bash
-   docker compose up --build -d
-   ```
-4. Access the services:
-   - **Web Interface**: `http://localhost:3000`
-   - **Orchestrator API**: `http://localhost:8000`
-   - **API Gateway**: `http://localhost:8081`
-   - **Grafana Observability Dashboard**: `http://localhost:3001` (admin / admin)
+You need Git, Docker with Compose v2, and an internet connection for the first build. Nothing else has to be
+installed: the setup commands below run Python inside a container. They work in bash and PowerShell; run them from the repository root.
 
+### 1. Clone and create the secrets
+
+```bash
+git clone https://github.com/AEGIS-GRAD/AEGIS-The-shield-against-synthetic-media.git AEGIS
+cd AEGIS
+cp .env.example .env
+docker run --rm -v "${PWD}:/repo" -w /repo python:3.11.18-slim python -m security.forensics.secret_policy init --env-file .env
+```
+
+Do not skip this step: the default `prod` profile refuses to start with missing or placeholder secrets. Never commit `.env`.
+
+### 2. Download the model weights
+
+The image and text detector weights (about 1.8 GB) are not in Git:
+
+```bash
+docker run --rm -v "${PWD}:/repo" -w /repo python:3.11.18-slim sh -c "pip install -q huggingface_hub==0.36.2 && python scripts/setup_models.py"
+```
+
+Every model must be listed as `READY` or `DOWNLOADED`.
+
+### 3. Start the prod stack
+
+```bash
+docker compose up --build -d
+docker compose ps
+```
+
+| Service | Address |
+|---|---|
+| Web interface | `http://localhost:3000` |
+| API gateway (needs the `X-Internal-Token` header) | `http://localhost:8081` |
+| Grafana (user `admin`, password `GF_SECURITY_ADMIN_PASSWORD` from `.env`) | `http://localhost:3001` |
+| Prometheus | `http://localhost:9090` |
+
+The orchestrator and the detectors are not reachable from the host in this profile. For local development, publish their
+ports (`8000` to `8006`) with `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d`.
+
+### 4. Start the live camera profile
+
+The live gateway and the camera bridge share mTLS certificates. Create them **once**, before the first start; running this
+again replaces the certificate authority, and every camera then needs new certificates.
+
+```bash
+docker run --rm -v "${PWD}:/repo" -w /repo python:3.11.18-slim sh -c "pip install -q cryptography==50.0.2 && python security/transport/generate_certs.py"
+docker compose --profile live up --build -d
+```
+
+Check `http://localhost:8444/telemetry/health`, then open `http://localhost:3000/live`. The attack buttons on that page use
+the injection token created in step 1.
+
+### 5. Analyze a sample and verify its evidence offline
+
+1. In the web interface, analyze `web/public/sample_videos/deepfake_feed.mp4` and download the signed evidence bundle from its report.
+2. Save it in the repository root as `bundle.zip` and verify it with networking disabled:
+
+   ```bash
+   docker run --rm --network none --env-file .env -v "${PWD}:/repo:ro" -w /repo python:3.11.18-slim python tools/evidence_verifier/aegis_verify.py bundle.zip --verbose
+   ```
+
+To stop everything, run `docker compose --profile live down`. Evidence is kept in Docker volumes.

@@ -157,6 +157,8 @@ services:
       - "3000:3000"
     tmpfs:
       - /app/.next:rw,nosuid,size=256m,mode=1777
+      # Job history: without this every save fails on the read-only root, and signed bundles cannot be downloaded.
+      - /app/.jobs:rw,noexec,nosuid,size=32m,mode=1777
       - /tmp:rw,noexec,nosuid,size=64m,mode=1777
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
