@@ -1,0 +1,1625 @@
+{
+  "schema_version": "2.0",
+  "generated_at_utc": "2026-12-25T18:40:15.392977+00:00",
+  "total_runtime_seconds": 283.32,
+  "dataset": {
+    "manifest_path": "eval/data/multimodal_ablation_v2_set/manifest.json",
+    "n_total": 80,
+    "n_real": 35,
+    "n_fake": 45
+  },
+  "provenance": {
+    "video-classifier": {
+      "entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+      "model_version": "efficientnet-b0-df40-hardneg-v2.1",
+      "checkpoint_rel_path": "detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth",
+      "checkpoint_sha256": "726aead1aaa748a3e65c1f55e082096fea89a5c65019855a0a9bc0cf043e8a99",
+      "calibration_rel_path": "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.1.0.json",
+      "calibration_sha256": "2da87038744d1e76d415a382f01a18bcf67652fdf866a094615495194d34733f",
+      "calibration_version": "2.1.0"
+    },
+    "aasist": {
+      "entry_id": "aasist@1.0.0-asvspoof19",
+      "model_version": "aasist-v1.0",
+      "checkpoint_rel_path": "detectors/aasist/AASIST.pth",
+      "checkpoint_sha256": "51d2d9cf0738172f61e2a384ec50a54a55363240f67c971ed55a92435bc1a1c0",
+      "calibration_rel_path": "eval/calibration/checkpoints/v2/aasist_temperature_v2.0.0.json",
+      "calibration_sha256": "2add3dab06ca130e6e5aa4ddad0a10a9005c54d4dd741147997d19848a15c081",
+      "calibration_version": "2.0.0"
+    }
+  },
+  "manifest_weights": {
+    "video-classifier": 1.5,
+    "rppg": 0.45,
+    "syncnet": 1.2,
+    "aasist": 1.2
+  },
+  "rppg_gating": {
+    "measure_ungated_rppg": true,
+    "invalid_before_gating": 13,
+    "invalid_before_gating_rate": 0.1625,
+    "gated_skipped": 41,
+    "gated_skipped_rate": 0.5125,
+    "dispatched_after_gating": 39,
+    "invalid_after_gating": 0,
+    "invalid_after_gating_rate_of_total": 0.0,
+    "invalid_after_gating_rate_of_dispatched": 0.0,
+    "by_condition": {
+      "nominal": {
+        "n_total": 20,
+        "ungated_invalid": 0,
+        "gated_skipped": 1,
+        "post_gate_invalid": 0
+      },
+      "dubbed_audio": {
+        "n_total": 20,
+        "ungated_invalid": 0,
+        "gated_skipped": 0,
+        "post_gate_invalid": 0
+      },
+      "low_light": {
+        "n_total": 20,
+        "ungated_invalid": 5,
+        "gated_skipped": 20,
+        "post_gate_invalid": 0
+      },
+      "no_face": {
+        "n_total": 20,
+        "ungated_invalid": 8,
+        "gated_skipped": 20,
+        "post_gate_invalid": 0
+      }
+    }
+  },
+  "metrics": {
+    "overall": {
+      "C1_video_alone": {
+        "n_total": 80,
+        "n_fake": 45,
+        "n_real": 35,
+        "detection_rate_05": 0.5556,
+        "dr_05_ci95": [
+          0.4118,
+          0.6906
+        ],
+        "far_05": 0.4571,
+        "far_05_ci95": [
+          0.3047,
+          0.6181
+        ],
+        "detection_rate_065": 0.2667,
+        "far_065": 0.0571,
+        "auc": 0.5771,
+        "balanced_acc": 0.5492,
+        "uncertain_rate": 0.575,
+        "mean_latency_ms": 738.5,
+        "p95_latency_ms": 1638.6
+      },
+      "C2_video_rppg": {
+        "n_total": 80,
+        "n_fake": 45,
+        "n_real": 35,
+        "detection_rate_05": 0.6,
+        "dr_05_ci95": [
+          0.4545,
+          0.7298
+        ],
+        "far_05": 0.4857,
+        "far_05_ci95": [
+          0.3299,
+          0.6443
+        ],
+        "detection_rate_065": 0.2667,
+        "far_065": 0.0571,
+        "auc": 0.5803,
+        "balanced_acc": 0.5571,
+        "uncertain_rate": 0.575,
+        "mean_latency_ms": 1041.6,
+        "p95_latency_ms": 2343.3
+      },
+      "C3_video_syncnet": {
+        "n_total": 80,
+        "n_fake": 45,
+        "n_real": 35,
+        "detection_rate_05": 0.7333,
+        "dr_05_ci95": [
+          0.5896,
+          0.8404
+        ],
+        "far_05": 0.7143,
+        "far_05_ci95": [
+          0.5495,
+          0.8367
+        ],
+        "detection_rate_065": 0.3778,
+        "far_065": 0.1429,
+        "auc": 0.5937,
+        "balanced_acc": 0.5095,
+        "uncertain_rate": 0.625,
+        "mean_latency_ms": 1736.9,
+        "p95_latency_ms": 4288.6
+      },
+      "C4_video_audio": {
+        "n_total": 80,
+        "n_fake": 45,
+        "n_real": 35,
+        "detection_rate_05": 0.8,
+        "dr_05_ci95": [
+          0.6618,
+          0.891
+        ],
+        "far_05": 0.0571,
+        "far_05_ci95": [
+          0.0158,
+          0.1861
+        ],
+        "detection_rate_065": 0.6889,
+        "far_065": 0.0286,
+        "auc": 0.9302,
+        "balanced_acc": 0.8714,
+        "uncertain_rate": 0.1125,
+        "mean_latency_ms": 871.1,
+        "p95_latency_ms": 1773.8
+      },
+      "C5_video_rppg_syncnet": {
+        "n_total": 80,
+        "n_fake": 45,
+        "n_real": 35,
+        "detection_rate_05": 0.7333,
+        "dr_05_ci95": [
+          0.5896,
+          0.8404
+        ],
+        "far_05": 0.7143,
+        "far_05_ci95": [
+          0.5495,
+          0.8367
+        ],
+        "detection_rate_065": 0.3778,
+        "far_065": 0.1429,
+        "auc": 0.5956,
+        "balanced_acc": 0.5095,
+        "uncertain_rate": 0.6375,
+        "mean_latency_ms": 2040.0,
+        "p95_latency_ms": 4950.8
+      },
+      "C6_video_rppg_audio": {
+        "n_total": 80,
+        "n_fake": 45,
+        "n_real": 35,
+        "detection_rate_05": 0.8,
+        "dr_05_ci95": [
+          0.6618,
+          0.891
+        ],
+        "far_05": 0.0571,
+        "far_05_ci95": [
+          0.0158,
+          0.1861
+        ],
+        "detection_rate_065": 0.6889,
+        "far_065": 0.0286,
+        "auc": 0.9327,
+        "balanced_acc": 0.8714,
+        "uncertain_rate": 0.1375,
+        "mean_latency_ms": 1174.3,
+        "p95_latency_ms": 2463.9
+      },
+      "C7_video_syncnet_audio": {
+        "n_total": 80,
+        "n_fake": 45,
+        "n_real": 35,
+        "detection_rate_05": 0.8444,
+        "dr_05_ci95": [
+          0.7122,
+          0.9225
+        ],
+        "far_05": 0.0857,
+        "far_05_ci95": [
+          0.0296,
+          0.2238
+        ],
+        "detection_rate_065": 0.7333,
+        "far_065": 0.0571,
+        "auc": 0.9314,
+        "balanced_acc": 0.8794,
+        "uncertain_rate": 0.3,
+        "mean_latency_ms": 1869.6,
+        "p95_latency_ms": 4409.2
+      },
+      "C8_all_four": {
+        "n_total": 80,
+        "n_fake": 45,
+        "n_real": 35,
+        "detection_rate_05": 0.8444,
+        "dr_05_ci95": [
+          0.7122,
+          0.9225
+        ],
+        "far_05": 0.1143,
+        "far_05_ci95": [
+          0.0454,
+          0.2595
+        ],
+        "detection_rate_065": 0.7333,
+        "far_065": 0.0571,
+        "auc": 0.9314,
+        "balanced_acc": 0.8651,
+        "uncertain_rate": 0.3,
+        "mean_latency_ms": 2172.7,
+        "p95_latency_ms": 5071.5
+      },
+      "C2_ungated_video_rppg": {
+        "n_total": 80,
+        "n_fake": 45,
+        "n_real": 35,
+        "detection_rate_05": 0.6,
+        "dr_05_ci95": [
+          0.4545,
+          0.7298
+        ],
+        "far_05": 0.4857,
+        "far_05_ci95": [
+          0.3299,
+          0.6443
+        ],
+        "detection_rate_065": 0.2667,
+        "far_065": 0.0571,
+        "auc": 0.5514,
+        "balanced_acc": 0.5571,
+        "uncertain_rate": 0.575,
+        "mean_latency_ms": 1304.2,
+        "p95_latency_ms": 2875.5
+      },
+      "C8_ungated_all_four": {
+        "n_total": 80,
+        "n_fake": 45,
+        "n_real": 35,
+        "detection_rate_05": 0.8444,
+        "dr_05_ci95": [
+          0.7122,
+          0.9225
+        ],
+        "far_05": 0.1143,
+        "far_05_ci95": [
+          0.0454,
+          0.2595
+        ],
+        "detection_rate_065": 0.7333,
+        "far_065": 0.0571,
+        "auc": 0.9302,
+        "balanced_acc": 0.8651,
+        "uncertain_rate": 0.3125,
+        "mean_latency_ms": 2435.3,
+        "p95_latency_ms": 5071.5
+      }
+    },
+    "nominal": {
+      "C1_video_alone": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 0.3,
+        "far_05_ci95": [
+          0.1078,
+          0.6032
+        ],
+        "detection_rate_065": 0.8,
+        "far_065": 0.1,
+        "auc": 0.97,
+        "balanced_acc": 0.85,
+        "uncertain_rate": 0.45,
+        "mean_latency_ms": 992.6,
+        "p95_latency_ms": 1600.3
+      },
+      "C2_video_rppg": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 0.4,
+        "far_05_ci95": [
+          0.1682,
+          0.6873
+        ],
+        "detection_rate_065": 0.8,
+        "far_065": 0.1,
+        "auc": 0.97,
+        "balanced_acc": 0.8,
+        "uncertain_rate": 0.45,
+        "mean_latency_ms": 1602.8,
+        "p95_latency_ms": 2883.7
+      },
+      "C3_video_syncnet": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 1.0,
+        "far_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "detection_rate_065": 1.0,
+        "far_065": 0.4,
+        "auc": 0.97,
+        "balanced_acc": 0.5,
+        "uncertain_rate": 0.3,
+        "mean_latency_ms": 2756.0,
+        "p95_latency_ms": 4540.8
+      },
+      "C4_video_audio": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 0.1,
+        "far_05_ci95": [
+          0.0179,
+          0.4042
+        ],
+        "detection_rate_065": 0.9,
+        "far_065": 0.0,
+        "auc": 1.0,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.1,
+        "mean_latency_ms": 1126.0,
+        "p95_latency_ms": 1732.7
+      },
+      "C5_video_rppg_syncnet": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 1.0,
+        "far_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "detection_rate_065": 1.0,
+        "far_065": 0.4,
+        "auc": 0.97,
+        "balanced_acc": 0.5,
+        "uncertain_rate": 0.3,
+        "mean_latency_ms": 3366.2,
+        "p95_latency_ms": 5824.2
+      },
+      "C6_video_rppg_audio": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 0.1,
+        "far_05_ci95": [
+          0.0179,
+          0.4042
+        ],
+        "detection_rate_065": 0.9,
+        "far_065": 0.0,
+        "auc": 1.0,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.15,
+        "mean_latency_ms": 1736.2,
+        "p95_latency_ms": 3016.1
+      },
+      "C7_video_syncnet_audio": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 0.2,
+        "far_05_ci95": [
+          0.0567,
+          0.5098
+        ],
+        "detection_rate_065": 1.0,
+        "far_065": 0.1,
+        "auc": 0.99,
+        "balanced_acc": 0.9,
+        "uncertain_rate": 0.45,
+        "mean_latency_ms": 2889.3,
+        "p95_latency_ms": 4673.2
+      },
+      "C8_all_four": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 0.3,
+        "far_05_ci95": [
+          0.1078,
+          0.6032
+        ],
+        "detection_rate_065": 1.0,
+        "far_065": 0.1,
+        "auc": 0.99,
+        "balanced_acc": 0.85,
+        "uncertain_rate": 0.45,
+        "mean_latency_ms": 3499.6,
+        "p95_latency_ms": 5956.6
+      },
+      "C2_ungated_video_rppg": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 0.4,
+        "far_05_ci95": [
+          0.1682,
+          0.6873
+        ],
+        "detection_rate_065": 0.8,
+        "far_065": 0.1,
+        "auc": 0.97,
+        "balanced_acc": 0.8,
+        "uncertain_rate": 0.45,
+        "mean_latency_ms": 1620.8,
+        "p95_latency_ms": 2883.7
+      },
+      "C8_ungated_all_four": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 0.3,
+        "far_05_ci95": [
+          0.1078,
+          0.6032
+        ],
+        "detection_rate_065": 1.0,
+        "far_065": 0.1,
+        "auc": 0.99,
+        "balanced_acc": 0.85,
+        "uncertain_rate": 0.45,
+        "mean_latency_ms": 3517.6,
+        "p95_latency_ms": 5956.6
+      }
+    },
+    "dubbed_audio": {
+      "C1_video_alone": {
+        "n_total": 20,
+        "n_fake": 15,
+        "n_real": 5,
+        "detection_rate_05": 0.1333,
+        "dr_05_ci95": [
+          0.0374,
+          0.3788
+        ],
+        "far_05": 0.4,
+        "far_05_ci95": [
+          0.1176,
+          0.7693
+        ],
+        "detection_rate_065": 0.0667,
+        "far_065": 0.2,
+        "auc": 0.4133,
+        "balanced_acc": 0.3667,
+        "uncertain_rate": 0.4,
+        "mean_latency_ms": 1058.9,
+        "p95_latency_ms": 2273.6
+      },
+      "C2_video_rppg": {
+        "n_total": 20,
+        "n_fake": 15,
+        "n_real": 5,
+        "detection_rate_05": 0.2667,
+        "dr_05_ci95": [
+          0.109,
+          0.5195
+        ],
+        "far_05": 0.4,
+        "far_05_ci95": [
+          0.1176,
+          0.7693
+        ],
+        "detection_rate_065": 0.0667,
+        "far_065": 0.2,
+        "auc": 0.4133,
+        "balanced_acc": 0.4333,
+        "uncertain_rate": 0.4,
+        "mean_latency_ms": 1661.2,
+        "p95_latency_ms": 3978.2
+      },
+      "C3_video_syncnet": {
+        "n_total": 20,
+        "n_fake": 15,
+        "n_real": 5,
+        "detection_rate_05": 0.6,
+        "dr_05_ci95": [
+          0.3575,
+          0.8018
+        ],
+        "far_05": 0.6,
+        "far_05_ci95": [
+          0.2307,
+          0.8824
+        ],
+        "detection_rate_065": 0.2667,
+        "far_065": 0.2,
+        "auc": 0.5467,
+        "balanced_acc": 0.5,
+        "uncertain_rate": 0.7,
+        "mean_latency_ms": 2937.2,
+        "p95_latency_ms": 6484.9
+      },
+      "C4_video_audio": {
+        "n_total": 20,
+        "n_fake": 15,
+        "n_real": 5,
+        "detection_rate_05": 0.5333,
+        "dr_05_ci95": [
+          0.3012,
+          0.7519
+        ],
+        "far_05": 0.2,
+        "far_05_ci95": [
+          0.0362,
+          0.6245
+        ],
+        "detection_rate_065": 0.4667,
+        "far_065": 0.2,
+        "auc": 0.6933,
+        "balanced_acc": 0.6667,
+        "uncertain_rate": 0.1,
+        "mean_latency_ms": 1185.2,
+        "p95_latency_ms": 2401.7
+      },
+      "C5_video_rppg_syncnet": {
+        "n_total": 20,
+        "n_fake": 15,
+        "n_real": 5,
+        "detection_rate_05": 0.6,
+        "dr_05_ci95": [
+          0.3575,
+          0.8018
+        ],
+        "far_05": 0.6,
+        "far_05_ci95": [
+          0.2307,
+          0.8824
+        ],
+        "detection_rate_065": 0.2667,
+        "far_065": 0.2,
+        "auc": 0.56,
+        "balanced_acc": 0.5,
+        "uncertain_rate": 0.75,
+        "mean_latency_ms": 3539.6,
+        "p95_latency_ms": 7817.9
+      },
+      "C6_video_rppg_audio": {
+        "n_total": 20,
+        "n_fake": 15,
+        "n_real": 5,
+        "detection_rate_05": 0.5333,
+        "dr_05_ci95": [
+          0.3012,
+          0.7519
+        ],
+        "far_05": 0.2,
+        "far_05_ci95": [
+          0.0362,
+          0.6245
+        ],
+        "detection_rate_065": 0.4667,
+        "far_065": 0.2,
+        "auc": 0.6933,
+        "balanced_acc": 0.6667,
+        "uncertain_rate": 0.15,
+        "mean_latency_ms": 1787.6,
+        "p95_latency_ms": 4126.1
+      },
+      "C7_video_syncnet_audio": {
+        "n_total": 20,
+        "n_fake": 15,
+        "n_real": 5,
+        "detection_rate_05": 0.6667,
+        "dr_05_ci95": [
+          0.4171,
+          0.8482
+        ],
+        "far_05": 0.2,
+        "far_05_ci95": [
+          0.0362,
+          0.6245
+        ],
+        "detection_rate_065": 0.5333,
+        "far_065": 0.2,
+        "auc": 0.7467,
+        "balanced_acc": 0.7333,
+        "uncertain_rate": 0.5,
+        "mean_latency_ms": 3063.6,
+        "p95_latency_ms": 6613.0
+      },
+      "C8_all_four": {
+        "n_total": 20,
+        "n_fake": 15,
+        "n_real": 5,
+        "detection_rate_05": 0.6667,
+        "dr_05_ci95": [
+          0.4171,
+          0.8482
+        ],
+        "far_05": 0.2,
+        "far_05_ci95": [
+          0.0362,
+          0.6245
+        ],
+        "detection_rate_065": 0.5333,
+        "far_065": 0.2,
+        "auc": 0.7333,
+        "balanced_acc": 0.7333,
+        "uncertain_rate": 0.5,
+        "mean_latency_ms": 3665.9,
+        "p95_latency_ms": 7965.8
+      },
+      "C2_ungated_video_rppg": {
+        "n_total": 20,
+        "n_fake": 15,
+        "n_real": 5,
+        "detection_rate_05": 0.2667,
+        "dr_05_ci95": [
+          0.109,
+          0.5195
+        ],
+        "far_05": 0.4,
+        "far_05_ci95": [
+          0.1176,
+          0.7693
+        ],
+        "detection_rate_065": 0.0667,
+        "far_065": 0.2,
+        "auc": 0.4133,
+        "balanced_acc": 0.4333,
+        "uncertain_rate": 0.4,
+        "mean_latency_ms": 1661.2,
+        "p95_latency_ms": 3978.2
+      },
+      "C8_ungated_all_four": {
+        "n_total": 20,
+        "n_fake": 15,
+        "n_real": 5,
+        "detection_rate_05": 0.6667,
+        "dr_05_ci95": [
+          0.4171,
+          0.8482
+        ],
+        "far_05": 0.2,
+        "far_05_ci95": [
+          0.0362,
+          0.6245
+        ],
+        "detection_rate_065": 0.5333,
+        "far_065": 0.2,
+        "auc": 0.7333,
+        "balanced_acc": 0.7333,
+        "uncertain_rate": 0.5,
+        "mean_latency_ms": 3665.9,
+        "p95_latency_ms": 7965.8
+      }
+    },
+    "dubbed_attacks_only": {
+      "C1_video_alone": {
+        "n_total": 15,
+        "n_fake": 15,
+        "n_real": 0,
+        "detection_rate_05": 0.1333,
+        "dr_05_ci95": [
+          0.0374,
+          0.3788
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.0
+        ],
+        "detection_rate_065": 0.0667,
+        "far_065": 0.0,
+        "auc": null,
+        "balanced_acc": 0.0,
+        "uncertain_rate": 0.4667,
+        "mean_latency_ms": 1004.0,
+        "p95_latency_ms": 2009.3
+      },
+      "C2_video_rppg": {
+        "n_total": 15,
+        "n_fake": 15,
+        "n_real": 0,
+        "detection_rate_05": 0.2667,
+        "dr_05_ci95": [
+          0.109,
+          0.5195
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.0
+        ],
+        "detection_rate_065": 0.0667,
+        "far_065": 0.0,
+        "auc": null,
+        "balanced_acc": 0.0,
+        "uncertain_rate": 0.4667,
+        "mean_latency_ms": 1528.8,
+        "p95_latency_ms": 2810.5
+      },
+      "C3_video_syncnet": {
+        "n_total": 15,
+        "n_fake": 15,
+        "n_real": 0,
+        "detection_rate_05": 0.6,
+        "dr_05_ci95": [
+          0.3575,
+          0.8018
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.0
+        ],
+        "detection_rate_065": 0.2667,
+        "far_065": 0.0,
+        "auc": null,
+        "balanced_acc": 0.0,
+        "uncertain_rate": 0.7333,
+        "mean_latency_ms": 2731.7,
+        "p95_latency_ms": 4969.4
+      },
+      "C4_video_audio": {
+        "n_total": 15,
+        "n_fake": 15,
+        "n_real": 0,
+        "detection_rate_05": 0.5333,
+        "dr_05_ci95": [
+          0.3012,
+          0.7519
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.0
+        ],
+        "detection_rate_065": 0.4667,
+        "far_065": 0.0,
+        "auc": null,
+        "balanced_acc": 0.0,
+        "uncertain_rate": 0.0667,
+        "mean_latency_ms": 1131.7,
+        "p95_latency_ms": 2138.0
+      },
+      "C5_video_rppg_syncnet": {
+        "n_total": 15,
+        "n_fake": 15,
+        "n_real": 0,
+        "detection_rate_05": 0.6,
+        "dr_05_ci95": [
+          0.3575,
+          0.8018
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.0
+        ],
+        "detection_rate_065": 0.2667,
+        "far_065": 0.0,
+        "auc": null,
+        "balanced_acc": 0.0,
+        "uncertain_rate": 0.7333,
+        "mean_latency_ms": 3256.5,
+        "p95_latency_ms": 5770.6
+      },
+      "C6_video_rppg_audio": {
+        "n_total": 15,
+        "n_fake": 15,
+        "n_real": 0,
+        "detection_rate_05": 0.5333,
+        "dr_05_ci95": [
+          0.3012,
+          0.7519
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.0
+        ],
+        "detection_rate_065": 0.4667,
+        "far_065": 0.0,
+        "auc": null,
+        "balanced_acc": 0.0,
+        "uncertain_rate": 0.1333,
+        "mean_latency_ms": 1656.5,
+        "p95_latency_ms": 2939.2
+      },
+      "C7_video_syncnet_audio": {
+        "n_total": 15,
+        "n_fake": 15,
+        "n_real": 0,
+        "detection_rate_05": 0.6667,
+        "dr_05_ci95": [
+          0.4171,
+          0.8482
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.0
+        ],
+        "detection_rate_065": 0.5333,
+        "far_065": 0.0,
+        "auc": null,
+        "balanced_acc": 0.0,
+        "uncertain_rate": 0.4667,
+        "mean_latency_ms": 2859.3,
+        "p95_latency_ms": 5098.1
+      },
+      "C8_all_four": {
+        "n_total": 15,
+        "n_fake": 15,
+        "n_real": 0,
+        "detection_rate_05": 0.6667,
+        "dr_05_ci95": [
+          0.4171,
+          0.8482
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.0
+        ],
+        "detection_rate_065": 0.5333,
+        "far_065": 0.0,
+        "auc": null,
+        "balanced_acc": 0.0,
+        "uncertain_rate": 0.4667,
+        "mean_latency_ms": 3384.1,
+        "p95_latency_ms": 5899.3
+      },
+      "C2_ungated_video_rppg": {
+        "n_total": 15,
+        "n_fake": 15,
+        "n_real": 0,
+        "detection_rate_05": 0.2667,
+        "dr_05_ci95": [
+          0.109,
+          0.5195
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.0
+        ],
+        "detection_rate_065": 0.0667,
+        "far_065": 0.0,
+        "auc": null,
+        "balanced_acc": 0.0,
+        "uncertain_rate": 0.4667,
+        "mean_latency_ms": 1528.8,
+        "p95_latency_ms": 2810.5
+      },
+      "C8_ungated_all_four": {
+        "n_total": 15,
+        "n_fake": 15,
+        "n_real": 0,
+        "detection_rate_05": 0.6667,
+        "dr_05_ci95": [
+          0.4171,
+          0.8482
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.0
+        ],
+        "detection_rate_065": 0.5333,
+        "far_065": 0.0,
+        "auc": null,
+        "balanced_acc": 0.0,
+        "uncertain_rate": 0.4667,
+        "mean_latency_ms": 3384.1,
+        "p95_latency_ms": 5899.3
+      }
+    },
+    "low_light": {
+      "C1_video_alone": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.3,
+        "dr_05_ci95": [
+          0.1078,
+          0.6032
+        ],
+        "far_05": 0.1,
+        "far_05_ci95": [
+          0.0179,
+          0.4042
+        ],
+        "detection_rate_065": 0.3,
+        "far_065": 0.0,
+        "auc": 0.63,
+        "balanced_acc": 0.6,
+        "uncertain_rate": 0.45,
+        "mean_latency_ms": 902.4,
+        "p95_latency_ms": 1380.5
+      },
+      "C2_video_rppg": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.3,
+        "dr_05_ci95": [
+          0.1078,
+          0.6032
+        ],
+        "far_05": 0.1,
+        "far_05_ci95": [
+          0.0179,
+          0.4042
+        ],
+        "detection_rate_065": 0.3,
+        "far_065": 0.0,
+        "auc": 0.63,
+        "balanced_acc": 0.6,
+        "uncertain_rate": 0.45,
+        "mean_latency_ms": 902.4,
+        "p95_latency_ms": 1380.5
+      },
+      "C3_video_syncnet": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.4,
+        "dr_05_ci95": [
+          0.1682,
+          0.6873
+        ],
+        "far_05": 0.2,
+        "far_05_ci95": [
+          0.0567,
+          0.5098
+        ],
+        "detection_rate_065": 0.3,
+        "far_065": 0.0,
+        "auc": 0.59,
+        "balanced_acc": 0.6,
+        "uncertain_rate": 0.5,
+        "mean_latency_ms": 1254.4,
+        "p95_latency_ms": 2802.3
+      },
+      "C4_video_audio": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.9,
+        "dr_05_ci95": [
+          0.5958,
+          0.9821
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.2775
+        ],
+        "detection_rate_065": 0.7,
+        "far_065": 0.0,
+        "auc": 1.0,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.15,
+        "mean_latency_ms": 1038.1,
+        "p95_latency_ms": 1500.3
+      },
+      "C5_video_rppg_syncnet": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.4,
+        "dr_05_ci95": [
+          0.1682,
+          0.6873
+        ],
+        "far_05": 0.2,
+        "far_05_ci95": [
+          0.0567,
+          0.5098
+        ],
+        "detection_rate_065": 0.3,
+        "far_065": 0.0,
+        "auc": 0.59,
+        "balanced_acc": 0.6,
+        "uncertain_rate": 0.5,
+        "mean_latency_ms": 1254.4,
+        "p95_latency_ms": 2802.3
+      },
+      "C6_video_rppg_audio": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.9,
+        "dr_05_ci95": [
+          0.5958,
+          0.9821
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.2775
+        ],
+        "detection_rate_065": 0.7,
+        "far_065": 0.0,
+        "auc": 1.0,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.15,
+        "mean_latency_ms": 1038.1,
+        "p95_latency_ms": 1500.3
+      },
+      "C7_video_syncnet_audio": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.9,
+        "dr_05_ci95": [
+          0.5958,
+          0.9821
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.2775
+        ],
+        "detection_rate_065": 0.7,
+        "far_065": 0.0,
+        "auc": 1.0,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.15,
+        "mean_latency_ms": 1390.2,
+        "p95_latency_ms": 2943.3
+      },
+      "C8_all_four": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.9,
+        "dr_05_ci95": [
+          0.5958,
+          0.9821
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.2775
+        ],
+        "detection_rate_065": 0.7,
+        "far_065": 0.0,
+        "auc": 1.0,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.15,
+        "mean_latency_ms": 1390.2,
+        "p95_latency_ms": 2943.3
+      },
+      "C2_ungated_video_rppg": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.3,
+        "dr_05_ci95": [
+          0.1078,
+          0.6032
+        ],
+        "far_05": 0.1,
+        "far_05_ci95": [
+          0.0179,
+          0.4042
+        ],
+        "detection_rate_065": 0.3,
+        "far_065": 0.0,
+        "auc": 0.64,
+        "balanced_acc": 0.6,
+        "uncertain_rate": 0.45,
+        "mean_latency_ms": 1592.7,
+        "p95_latency_ms": 2875.5
+      },
+      "C8_ungated_all_four": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.9,
+        "dr_05_ci95": [
+          0.5958,
+          0.9821
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.2775
+        ],
+        "detection_rate_065": 0.7,
+        "far_065": 0.0,
+        "auc": 1.0,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.2,
+        "mean_latency_ms": 2080.4,
+        "p95_latency_ms": 3708.8
+      }
+    },
+    "no_face": {
+      "C1_video_alone": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 1.0,
+        "far_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "detection_rate_065": 0.0,
+        "far_065": 0.0,
+        "auc": 0.5,
+        "balanced_acc": 0.5,
+        "uncertain_rate": 1.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0
+      },
+      "C2_video_rppg": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 1.0,
+        "far_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "detection_rate_065": 0.0,
+        "far_065": 0.0,
+        "auc": 0.5,
+        "balanced_acc": 0.5,
+        "uncertain_rate": 1.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0
+      },
+      "C3_video_syncnet": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 1.0,
+        "far_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "detection_rate_065": 0.0,
+        "far_065": 0.0,
+        "auc": 0.5,
+        "balanced_acc": 0.5,
+        "uncertain_rate": 1.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0
+      },
+      "C4_video_audio": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.9,
+        "dr_05_ci95": [
+          0.5958,
+          0.9821
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.2775
+        ],
+        "detection_rate_065": 0.8,
+        "far_065": 0.0,
+        "auc": 0.99,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.1,
+        "mean_latency_ms": 135.2,
+        "p95_latency_ms": 170.6
+      },
+      "C5_video_rppg_syncnet": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 1.0,
+        "far_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "detection_rate_065": 0.0,
+        "far_065": 0.0,
+        "auc": 0.5,
+        "balanced_acc": 0.5,
+        "uncertain_rate": 1.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0
+      },
+      "C6_video_rppg_audio": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.9,
+        "dr_05_ci95": [
+          0.5958,
+          0.9821
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.2775
+        ],
+        "detection_rate_065": 0.8,
+        "far_065": 0.0,
+        "auc": 0.99,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.1,
+        "mean_latency_ms": 135.2,
+        "p95_latency_ms": 170.6
+      },
+      "C7_video_syncnet_audio": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.9,
+        "dr_05_ci95": [
+          0.5958,
+          0.9821
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.2775
+        ],
+        "detection_rate_065": 0.8,
+        "far_065": 0.0,
+        "auc": 0.99,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.1,
+        "mean_latency_ms": 135.2,
+        "p95_latency_ms": 170.6
+      },
+      "C8_all_four": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.9,
+        "dr_05_ci95": [
+          0.5958,
+          0.9821
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.2775
+        ],
+        "detection_rate_065": 0.8,
+        "far_065": 0.0,
+        "auc": 0.99,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.1,
+        "mean_latency_ms": 135.2,
+        "p95_latency_ms": 170.6
+      },
+      "C2_ungated_video_rppg": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 1.0,
+        "dr_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "far_05": 1.0,
+        "far_05_ci95": [
+          0.7225,
+          1.0
+        ],
+        "detection_rate_065": 0.0,
+        "far_065": 0.0,
+        "auc": 0.255,
+        "balanced_acc": 0.5,
+        "uncertain_rate": 1.0,
+        "mean_latency_ms": 342.2,
+        "p95_latency_ms": 432.7
+      },
+      "C8_ungated_all_four": {
+        "n_total": 20,
+        "n_fake": 10,
+        "n_real": 10,
+        "detection_rate_05": 0.9,
+        "dr_05_ci95": [
+          0.5958,
+          0.9821
+        ],
+        "far_05": 0.0,
+        "far_05_ci95": [
+          0.0,
+          0.2775
+        ],
+        "detection_rate_065": 0.8,
+        "far_065": 0.0,
+        "auc": 0.99,
+        "balanced_acc": 0.95,
+        "uncertain_rate": 0.1,
+        "mean_latency_ms": 477.4,
+        "p95_latency_ms": 613.1
+      }
+    }
+  },
+  "judge_crosscheck": {
+    "n_total": 80,
+    "n_fake": 45,
+    "n_real": 35,
+    "detection_rate_05": 0.8,
+    "dr_05_ci95": [
+      0.6618,
+      0.891
+    ],
+    "far_05": 0.0857,
+    "far_05_ci95": [
+      0.0296,
+      0.2238
+    ],
+    "detection_rate_065": 0.7778,
+    "far_065": 0.0857,
+    "auc": 0.9133,
+    "balanced_acc": 0.8571,
+    "uncertain_rate": 0.0375,
+    "mean_latency_ms": 2172.7,
+    "p95_latency_ms": 5071.5
+  },
+  "month3_baseline": {
+    "csv_path": "/content/AEGIS-The-shield-against-synthetic-media/eval/reports/multimodal_ablation_results.csv",
+    "n_total": 60,
+    "invalid_rppg_count": 27,
+    "invalid_rppg_rate": 0.45,
+    "invalid_by_condition": {
+      "nominal": 2,
+      "no_face": 10,
+      "dubbed_audio": 0,
+      "low_light": 15
+    },
+    "overall_metrics": {
+      "C1_video_alone": {
+        "n_total": 60,
+        "n_fake": 38,
+        "n_real": 22,
+        "detection_rate_05": 0.7105,
+        "dr_05_ci95": [
+          0.5524,
+          0.83
+        ],
+        "far_05": 0.5455,
+        "far_05_ci95": [
+          0.3466,
+          0.7308
+        ],
+        "detection_rate_065": 0.5789,
+        "far_065": 0.2727,
+        "auc": 0.6292,
+        "balanced_acc": 0.5825,
+        "uncertain_rate": 0.2,
+        "mean_latency_ms": 1188.5,
+        "p95_latency_ms": 2458.9
+      },
+      "C2_video_rppg": {
+        "n_total": 60,
+        "n_fake": 38,
+        "n_real": 22,
+        "detection_rate_05": 0.7368,
+        "dr_05_ci95": [
+          0.5799,
+          0.8503
+        ],
+        "far_05": 0.5455,
+        "far_05_ci95": [
+          0.3466,
+          0.7308
+        ],
+        "detection_rate_065": 0.5789,
+        "far_065": 0.2727,
+        "auc": 0.6005,
+        "balanced_acc": 0.5957,
+        "uncertain_rate": 0.2333,
+        "mean_latency_ms": 1911.6,
+        "p95_latency_ms": 4063.2
+      },
+      "C3_video_syncnet": {
+        "n_total": 60,
+        "n_fake": 38,
+        "n_real": 22,
+        "detection_rate_05": 0.7368,
+        "dr_05_ci95": [
+          0.5799,
+          0.8503
+        ],
+        "far_05": 0.5909,
+        "far_05_ci95": [
+          0.3873,
+          0.7674
+        ],
+        "detection_rate_065": 0.6053,
+        "far_065": 0.2727,
+        "auc": 0.5915,
+        "balanced_acc": 0.573,
+        "uncertain_rate": 0.4167,
+        "mean_latency_ms": 2948.8,
+        "p95_latency_ms": 6669.9
+      },
+      "C4_video_audio": {
+        "n_total": 60,
+        "n_fake": 38,
+        "n_real": 22,
+        "detection_rate_05": 0.7632,
+        "dr_05_ci95": [
+          0.6079,
+          0.8701
+        ],
+        "far_05": 0.0455,
+        "far_05_ci95": [
+          0.0081,
+          0.218
+        ],
+        "detection_rate_065": 0.5789,
+        "far_065": 0.0,
+        "auc": 0.8911,
+        "balanced_acc": 0.8589,
+        "uncertain_rate": 0.3,
+        "mean_latency_ms": 1252.1,
+        "p95_latency_ms": 2537.7
+      },
+      "C5_video_rppg_syncnet": {
+        "n_total": 60,
+        "n_fake": 38,
+        "n_real": 22,
+        "detection_rate_05": 0.7632,
+        "dr_05_ci95": [
+          0.6079,
+          0.8701
+        ],
+        "far_05": 0.6818,
+        "far_05_ci95": [
+          0.4732,
+          0.8364
+        ],
+        "detection_rate_065": 0.6053,
+        "far_065": 0.2727,
+        "auc": 0.6005,
+        "balanced_acc": 0.5407,
+        "uncertain_rate": 0.45,
+        "mean_latency_ms": 3671.9,
+        "p95_latency_ms": 8274.1
+      },
+      "C6_video_rppg_audio": {
+        "n_total": 60,
+        "n_fake": 38,
+        "n_real": 22,
+        "detection_rate_05": 0.7895,
+        "dr_05_ci95": [
+          0.6365,
+          0.8893
+        ],
+        "far_05": 0.0455,
+        "far_05_ci95": [
+          0.0081,
+          0.218
+        ],
+        "detection_rate_065": 0.5789,
+        "far_065": 0.0,
+        "auc": 0.9139,
+        "balanced_acc": 0.872,
+        "uncertain_rate": 0.3167,
+        "mean_latency_ms": 1975.2,
+        "p95_latency_ms": 4142.0
+      },
+      "C7_video_syncnet_audio": {
+        "n_total": 60,
+        "n_fake": 38,
+        "n_real": 22,
+        "detection_rate_05": 0.8947,
+        "dr_05_ci95": [
+          0.7587,
+          0.9583
+        ],
+        "far_05": 0.0909,
+        "far_05_ci95": [
+          0.0253,
+          0.2781
+        ],
+        "detection_rate_065": 0.6842,
+        "far_065": 0.0455,
+        "auc": 0.9312,
+        "balanced_acc": 0.9019,
+        "uncertain_rate": 0.25,
+        "mean_latency_ms": 3012.4,
+        "p95_latency_ms": 6748.7
+      },
+      "C8_all_four": {
+        "n_total": 60,
+        "n_fake": 38,
+        "n_real": 22,
+        "detection_rate_05": 0.9211,
+        "dr_05_ci95": [
+          0.792,
+          0.9728
+        ],
+        "far_05": 0.0909,
+        "far_05_ci95": [
+          0.0253,
+          0.2781
+        ],
+        "detection_rate_065": 0.6842,
+        "far_065": 0.0455,
+        "auc": 0.9462,
+        "balanced_acc": 0.9151,
+        "uncertain_rate": 0.35,
+        "mean_latency_ms": 3735.5,
+        "p95_latency_ms": 8352.9
+      }
+    }
+  },
+  "outputs": {
+    "csv": "eval/reports/multimodal_ablation_v2_results.csv",
+    "json": "eval/reports/multimodal_ablation_v2_summary.json",
+    "report_md": "eval/reports/multimodal_ablation_v2_report.md"
+  }
+}
