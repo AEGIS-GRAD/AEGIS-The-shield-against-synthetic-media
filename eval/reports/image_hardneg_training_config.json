@@ -1,0 +1,93 @@
+{
+  "generated_at": "2026-12-23T20:27:40.210448+00:00",
+  "model_name": "vit_small_patch16_384",
+  "input_size": [
+    384,
+    384
+  ],
+  "device": "cuda",
+  "amp_fp16": true,
+  "base_weights_path": "detectors/image/weights/model.safetensors",
+  "base_weights_sha256": "b89f36275f3bf5e2b040eee36597a8f19db051bff9a473a9cf7b2466284fb387",
+  "output_weights_path": "detectors/image/weights/commfor_vit_s_hardneg_v1.1.safetensors",
+  "output_weights_sha256": "2204630442e62d3fce28204f2b333354602956eef2da1734b18fcefad8664371",
+  "output_weights_size_bytes": 87261716,
+  "train_csv": "eval/data/hardneg/image_hf/train_labels.csv",
+  "val_csv": "eval/data/hardneg/image_hf/val_labels.csv",
+  "train_samples": 3000,
+  "val_samples": 500,
+  "hyperparameters": {
+    "epochs": 8,
+    "batch_size": 16,
+    "lr": 1.5e-05,
+    "head_lr_mult": 5.0,
+    "weight_decay": 0.01,
+    "warmup_epochs": 1.0,
+    "label_smoothing": 0.05,
+    "grad_clip": 1.0,
+    "freeze_blocks": 0,
+    "patience": 3,
+    "seed": 42
+  },
+  "disjoint_augmentations": {
+    "jpeg_qualities": [
+      30,
+      45,
+      65,
+      82
+    ],
+    "resize_scales": [
+      0.35,
+      0.6,
+      0.85
+    ],
+    "blur_sigmas": [
+      0.5,
+      1.2,
+      2.0
+    ],
+    "noise_sigmas": [
+      2.5,
+      6.0,
+      11.0
+    ],
+    "blocked_eval_jpeg": [
+      25,
+      40,
+      50,
+      60,
+      75,
+      90
+    ],
+    "blocked_eval_resize": [
+      0.25,
+      0.4,
+      0.5,
+      0.75
+    ],
+    "blocked_eval_blur": [
+      0.8,
+      1.6,
+      2.4
+    ],
+    "blocked_eval_noise": [
+      4.0,
+      8.0,
+      14.0
+    ],
+    "symmetric_real_and_fake": true
+  },
+  "best_epoch": {
+    "epoch": 2,
+    "train_loss": 0.32033,
+    "val_clean_auc": 0.977472,
+    "val_clean_fpr_05": 0.08,
+    "val_clean_rec_1pct_fpr": 0.66,
+    "val_aug_auc": 0.967864,
+    "val_aug_fpr_05": 0.056,
+    "val_aug_rec_1pct_fpr": 0.652,
+    "composite_score": 0.844401,
+    "lr_backbone": 1.42573e-05
+  },
+  "log_csv": "eval/reports/image_hardneg_training_log.csv"
+}

@@ -101,11 +101,13 @@ def _build_isolated_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
     base_bytes = b"synthetic-desklib-base-weights-v1"
     lora_bytes = b"synthetic-desklib-lora-adapter-v1.1"
     commfor_bytes = b"synthetic-commfor-vit-weights-v1"
+    commfor_ft_bytes = b"synthetic-commfor-vit-hardneg-weights-v1.1"
     aasist_bytes = b"synthetic-aasist-weights-v1"
 
     (tmp_path / "detectors" / "text-detector" / "models" / "desklib-base" / "model.safetensors").write_bytes(base_bytes)
     (tmp_path / "detectors" / "text-detector" / "models" / "desklib-finetuned" / "lora_adapter" / "adapter_model.safetensors").write_bytes(lora_bytes)
     (tmp_path / "detectors" / "image" / "weights" / "model.safetensors").write_bytes(commfor_bytes)
+    (tmp_path / "detectors" / "image" / "weights" / "commfor_vit_s_hardneg_v1.1.safetensors").write_bytes(commfor_ft_bytes)
     (tmp_path / "detectors" / "aasist" / "AASIST.pth").write_bytes(aasist_bytes)
 
     weights_manifest = {
@@ -119,6 +121,9 @@ def _build_isolated_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
             },
             "detectors/image/weights/model.safetensors": {
                 "sha256": _sha256_bytes(commfor_bytes)
+            },
+            "detectors/image/weights/commfor_vit_s_hardneg_v1.1.safetensors": {
+                "sha256": _sha256_bytes(commfor_ft_bytes)
             },
             "detectors/aasist/AASIST.pth": {
                 "sha256": _sha256_bytes(aasist_bytes)
@@ -134,6 +139,9 @@ def _build_isolated_workspace(tmp_path: Path) -> tuple[Path, ModelRegistry]:
     reg_data.pop("freeze", None)
     reg_data["entries"]["image@1.0.0-commfor"]["checkpoint"]["sha256"] = _sha256_bytes(commfor_bytes)
     reg_data["entries"]["image@1.0.0-commfor"]["checkpoint"]["size_bytes"] = len(commfor_bytes)
+    if "image@1.1.0-hardneg-finetuned" in reg_data["entries"]:
+        reg_data["entries"]["image@1.1.0-hardneg-finetuned"]["checkpoint"]["sha256"] = _sha256_bytes(commfor_ft_bytes)
+        reg_data["entries"]["image@1.1.0-hardneg-finetuned"]["checkpoint"]["size_bytes"] = len(commfor_ft_bytes)
     reg_data["entries"]["aasist@1.0.0-asvspoof19"]["checkpoint"]["sha256"] = _sha256_bytes(aasist_bytes)
     reg_data["entries"]["aasist@1.0.0-asvspoof19"]["checkpoint"]["size_bytes"] = len(aasist_bytes)
 
@@ -155,10 +163,11 @@ def test_seeded_registry_schema_and_weights_manifest_consistency():
 
     entries = {e["entry_id"]: e for e in registry.list_entries()}
     assert "image@1.0.0-commfor" in entries
+    assert "image@1.1.0-hardneg-finetuned" in entries
     assert "detector_text@1.0.0-asis" in entries
     assert "detector_text@1.1.0-lora-finetuned" in entries
     assert "aasist@1.0.0-asvspoof19" in entries
-    assert registry.data["active"]["image"] == "image@1.0.0-commfor"
+    assert registry.data["active"]["image"] == "image@1.1.0-hardneg-finetuned"
     assert registry.data["active"]["detector_text"] == "detector_text@1.0.0-asis"
     assert registry.data["active"]["aasist"] == "aasist@1.0.0-asvspoof19"
 
@@ -173,13 +182,15 @@ def test_seeded_registry_schema_and_weights_manifest_consistency():
         "video-classifier@cal-2.0.0",
         "video-classifier@cal-2.1.0",
         "image@cal-2.0.0",
+        "image@cal-2.1.0",
         "detector_text@cal-2.0.0",
     }.issubset(cals)
     assert registry.is_frozen is True
-    assert registry.freeze_state is not None and registry.freeze_state["freeze_tag"] == "m4-w3-model-freeze-v1.0"
+    assert registry.freeze_state is not None and registry.freeze_state["freeze_tag"] == "m4-w4-model-freeze-v1.1"
 
     weights = load_weights_manifest()
     assert entries["image@1.0.0-commfor"]["checkpoint"]["sha256"] == weights["detectors/image/weights/model.safetensors"]["sha256"]
+    assert entries["image@1.1.0-hardneg-finetuned"]["checkpoint"]["sha256"] == weights["detectors/image/weights/commfor_vit_s_hardneg_v1.1.safetensors"]["sha256"]
     assert entries["detector_text@1.0.0-asis"]["checkpoint"]["sha256"] == weights["detectors/text-detector/models/desklib-base/model.safetensors"]["sha256"]
     assert entries["detector_text@1.1.0-lora-finetuned"]["checkpoint"]["adapter_sha256"] == weights["detectors/text-detector/models/desklib-finetuned/lora_adapter/adapter_model.safetensors"]["sha256"]
     assert entries["aasist@1.0.0-asvspoof19"]["checkpoint"]["sha256"] == weights["detectors/aasist/AASIST.pth"]["sha256"]
@@ -610,7 +621,7 @@ def test_gate_fails_closed_when_evaluator_missing(tmp_path: Path):
     last_ev = registry.data["promotion_history"][-1]
     assert last_ev["action"] == "gate"
     assert last_ev["gate_passed"] is False
-    assert registry.get_active_entry("image")["entry_id"] == "image@1.0.0-commfor"  # type: ignore[index]
+    assert registry.get_active_entry("image")["entry_id"] == "image@1.1.0-hardneg-finetuned"  # type: ignore[index]
 
 
 def test_video_gate_fails_closed_on_missing_data(tmp_path: Path):

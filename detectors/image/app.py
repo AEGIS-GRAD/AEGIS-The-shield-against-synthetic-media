@@ -20,7 +20,7 @@ from fastapi import FastAPI, HTTPException, Header
 from PIL import Image
 from prometheus_client import make_asgi_app
 
-from models.loader import load_model, MODEL_VERSION
+from models.loader import load_model, resolve_active_image_artifact, MODEL_VERSION
 from evidence.frequency_check import check_frequency
 from evidence.exif_check import check_exif
 from schemas import DetectorRequest, DetectorResponse, Evidence, HealthResponse
@@ -55,7 +55,14 @@ TRANSFORM = T.Compose([
                 std=[0.229, 0.224, 0.225]),
 ])
 
-state = {"model": None, "device": None, "model_loaded": False}
+state = {
+    "model": None,
+    "device": None,
+    "model_loaded": False,
+    "model_version": MODEL_VERSION,
+    "registry_entry_id": None,
+    "calibrator_path": None,
+}
 
 
 @asynccontextmanager
@@ -64,11 +71,22 @@ async def lifespan(app: FastAPI):
         "MODEL_WEIGHTS_DIR",
         os.path.join(os.path.dirname(__file__), "weights")
     )
+    try:
+        artifact = resolve_active_image_artifact(weights_dir)
+    except Exception as exc:
+        logger.warning(f"Could not resolve active image artifact metadata: {exc}")
+        artifact = {}
     model, device = load_model(weights_dir)
     state["model"] = model
     state["device"] = device
     state["model_loaded"] = True
-    logger.info("Community Forensics image detector initialized.")
+    state["model_version"] = artifact.get("model_version") or MODEL_VERSION
+    state["registry_entry_id"] = artifact.get("registry_entry_id")
+    state["calibrator_path"] = artifact.get("calibrator_path")
+    logger.info(
+        f"Community Forensics image detector initialized "
+        f"(version={state['model_version']}, entry={state['registry_entry_id']})."
+    )
     yield
     state["model"] = None
     state["model_loaded"] = False
@@ -91,7 +109,7 @@ async def health_check():
     return HealthResponse(
         status="healthy" if state["model_loaded"] else "unhealthy",
         model_loaded=state["model_loaded"],
-        model_version=MODEL_VERSION,
+        model_version=state.get("model_version") or MODEL_VERSION,
         device=str(state["device"]) if state["device"] else "none"
     )
 
@@ -114,6 +132,7 @@ async def detect(
 
     model = state["model"]
     device = state["device"]
+    active_version = state.get("model_version") or MODEL_VERSION
 
     # Decode image
     raw = req.payload.strip()
@@ -133,7 +152,7 @@ async def detect(
             confidence=0.5,
             raw_score=0.0,
             latency_ms=0,
-            model_version=MODEL_VERSION,
+            model_version=active_version,
             evidence=Evidence(
                 claim="Payload is not applicable or cannot be decoded as an image.",
                 flags=["not_applicable"]
@@ -144,8 +163,9 @@ async def detect(
     freq_result = check_frequency(pil_image)
     exif_result = check_exif(pil_image)
 
-    # Preprocess & convert to FP16
-    tensor = TRANSFORM(pil_image).unsqueeze(0).half().to(device)
+    # Preprocess & cast by device (FP16 on CUDA, FP32 on CPU)
+    tensor = TRANSFORM(pil_image).unsqueeze(0)
+    tensor = tensor.half().to(device) if device.type == "cuda" else tensor.float().to(device)
 
     # Inference timing
     start_time = time.perf_counter()
@@ -153,7 +173,7 @@ async def detect(
         raw_logit = model(tensor)
     latency_ms = int(round((time.perf_counter() - start_time) * 1000))
 
-    raw_score = float(raw_logit.squeeze().item())
+    raw_score = float(raw_logit.float().squeeze().item())
     confidence = float(torch.sigmoid(torch.tensor(raw_score)).item())
     confidence = max(0.0, min(1.0, confidence))
 
@@ -190,6 +210,6 @@ async def detect(
         latency_ms=latency_ms,
         ram_usage_mb=ram_mb,
         vram_usage_mb=vram_mb,
-        model_version=MODEL_VERSION,
+        model_version=active_version,
         evidence=Evidence(claim=claim, flags=flags if flags else None)
     )

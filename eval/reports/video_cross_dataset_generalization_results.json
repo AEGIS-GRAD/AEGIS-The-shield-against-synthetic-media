@@ -40,7 +40,7 @@
           "auc": 0.9999,
           "dr_at_1pct_far": 0.9912,
           "dr_at_1pct_far_pct": "99.12%",
-          "operating_thresh": 0.8496,
+          "operating_thresh": 0.7095,
           "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         },
         "Low-Light-Optical-OOD": {
@@ -58,7 +58,7 @@
       }
     },
     "finetuned_2.1.0_hardneg": {
-      "name": "EfficientNet-B0 (Hard-Negative Fine-Tuned v2.1.0)",
+      "name": "EfficientNet-B0 (Frozen Hard-Negative v2.1.0)",
       "path": "detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth",
       "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv",
       "evaluations": {
@@ -95,7 +95,7 @@
           "auc": 1.0,
           "dr_at_1pct_far": 1.0,
           "dr_at_1pct_far_pct": "100.0%",
-          "operating_thresh": 0.674,
+          "operating_thresh": 0.514,
           "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv"
         },
         "Low-Light-Optical-OOD": {
@@ -158,7 +158,7 @@
       }
     },
     {
-      "checkpoint": "EfficientNet-B0 (Hard-Negative Fine-Tuned v2.1.0)",
+      "checkpoint": "EfficientNet-B0 (Frozen Hard-Negative v2.1.0)",
       "checkpoint_id": "finetuned_2.1.0_hardneg",
       "source_csv": "eval/reports/video_hardneg_before_after_predictions.csv",
       "scores": {
@@ -200,5 +200,10 @@
         }
       }
     }
-  ]
+  ],
+  "unobtained_datasets": {
+    "Celeb-DF-v2": "UNOBTAINED (not staged locally; see eval/DATA.md)",
+    "Wild-Deepfake": "UNOBTAINED (not staged locally; see eval/DATA.md)",
+    "Deepfake-Eval-2024": "UNOBTAINED (not staged locally; see eval/DATA.md)"
+  }
 }

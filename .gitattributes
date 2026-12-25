@@ -1,0 +1,2 @@
+# Preserve LF byte-for-byte on v2.1+ calibrators hashed with LF so SHA-256 matches on Windows and Linux
+eval/calibration/checkpoints/v2/*_v2.1.0.json text eol=lf

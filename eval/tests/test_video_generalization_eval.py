@@ -127,3 +127,30 @@ def test_run_cross_dataset_evaluation_from_committed_raw_csv(tmp_path):
     assert exported["csv"].is_file()
     assert exported["json"].is_file()
     assert exported["markdown"].is_file()
+def test_unobtained_datasets_are_flagged_not_fabricated(tmp_path):
+    results = run_cross_dataset_evaluation(predictions_csv=DEFAULT_PREDICTIONS_CSV, target_far=0.01)
+    assert "Celeb-DF-v2" in results["unobtained_datasets"]
+    assert "Wild-Deepfake" in results["unobtained_datasets"]
+    assert "Deepfake-Eval-2024" in results["unobtained_datasets"]
+    exported = export_generalization_outputs(results, tmp_path)
+    csv_text = exported["csv"].read_text(encoding="utf-8")
+    assert "UNOBTAINED" in csv_text
+    assert "DF40-LOMO-Wav2Lip" in csv_text
+
+
+def test_seen_vs_unseen_wav2lip_metrics_match_raw_csv():
+    results = run_cross_dataset_evaluation(predictions_csv=DEFAULT_PREDICTIONS_CSV, target_far=0.01)
+    ft = results["checkpoints"]["finetuned_2.1.0_hardneg"]["evaluations"]
+    base = results["checkpoints"]["baseline_2.0.0_df40"]["evaluations"]
+    # Frozen v2.1.0 dramatically improves wav2lip holdout DR@1%FPR over baseline v2.0.0
+    assert base["DF40-LOMO-Wav2Lip"]["dr_at_1pct_far"] < 0.20
+    assert ft["DF40-LOMO-Wav2Lip"]["dr_at_1pct_far"] >= 0.95
+    assert ft["FFpp-DF40-Seen"]["is_seen"] is True
+    assert ft["DF40-LOMO-Wav2Lip"]["is_seen"] is False
+
+
+def test_original_ffpp_checkpoint_exists_on_disk():
+    orig = REPO_ROOT / "detectors" / "video-classifier" / "models" / "ffpp_legacy_baseline" / "efficientnet_b0_ffpp_finetuned.pth"
+    frozen = REPO_ROOT / "detectors" / "video-classifier" / "models" / "efficientnet_b0_df40_hardneg_v2.1.pth"
+    assert orig.is_file()
+    assert frozen.is_file()

@@ -1,0 +1,30 @@
+{
+  "Celeb-DF-v2": {
+    "status": "UNOBTAINED",
+    "manifest": "eval/manifests/manifest_celeb_df_v2.csv",
+    "files_found": 0,
+    "manifest_rows": 100,
+    "reason": "Raw video files not present locally; flagged UNOBTAINED (not simulated)."
+  },
+  "Wild-Deepfake": {
+    "status": "UNOBTAINED",
+    "manifest": "eval/manifests/manifest_wild_deepfake.csv",
+    "files_found": 0,
+    "manifest_rows": 100,
+    "reason": "Raw video files not present locally; flagged UNOBTAINED (not simulated)."
+  },
+  "DF40-LOMO": {
+    "status": "UNOBTAINED",
+    "manifest": "eval/manifests/manifest_df40_lomo.csv",
+    "files_found": 0,
+    "manifest_rows": 160,
+    "reason": "Raw video files not present locally; flagged UNOBTAINED (not simulated)."
+  },
+  "Deepfake-Eval-2024": {
+    "status": "UNOBTAINED",
+    "manifest": "eval/manifests/manifest_deepfake_eval_2024.csv",
+    "files_found": 0,
+    "manifest_rows": 100,
+    "reason": "Raw video files not present locally; flagged UNOBTAINED (not simulated)."
+  }
+}

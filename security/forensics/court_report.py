@@ -123,6 +123,39 @@ def render_court_report_html(
         or getattr(record, "reasoning_narrative", "")
         or "No narrative recorded."
     )
+    structured_narr = transcript.get("structured_narrative")
+    if isinstance(structured_narr, dict) and any(
+        structured_narr.get(k) for k in ("findings", "limitations", "dissent", "confidence")
+    ):
+        sec_blocks: List[str] = []
+        for idx_num, (sec_key, sec_title) in enumerate(
+            (
+                ("findings", "1.1 Findings"),
+                ("limitations", "1.2 Limitations"),
+                ("dissent", "1.3 Dissent"),
+                ("confidence", "1.4 Confidence"),
+            ),
+            start=1,
+        ):
+            items = structured_narr.get(sec_key) or []
+            if not items:
+                continue
+            li_html = "\n".join(
+                f"<li>{esc(str(it.get('text', '') if isinstance(it, dict) else it))}</li>"
+                for it in items
+                if (it.get("text") if isinstance(it, dict) else it)
+            )
+            if li_html:
+                sec_blocks.append(f"<h3>{sec_title}</h3><ul>{li_html}</ul>")
+        narrative_html = (
+            f'<div class="card"><p id="forensic-narrative">{esc(narrative)}</p>'
+            + "\n".join(sec_blocks)
+            + "</div>"
+            if sec_blocks
+            else f'<div class="card"><p id="forensic-narrative">{esc(narrative)}</p></div>'
+        )
+    else:
+        narrative_html = f'<div class="card"><p id="forensic-narrative">{esc(narrative)}</p></div>'
     rounds = list(transcript.get("rounds") or [])
     det_outputs = list(getattr(record, "detector_outputs", []) or [])
     norm_tl = extract_flagged_timeline(timeline)
@@ -207,7 +240,7 @@ def render_court_report_html(
 </div>
 
 <h2>1. Forensic Narrative (Locked Adjudication Justification)</h2>
-<div class="card"><p id="forensic-narrative">{esc(narrative)}</p></div>
+{narrative_html}
 
 <h2>2. Flagged-Frame Timeline &amp; Grad-CAM Overlays</h2>
 <p><strong>Flagged Frames (&ge; {FLAG_THRESHOLD:.2f}):</strong> <code>{esc(json.dumps(flagged))}</code></p>

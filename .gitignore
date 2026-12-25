@@ -71,7 +71,9 @@ engine/edge_model/checkpoints/**/split_manifest.json
 # Image detector weights & clones
 *.safetensors
 detectors/image/weights/*.safetensors
+!detectors/image/weights/commfor_vit_s_hardneg_v1.1.safetensors
 detectors/detector_image/models/
 detectors/detector_image/community_forensics/
+image_hardneg_artifacts.zip
 
 

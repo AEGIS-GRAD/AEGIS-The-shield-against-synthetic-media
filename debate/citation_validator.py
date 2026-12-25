@@ -35,7 +35,8 @@ DEFAULT_KNOWN_DETECTORS: Tuple[str, ...] = (
 _EXCLUSION_CLAUSE_RE = re.compile(
     r"\b(?:"
     r"not\s+run|not\s+applicable|skipped|excluded|unavailable|disabled|"
-    r"omitted|absent|no\s+audio|not\s+invoked|did\s+not\s+run|n/a"
+    r"omitted|absent|no\s+audio|not\s+invoked|did\s+not\s+run|n/a|"
+    r"coverage\s+gap|optical\s+gate|gated|below\s+rppg\s+requirements|violates\s+rppg"
     r")\b",
     re.IGNORECASE,
 )
@@ -143,6 +144,8 @@ class EvidenceGroundTruth:
     valid_incident_ids: Set[str] = field(default_factory=set)
     valid_calibration_version: Optional[str] = None
     valid_prnu_pce: Optional[float] = None
+    valid_claim_ids: Set[str] = field(default_factory=set)
+    valid_artifact_ids: Set[str] = field(default_factory=set)
     optical_flags: List[str] = field(default_factory=list)
     rejected_detectors: Set[str] = field(default_factory=set)
 
@@ -510,3 +513,94 @@ def validate_claim_score_consistency(
             )
 
     return True, None
+_BRACKET_CITATION_RE = re.compile(
+    r"\[((?:clm|art|evd|verdict|hash|cond)-[A-Za-z0-9_.:/-]{2,96})\]",
+    re.IGNORECASE,
+)
+
+
+def extract_sentence_citations(sentence: str) -> List[str]:
+    """Extracts all bracketed citation tokens like [clm-rppg-job1] or [art-gradcam-0]."""
+    return [m.group(1) for m in _BRACKET_CITATION_RE.finditer(sentence or "")]
+
+
+def split_narrative_sentences(text: str) -> List[str]:
+    """Splits narrative text into non-empty sentences while preserving decimals like 0.85."""
+    cleaned = re.sub(r"^(?:FINDINGS|LIMITATIONS|DISSENT|CONFIDENCE):\s*", "", text or "", flags=re.MULTILINE)
+    parts = re.split(r"(?<=[!?])\s+|(?<!\d)\.(?!\d)\s+|\n+", cleaned)
+    return [p.strip() for p in parts if p.strip() and len(p.strip()) >= 8]
+
+
+def validate_grounded_sentences(
+    narrative_text: str,
+    ground_truth: EvidenceGroundTruth,
+    *,
+    require_every_sentence_cited: bool = True,
+) -> CitationValidationResult:
+    """
+    Enforces strict sentence-level grounding:
+      1. Every sentence MUST contain at least one bracketed citation token
+         ([clm-...], [art-...], [evd-...], [hash-...], [verdict-...], [cond-...]).
+      2. Every cited token MUST exist in ground_truth.valid_claim_ids or
+         ground_truth.valid_artifact_ids (or valid_hashes / valid_incident_ids).
+      3. Also runs all existing content/score/optical-gate checks via
+         validate_narrative_citations().
+    """
+    base_res = validate_narrative_citations(narrative_text, ground_truth)
+    violations: List[CitationViolation] = list(base_res.violations)
+    checked = base_res.checked_citations
+
+    allowed_ids: Set[str] = {
+        *(cid.strip().lower() for cid in ground_truth.valid_claim_ids if cid),
+        *(aid.strip().lower() for aid in ground_truth.valid_artifact_ids if aid),
+        *(f"hash-{h.strip().lower()[:16]}" for h in ground_truth.valid_hashes if h),
+        *(f"evd-{i.strip().lower()}" for i in ground_truth.valid_incident_ids if i),
+    }
+
+    sentences = split_narrative_sentences(narrative_text)
+    if require_every_sentence_cited and not sentences:
+        violations.append(
+            CitationViolation(
+                code="EMPTY_NARRATIVE",
+                cited_value="",
+                detail="Narrative contains no grounded sentences.",
+            )
+        )
+
+    for sent in sentences:
+        cites = extract_sentence_citations(sent)
+        checked += 1
+        if require_every_sentence_cited and not cites:
+            violations.append(
+                CitationViolation(
+                    code="UNSUPPORTED_STATEMENT",
+                    cited_value=sent[:120],
+                    detail="Sentence lacks a required claim ID or evidence artifact citation.",
+                )
+            )
+            continue
+
+        for token in cites:
+            checked += 1
+            norm_tok = token.strip().lower()
+            if allowed_ids and norm_tok not in allowed_ids:
+                # Allow prefix match on hash-... tokens
+                is_hash_prefix = norm_tok.startswith("hash-") and any(
+                    a.startswith(norm_tok) or norm_tok.startswith(a)
+                    for a in allowed_ids
+                    if a.startswith("hash-")
+                )
+                if not is_hash_prefix:
+                    violations.append(
+                        CitationViolation(
+                            code="UNKNOWN_CITATION_ID",
+                            cited_value=token,
+                            detail=f"Cited ID '[{token}]' is not present in verified claim or artifact IDs.",
+                        )
+                    )
+
+    return CitationValidationResult(
+        ok=len(violations) == 0,
+        violations=violations,
+        checked_citations=checked,
+    )

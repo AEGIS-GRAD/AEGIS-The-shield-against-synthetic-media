@@ -37,6 +37,11 @@ from debate.disagreement import (
     evaluate_disagreement,
     is_coverage_gap,
 )
+from debate.grounded_narrative import (
+    build_deterministic_grounded_narrative,
+    collect_valid_citation_ids,
+    parse_and_validate_llm_structured_narrative,
+)
 from debate.judge_prompt import JUDGE_PROMPT_VERSION, build_judge_prompt
 from debate.llm_client import call_judge_llm
 from debate.manifest_reliability import ManifestReliabilityEngine
@@ -207,6 +212,18 @@ class JudgeAgent:
             conditions=conditions,
         )
 
+        # Always build the deterministic grounded 4-section narrative as the safe baseline
+        det_narrative = build_deterministic_grounded_narrative(
+            claims=claims,
+            verdict=guarded_verdict,
+            analysis=analysis,
+            cross_exam_findings=findings,
+            conditions=conditions,
+            guards_applied=guards_applied,
+        )
+        guarded_verdict.structured_narrative = det_narrative
+        guarded_verdict.forensic_justification = det_narrative.render_plain_text()
+
         # Step 3 of Round 3: Adjudication Narrative & Explainability Mode
         llm_model: Optional[str] = None
         llm_fallback_used: bool = False
@@ -255,6 +272,7 @@ class JudgeAgent:
                 )
             }
             optical_flags = list(conditions.optical_flags) if (conditions and conditions.optical_flags) else []
+            valid_claim_ids, valid_artifact_ids = collect_valid_citation_ids(claims, guarded_verdict)
             ground_truth = EvidenceGroundTruth(
                 locked_verdict=guarded_verdict.final_verdict.value,
                 calibrated_score=float(guarded_verdict.calibrated_score),
@@ -266,6 +284,8 @@ class JudgeAgent:
                 valid_incident_ids={str(job_id)},
                 optical_flags=optical_flags,
                 rejected_detectors=rejected_dets,
+                valid_claim_ids=valid_claim_ids,
+                valid_artifact_ids=valid_artifact_ids,
             )
             prompt = build_judge_prompt(
                 job_id=job_id,
@@ -294,10 +314,24 @@ class JudgeAgent:
                     ground_truth=ground_truth,
                 )
                 if policy_ok:
-                    llm_model = model_name
-                    effective_mode_str = "llm_agentic_judge"
-                    guarded_verdict.arbitration_mode = "llm_agentic_judge"
-                    guarded_verdict.forensic_justification = llm_res["forensic_justification"]
+                    parsed_narr, cite_val = parse_and_validate_llm_structured_narrative(llm_res, ground_truth)
+                    if cite_val.ok and parsed_narr is not None:
+                        llm_model = model_name
+                        effective_mode_str = "llm_agentic_judge"
+                        guarded_verdict.arbitration_mode = "llm_agentic_judge"
+                        guarded_verdict.structured_narrative = parsed_narr
+                        guarded_verdict.forensic_justification = parsed_narr.render_plain_text()
+                    elif cite_val.ok and llm_res.get("forensic_justification"):
+                        llm_model = model_name
+                        effective_mode_str = "llm_agentic_judge"
+                        guarded_verdict.arbitration_mode = "llm_agentic_judge"
+                        guarded_verdict.forensic_justification = llm_res["forensic_justification"]
+                    else:
+                        viol_summary = "; ".join(f"{v.code}: {v.detail}" for v in cite_val.violations[:3])
+                        logger.warning(f"JudgeAgent rejected LLM narrative at sentence grounding check: {viol_summary}")
+                        llm_fallback_used = True
+                        llm_fallback_reason = f"LLM_GROUNDING_VIOLATION: {viol_summary}"
+                        llm_model = model_name
                 else:
                     logger.warning(f"JudgeAgent rejected LLM narrative at post-check: {policy_err}")
                     llm_fallback_used = True

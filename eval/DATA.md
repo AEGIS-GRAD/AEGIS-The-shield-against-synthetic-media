@@ -117,13 +117,22 @@ This section logs access status, licenses, staging policies, and evaluation guid
 
 ## 1. Datasets Overview, Access Status & Licensing
 
-| Dataset | Modality / Focus | Primary Access URL / Source | License / Terms of Use | Access Status | Day 1 Actions / Notes |
-|:---|:---|:---|:---|:---|:---|
-| **Celeb-DF v2** | High-quality deepfake video (590 original, 5639 fake) | [GitHub / Academic Request](https://github.com/yuezunli/celeb-deepfakeforensics) | Non-commercial research use only | **Available** (Direct download via verified academic/Kaggle mirrors) | Download direct splits; ensure identity isolation |
-| **Wild Deepfake** | In-the-wild web collected deepfakes (707 real, 6526 fake sequences) | [GitHub / Academic Mirrors](https://github.com/deepfakeinthewild/wild-deepfake) | Research only | **Available** (Publicly released sequence archive) | Direct download; evaluate challenging wild compressions |
-| **DF40** | Large-scale multi-method benchmark (40 manipulation techniques) | Formal academic request to authors / Lab portal | Academic / Non-commercial institutional agreement | **Access Request Submitted** (Day 1 submission logged) | Submitted Day 1 access application; leave-one-method-out evaluation |
-| **Deepfake-Eval-2024** | Realistic in-the-wild modern benchmark (latest diffusion & neural generators) | Public benchmark repo / Hugging Face mirror | CC-BY-NC / Research open access | **Available** (Immediate download) | Benchmark zero-shot generalization on 2024 synthetic pipelines |
-| **DeepSpeak v2** | Audio/speech deepfake & acoustic cloning benchmark | Institutional portal / Author application | Restricted research license | **Access Request Submitted** (Day 1 submission logged) | Day 1 access request submitted for multi-modal audio alignment |
+| Dataset | Split Protocol | License | Access Status | Measured in Matrix? |
+|:---|:---|:---|:---|:---|
+| **FF++ / DF40 (Seen)** | Identity & source disjoint | Academic / Non-commercial | Obtained (local subset) | **MEASURED** (N=439) |
+| **DF40 LOMO — `wav2lip` holdout** | Leave-one-method-out (unseen generator) | Academic / Non-commercial | Obtained (held-out split) | **MEASURED** (N=473) |
+| **DF40 LOMO — `uniface` holdout** | Leave-one-method-out (unseen generator) | Academic / Non-commercial | Obtained (held-out split) | **MEASURED** (N=312) |
+| **Celeb-DF v2** | Identity & source disjoint (`manifest_celeb_df_v2.csv`) | Non-commercial research only | Not obtained locally | **UNOBTAINED** (flagged, not filled in) |
+| **Wild Deepfake** | Source disjoint (`manifest_wild_deepfake.csv`) | Research only | Not obtained locally | **UNOBTAINED** (flagged, not filled in) |
+| **Deepfake-Eval-2024** | In-the-wild 2024 (`manifest_deepfake_eval_2024.csv`) | CC-BY-NC / Research | Not obtained locally | **UNOBTAINED** (flagged, not filled in) |
+
+> **Audio Corpus Note:** **DeepSpeak v2** (restricted research license) has an access request submitted (`PENDING_ACCESS_CONFIRMATION`) for co-study of cross-modal audio generalization and is tracked separately from the video generalization matrix.
+
+**Upstream Reference Sources:**
+- **Celeb-DF v2:** [GitHub / Academic Request](https://github.com/yuezunli/celeb-deepfakeforensics) (590 original, 5,639 fake)
+- **Wild Deepfake:** [GitHub / Academic Mirrors](https://github.com/deepfakeinthewild/wild-deepfake) (707 real, 6,526 fake sequences)
+- **DF40:** Formal academic request to authors / Lab portal (40 manipulation techniques)
+- **Deepfake-Eval-2024:** Public benchmark repo / Hugging Face mirror (2024 synthetic pipelines)
 
 ---
 
@@ -341,13 +350,22 @@ This section logs access status, licenses, staging policies, and evaluation guid
 
 ## 1. Datasets Overview, Access Status & Licensing
 
-| Dataset | Modality / Focus | Primary Access URL / Source | License / Terms of Use | Access Status | Day 1 Actions / Notes |
-|:---|:---|:---|:---|:---|:---|
-| **Celeb-DF v2** | High-quality deepfake video (590 original, 5639 fake) | [GitHub / Academic Request](https://github.com/yuezunli/celeb-deepfakeforensics) | Non-commercial research use only | **Available** (Direct download via verified academic/Kaggle mirrors) | Download direct splits; ensure identity isolation |
-| **Wild Deepfake** | In-the-wild web collected deepfakes (707 real, 6526 fake sequences) | [GitHub / Academic Mirrors](https://github.com/deepfakeinthewild/wild-deepfake) | Research only | **Available** (Publicly released sequence archive) | Direct download; evaluate challenging wild compressions |
-| **DF40** | Large-scale multi-method benchmark (40 manipulation techniques) | Formal academic request to authors / Lab portal | Academic / Non-commercial institutional agreement | **Access Request Submitted** (Day 1 submission logged) | Submitted Day 1 access application; leave-one-method-out evaluation |
-| **Deepfake-Eval-2024** | Realistic in-the-wild modern benchmark (latest diffusion & neural generators) | Public benchmark repo / Hugging Face mirror | CC-BY-NC / Research open access | **Available** (Immediate download) | Benchmark zero-shot generalization on 2024 synthetic pipelines |
-| **DeepSpeak v2** | Audio/speech deepfake & acoustic cloning benchmark | Institutional portal / Author application | Restricted research license | **Access Request Submitted** (Day 1 submission logged) | Day 1 access request submitted for multi-modal audio alignment |
+| Dataset | Split Protocol | License | Access Status | Measured in Matrix? |
+|:---|:---|:---|:---|:---|
+| **FF++ / DF40 (Seen)** | Identity & source disjoint | Academic / Non-commercial | Obtained (local subset) | **MEASURED** (N=439) |
+| **DF40 LOMO — `wav2lip` holdout** | Leave-one-method-out (unseen generator) | Academic / Non-commercial | Obtained (held-out split) | **MEASURED** (N=473) |
+| **DF40 LOMO — `uniface` holdout** | Leave-one-method-out (unseen generator) | Academic / Non-commercial | Obtained (held-out split) | **MEASURED** (N=312) |
+| **Celeb-DF v2** | Identity & source disjoint (`manifest_celeb_df_v2.csv`) | Non-commercial research only | Not obtained locally | **UNOBTAINED** (flagged, not filled in) |
+| **Wild Deepfake** | Source disjoint (`manifest_wild_deepfake.csv`) | Research only | Not obtained locally | **UNOBTAINED** (flagged, not filled in) |
+| **Deepfake-Eval-2024** | In-the-wild 2024 (`manifest_deepfake_eval_2024.csv`) | CC-BY-NC / Research | Not obtained locally | **UNOBTAINED** (flagged, not filled in) |
+
+> **Audio Corpus Note:** **DeepSpeak v2** (restricted research license) has an access request submitted (`PENDING_ACCESS_CONFIRMATION`) for co-study of cross-modal audio generalization and is tracked separately from the video generalization matrix.
+
+**Upstream Reference Sources:**
+- **Celeb-DF v2:** [GitHub / Academic Request](https://github.com/yuezunli/celeb-deepfakeforensics) (590 original, 5,639 fake)
+- **Wild Deepfake:** [GitHub / Academic Mirrors](https://github.com/deepfakeinthewild/wild-deepfake) (707 real, 6,526 fake sequences)
+- **DF40:** Formal academic request to authors / Lab portal (40 manipulation techniques)
+- **Deepfake-Eval-2024:** Public benchmark repo / Hugging Face mirror (2024 synthetic pipelines)
 
 ---
 
@@ -391,13 +409,22 @@ This section logs access status, licenses, staging policies, and evaluation guid
 
 ## 1. Datasets Overview, Access Status & Licensing
 
-| Dataset | Modality / Focus | Primary Access URL / Source | License / Terms of Use | Access Status | Day 1 Actions / Notes |
-|:---|:---|:---|:---|:---|:---|
-| **Celeb-DF v2** | High-quality deepfake video (590 original, 5639 fake) | [GitHub / Academic Request](https://github.com/yuezunli/celeb-deepfakeforensics) | Non-commercial research use only | **Available** (Direct download via verified academic/Kaggle mirrors) | Download direct splits; ensure identity isolation |
-| **Wild Deepfake** | In-the-wild web collected deepfakes (707 real, 6526 fake sequences) | [GitHub / Academic Mirrors](https://github.com/deepfakeinthewild/wild-deepfake) | Research only | **Available** (Publicly released sequence archive) | Direct download; evaluate challenging wild compressions |
-| **DF40** | Large-scale multi-method benchmark (40 manipulation techniques) | Formal academic request to authors / Lab portal | Academic / Non-commercial institutional agreement | **Access Request Submitted** (Day 1 submission logged) | Submitted Day 1 access application; leave-one-method-out evaluation |
-| **Deepfake-Eval-2024** | Realistic in-the-wild modern benchmark (latest diffusion & neural generators) | Public benchmark repo / Hugging Face mirror | CC-BY-NC / Research open access | **Available** (Immediate download) | Benchmark zero-shot generalization on 2024 synthetic pipelines |
-| **DeepSpeak v2** | Audio/speech deepfake & acoustic cloning benchmark | Institutional portal / Author application | Restricted research license | **Access Request Submitted** (Day 1 submission logged) | Day 1 access request submitted for multi-modal audio alignment |
+| Dataset | Split Protocol | License | Access Status | Measured in Matrix? |
+|:---|:---|:---|:---|:---|
+| **FF++ / DF40 (Seen)** | Identity & source disjoint | Academic / Non-commercial | Obtained (local subset) | **MEASURED** (N=439) |
+| **DF40 LOMO — `wav2lip` holdout** | Leave-one-method-out (unseen generator) | Academic / Non-commercial | Obtained (held-out split) | **MEASURED** (N=473) |
+| **DF40 LOMO — `uniface` holdout** | Leave-one-method-out (unseen generator) | Academic / Non-commercial | Obtained (held-out split) | **MEASURED** (N=312) |
+| **Celeb-DF v2** | Identity & source disjoint (`manifest_celeb_df_v2.csv`) | Non-commercial research only | Not obtained locally | **UNOBTAINED** (flagged, not filled in) |
+| **Wild Deepfake** | Source disjoint (`manifest_wild_deepfake.csv`) | Research only | Not obtained locally | **UNOBTAINED** (flagged, not filled in) |
+| **Deepfake-Eval-2024** | In-the-wild 2024 (`manifest_deepfake_eval_2024.csv`) | CC-BY-NC / Research | Not obtained locally | **UNOBTAINED** (flagged, not filled in) |
+
+> **Audio Corpus Note:** **DeepSpeak v2** (restricted research license) has an access request submitted (`PENDING_ACCESS_CONFIRMATION`) for co-study of cross-modal audio generalization and is tracked separately from the video generalization matrix.
+
+**Upstream Reference Sources:**
+- **Celeb-DF v2:** [GitHub / Academic Request](https://github.com/yuezunli/celeb-deepfakeforensics) (590 original, 5,639 fake)
+- **Wild Deepfake:** [GitHub / Academic Mirrors](https://github.com/deepfakeinthewild/wild-deepfake) (707 real, 6,526 fake sequences)
+- **DF40:** Formal academic request to authors / Lab portal (40 manipulation techniques)
+- **Deepfake-Eval-2024:** Public benchmark repo / Hugging Face mirror (2024 synthetic pipelines)
 
 ---
 
