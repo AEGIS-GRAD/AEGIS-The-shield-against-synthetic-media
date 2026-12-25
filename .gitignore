@@ -75,5 +75,6 @@ detectors/image/weights/*.safetensors
 detectors/detector_image/models/
 detectors/detector_image/community_forensics/
 image_hardneg_artifacts.zip
+multimodal_ablation_v2_artifacts.zip
 
 
