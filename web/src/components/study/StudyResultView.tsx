@@ -74,7 +74,55 @@ export function EvidenceView({ s }: { s: StudyScenario }) {
           )}
         </div>
         <p className="mt-3 text-sm leading-relaxed">{s.judge.justification}</p>
+        {s.narrative && s.narrative.length > 0 && (
+          <div className="mt-4 rounded-xl border bg-muted/40 p-3" data-testid="study-forensic-narrative">
+            <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Forensic Narrative (Cited Reasoning)
+            </div>
+            <ul className="space-y-1.5 text-sm leading-relaxed">
+              {s.narrative.map((sentence, idx) => (
+                <li key={idx}>{sentence}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Panel>
+
+      {s.gradcam && (
+        <Panel title="Grad-CAM visual evidence" subtitle="Where the video classifier focused its attention">
+          <div className="grid gap-4 sm:grid-cols-[200px_1fr] items-center" data-testid="study-gradcam-panel">
+            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border bg-slate-950">
+              <svg viewBox="0 0 100 100" className="h-full w-full" role="img" aria-label={`Grad-CAM attention map: ${s.gradcam.region}`}>
+                <defs>
+                  <radialGradient id={`gc-${s.id}`} cx={`${s.gradcam.hotspotX}%`} cy={`${s.gradcam.hotspotY}%`} r={`${s.gradcam.hotspotRadius}%`}>
+                    <stop offset="0%" stopColor={s.gradcam.peakScore >= 0.65 ? "#ef4444" : s.gradcam.peakScore <= 0.35 ? "#22c55e" : "#f59e0b"} stopOpacity={s.gradcam.available ? "0.88" : "0.35"} />
+                    <stop offset="55%" stopColor={s.gradcam.peakScore >= 0.65 ? "#f97316" : s.gradcam.peakScore <= 0.35 ? "#06b6d4" : "#eab308"} stopOpacity={s.gradcam.available ? "0.45" : "0.18"} />
+                    <stop offset="100%" stopColor="#0f172a" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
+                {/* Neutral face/frame silhouette reference */}
+                <rect x="0" y="0" width="100" height="100" fill="#0f172a" />
+                <ellipse cx="50" cy="48" rx="22" ry="28" fill="none" stroke="#334155" strokeWidth="1.2" strokeDasharray="3 2" />
+                <path d="M24 92 C28 76 72 76 76 92" fill="none" stroke="#334155" strokeWidth="1.2" />
+                <rect x="0" y="0" width="100" height="100" fill={`url(#gc-${s.id})`} />
+              </svg>
+              <span className="mono absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">
+                f{s.gradcam.peakFrame} · {s.gradcam.timestampSec.toFixed(1)}s
+              </span>
+            </div>
+            <div className="space-y-1.5 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{s.gradcam.region}</span>
+                <Chip tone={s.gradcam.available ? (s.gradcam.peakScore >= 0.65 ? "warn" : "neutral") : "neutral"}>
+                  {s.gradcam.available ? `Peak score ${s.gradcam.peakScore.toFixed(2)}` : "Low-confidence / Gated"}
+                </Chip>
+              </div>
+              <p className="text-muted-foreground leading-relaxed">{s.gradcam.caption}</p>
+              <div className="caption">Flagged span: <span className="mono text-foreground">{s.gradcam.flaggedSpan}</span></div>
+            </div>
+          </div>
+        </Panel>
+      )}
 
       <Panel title="What each check found">
         <ul className="grid gap-3 sm:grid-cols-2">

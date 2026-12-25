@@ -34,6 +34,20 @@ export interface StudyChainEvent {
   status: "ok" | "warn" | "broken";
 }
 
+export interface StudyGradCam {
+  available: boolean;
+  region: string;
+  peakFrame: number;
+  timestampSec: number;
+  peakScore: number;
+  flaggedSpan: string;
+  caption: string;
+  /** Focal highlight center (percent coordinates in 0..100) for study visual rendering. */
+  hotspotX: number;
+  hotspotY: number;
+  hotspotRadius: number;
+}
+
 export interface StudyScenario {
   id: string;
   title: string;
@@ -47,6 +61,8 @@ export interface StudyScenario {
   detectors: StudyDetector[];
   debate: StudyDebateTurn[];
   judge: { verdict: "synthetic" | "authentic" | "inconclusive" | "integrity_unknown"; tier: string; justification: string };
+  narrative?: string[];
+  gradcam?: StudyGradCam;
   chain: { fileHash: string; intact: boolean; events: StudyChainEvent[] };
 }
 
@@ -74,6 +90,23 @@ export const SCENARIOS: StudyScenario[] = [
       { who: "Pulse", text: "My signal is weak but also irregular, so it does not contradict the others." },
     ],
     judge: { verdict: "synthetic", tier: "TIER_3_CRITICAL", justification: "All four independent checks point the same way: face, lip timing, voice and pulse." },
+    narrative: [
+      "Primary visual inspection localized high-intensity face-swap blending along the lower jawline across 81% of sampled frames [clm-video-S1].",
+      "Cross-modal timing corroborated this finding with a persistent +4-frame lip-audio lag (~160 ms) [clm-syncnet-S1] alongside synthetic vocoder artifacts in two speech windows [clm-aasist-S1].",
+      "Because all four independent signals agree under intact custody, the Judge issues a TIER_3_CRITICAL synthetic verdict."
+    ],
+    gradcam: {
+      available: true,
+      region: "Lower jawline & cheek blending boundary",
+      peakFrame: 312,
+      timestampSec: 12.5,
+      peakScore: 0.96,
+      flaggedSpan: "4.2 s – 41.8 s",
+      caption: "Grad-CAM attention concentrates sharply along the lower jaw seam where synthetic face warping meets original neck texture.",
+      hotspotX: 52,
+      hotspotY: 66,
+      hotspotRadius: 24,
+    },
     chain: {
       fileHash: H("9f2c4e81b7a0d3f6"),
       intact: true,
@@ -104,6 +137,23 @@ export const SCENARIOS: StudyScenario[] = [
       { who: "Pulse", text: "Agree. Limited face time, no red flags." },
     ],
     judge: { verdict: "authentic", tier: "TIER_1_LOW", justification: "Three checks found nothing unusual; the audio check did not apply because there is no sound." },
+    narrative: [
+      "Visual screening across 930 frames detected no synthetic blending or frequency anomalies [clm-video-S2].",
+      "Both lip-sync and rPPG pulse checks remained within authentic bounds where a face was visible, while AASIST abstained cleanly because no audio track is present [clm-aasist-S2].",
+      "With zero opposing signals and an intact hash chain, the clip is adjudicated authentic."
+    ],
+    gradcam: {
+      available: true,
+      region: "Diffuse background / no localized facial seam",
+      peakFrame: 140,
+      timestampSec: 4.7,
+      peakScore: 0.08,
+      flaggedSpan: "None (all frames < 0.35)",
+      caption: "Low, diffuse Grad-CAM activation confirms no localized manipulation boundary in sampled frames.",
+      hotspotX: 50,
+      hotspotY: 48,
+      hotspotRadius: 34,
+    },
     chain: {
       fileHash: H("1a7be03c55d2e9f4"),
       intact: true,
@@ -135,6 +185,23 @@ export const SCENARIOS: StudyScenario[] = [
       { who: "Voice", text: "That is consistent. My check only covers the voice, not the face." },
     ],
     judge: { verdict: "synthetic", tier: "TIER_2_ELEVATED", justification: "The voice looks real, but the face and lip timing show manipulation. The most likely explanation is a real voice track under a swapped face." },
+    narrative: [
+      "Visual analysis flagged strong face-region blending in 77% of frames [clm-video-S3], while AASIST verified the speech track as natural human audio [clm-aasist-S3].",
+      "During cross-examination, SyncNet resolved this conflict: a +5-frame lip lag is the expected signature of a real voice paired with a face-swapped visual track [clm-syncnet-S3].",
+      "The Judge therefore attributes manipulation to the visual channel rather than dismissing the alert due to authentic audio."
+    ],
+    gradcam: {
+      available: true,
+      region: "Perioral & face-mask perimeter",
+      peakFrame: 540,
+      timestampSec: 18.0,
+      peakScore: 0.93,
+      flaggedSpan: "6.0 s – 54.5 s",
+      caption: "Grad-CAM peaks around the mouth and cheekbone mask edge consistent with visual face-swap reenactment over a genuine voice.",
+      hotspotX: 50,
+      hotspotY: 60,
+      hotspotRadius: 23,
+    },
     chain: {
       fileHash: H("c04d77aa19b3e8f2"),
       intact: true,
@@ -166,6 +233,23 @@ export const SCENARIOS: StudyScenario[] = [
       { who: "Lip-sync", text: "A small lag fits a cloned voice laid over real video." },
     ],
     judge: { verdict: "synthetic", tier: "TIER_2_ELEVATED", justification: "The picture and pulse look genuine, but the voice is very likely cloned. Treat the audio as manipulated." },
+    narrative: [
+      "Both the video classifier and rPPG pulse check (~72 BPM) confirm the person on screen appears visually authentic [clm-video-S4][clm-rppg-S4].",
+      "However, AASIST detected strong vocoder artifacts across most of the speech [clm-aasist-S4], corroborated by a borderline +2-frame lip offset [clm-syncnet-S4].",
+      "Because an authentic face cannot clear a cloned voice track, the Judge flags the audio channel as manipulated (TIER_2_ELEVATED)."
+    ],
+    gradcam: {
+      available: true,
+      region: "No facial artifact (manipulation is audio-only)",
+      peakFrame: 420,
+      timestampSec: 14.0,
+      peakScore: 0.16,
+      flaggedSpan: "None visually; audio flagged 5.0 s – 68.0 s",
+      caption: "Uniformly low visual Grad-CAM confirms the face is untouched—showing why the manipulation evidence comes strictly from the audio stream.",
+      hotspotX: 50,
+      hotspotY: 50,
+      hotspotRadius: 32,
+    },
     chain: {
       fileHash: H("5be19d02a47c6f31"),
       intact: true,
@@ -197,6 +281,23 @@ export const SCENARIOS: StudyScenario[] = [
       { who: "Voice", text: "Voices look natural." },
     ],
     judge: { verdict: "authentic", tier: "TIER_1_LOW", justification: "Only the video check objects, and it is known to over-report on heavily compressed video. Three other checks found nothing unusual." },
+    narrative: [
+      "The video classifier scored 0.72, but telemetry flagged severe re-encoding compression (quality=0.41), a documented false-positive condition [clm-video-S5].",
+      "Three independent checks—rPPG pulse on two visible faces, SyncNet timing, and AASIST voice—remained clean and authentic [clm-rppg-S5][clm-syncnet-S5][clm-aasist-S5].",
+      "Discounting the degraded visual score under compression yields an authentic adjudication."
+    ],
+    gradcam: {
+      available: true,
+      region: "Compression macro-block edges (non-facial)",
+      peakFrame: 210,
+      timestampSec: 7.0,
+      peakScore: 0.74,
+      flaggedSpan: "Scattered macro-block frames",
+      caption: "Grad-CAM highlights blocky H.264 compression artifacts near frame borders rather than anatomical facial seams, supporting Judge discounting.",
+      hotspotX: 74,
+      hotspotY: 36,
+      hotspotRadius: 20,
+    },
     chain: {
       fileHash: H("e6f0a2b9d17c4835"),
       intact: true,
@@ -228,6 +329,23 @@ export const SCENARIOS: StudyScenario[] = [
       { who: "Voice", text: "I agree. Synthesis artifacts are present." },
     ],
     judge: { verdict: "synthetic", tier: "TIER_3_CRITICAL", justification: "Three reliable checks agree. The pulse check disagrees, but its signal is too poor in low light to outweigh them." },
+    narrative: [
+      "Video, lip-sync (+4 frames), and AASIST voice checks independently converged on synthetic manipulation [clm-video-S6][clm-syncnet-S6][clm-aasist-S6].",
+      "Although rPPG leaned authentic (0.36), optical gating flagged low-light signal quality (0.31 < threshold), so the Judge discounted rPPG rather than letting it veto three reliable modalities [clm-rppg-S6].",
+      "Adjudication remains TIER_3_CRITICAL synthetic with optical degradation transparently logged."
+    ],
+    gradcam: {
+      available: true,
+      region: "Nose bridge & lower cheek texture smoothing",
+      peakFrame: 390,
+      timestampSec: 13.0,
+      peakScore: 0.90,
+      flaggedSpan: "2.5 s – 34.0 s",
+      caption: "Despite dim lighting, Grad-CAM localizes synthetic texture smoothing across the central face consistent with lip-sync and voice anomalies.",
+      hotspotX: 49,
+      hotspotY: 56,
+      hotspotRadius: 24,
+    },
     chain: {
       fileHash: H("7d3a91c0f4e2b568"),
       intact: true,
@@ -258,6 +376,23 @@ export const SCENARIOS: StudyScenario[] = [
       { who: "Chain of evidence", text: "The content checks pass, but the record of this file's handling is broken (see below).", conflict: true },
     ],
     judge: { verdict: "integrity_unknown", tier: "TIER_2_ELEVATED", justification: "The content looks genuine, but the file's tamper-evident record is broken, so we cannot confirm it is the original footage." },
+    narrative: [
+      "All four content detectors reported low synthetic probabilities (0.08–0.15) on the received frames [clm-video-S7][clm-aasist-S7].",
+      "However, cryptographic custody verification failed at frame 412 with a broken hash chain and missing capture-time camera signature [art-chain-S7].",
+      "Under AEGIS fail-closed custody policy, broken provenance blocks an authentic verdict and forces INTEGRITY_UNKNOWN."
+    ],
+    gradcam: {
+      available: true,
+      region: "Clean visual content (provenance broken at frame 412)",
+      peakFrame: 412,
+      timestampSec: 13.7,
+      peakScore: 0.11,
+      flaggedSpan: "Hash chain broken from frame 412 onward",
+      caption: "Visual Grad-CAM shows no synthetic artifacts, demonstrating why cryptographic chain-of-custody verification catches splicing/tampering that pixel scores miss.",
+      hotspotX: 50,
+      hotspotY: 50,
+      hotspotRadius: 30,
+    },
     chain: {
       fileHash: H("b2c8e51f09a7d364"),
       intact: false,
@@ -287,6 +422,23 @@ export const SCENARIOS: StudyScenario[] = [
       { who: "Chain of evidence", text: "Three of the four checks could not run on this clip." },
     ],
     judge: { verdict: "inconclusive", tier: "TIER_2_ELEVATED", justification: "There is not enough material for a reliable answer. A longer or better-quality copy is needed." },
+    narrative: [
+      "Optical and duration gates marked rPPG, SyncNet, and AASIST as not_applicable on this 2.8 s low-light clip [clm-rppg-S8][clm-syncnet-S8][clm-aasist-S8].",
+      "The lone video classifier returned a borderline, low-quality score (0.58, quality=0.30) over just 84 dark frames [clm-video-S8].",
+      "Because three coverage gaps prevent reliable corroboration, the Judge abstains as INCONCLUSIVE / UNCERTAIN rather than over-claiming."
+    ],
+    gradcam: {
+      available: false,
+      region: "Insufficient optical quality (84 dark frames)",
+      peakFrame: 42,
+      timestampSec: 1.4,
+      peakScore: 0.58,
+      flaggedSpan: "Coverage gap — below 3.0 s / low light",
+      caption: "Grad-CAM attribution is withheld as low-confidence because severe motion blur and dim lighting prevent reliable spatial localization.",
+      hotspotX: 50,
+      hotspotY: 50,
+      hotspotRadius: 36,
+    },
     chain: {
       fileHash: H("3e9a04d7c1b56f82"),
       intact: true,

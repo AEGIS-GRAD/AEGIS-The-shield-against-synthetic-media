@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "generated_utc": "2026-12-25T19:50:56.872995+00:00",
+  "description": "Pre-staged inputs and slow-model fallback snapshots for the 10-minute AEGIS AI interactive defense walkthrough.",
+  "files": {
+    "demo/defense_walkthrough/inputs/case1_faceswap_synthetic.mp4": {
+      "sha256": "0c4b1c5a077b87b2d16f04176fd8461440fc8b8474fa29afa190970338fa541a",
+      "size_bytes": 595039
+    },
+    "demo/defense_walkthrough/case1_gradcam_overlay.png": {
+      "sha256": "191e04efb12514026d3422fd3b529962ad9b0e265ccd96b3964154e6430737b5",
+      "size_bytes": 70698
+    },
+    "tools/evidence_verifier/court_demo/bundles/genuine_video.zip": {
+      "sha256": "0ef25d5218591df5b5f10591d02de66b119e3ff7934923b938d055a83b37ce77",
+      "size_bytes": 4053958
+    },
+    "demo/defense_walkthrough/fallback_snapshots/case1_snapshot.json": {
+      "sha256": "8b076c8eb2f7bcd97e671000be50a2b638a5e13a49d2e1f285f67887ecd16d69",
+      "size_bytes": 8405
+    },
+    "demo/defense_walkthrough/fallback_snapshots/case2_snapshot.json": {
+      "sha256": "7da36fae9c16549a44d42a2516a37de13e99a071a7b6270c0dd803f2164b87b7",
+      "size_bytes": 3214
+    }
+  }
+}

@@ -188,6 +188,7 @@ def run_tests(cases: pd.DataFrame, post: pd.DataFrame) -> pd.DataFrame:
                 continue
             e, b = wide["evidence"], wide["baseline"]
             mwu = stats.mannwhitneyu(e, b, alternative="two-sided")
+            mwu_r_rb = float(2.0 * mwu.statistic / (len(e) * len(b)) - 1.0) if (len(e) * len(b)) > 0 else 0.0
             family = "conflict" if subset != "all cases" else ("primary" if key in PRIMARY else "secondary")
             rows.append({
                 "subset": subset, "construct": construct, "outcome": key, "label": label, "family": family,
@@ -197,7 +198,9 @@ def run_tests(cases: pd.DataFrame, post: pd.DataFrame) -> pd.DataFrame:
                 "evidence_mean": e.mean(), "baseline_mean": b.mean(),
                 "median_paired_diff": (e - b).median(),
                 **signed_rank(e - b),
-                "mwu_U_unpaired_sensitivity": mwu.statistic, "mwu_p_unpaired_sensitivity": mwu.pvalue,
+                "mwu_U_unpaired_sensitivity": mwu.statistic,
+                "mwu_p_unpaired_sensitivity": mwu.pvalue,
+                "mwu_r_rb_effect_size": round(mwu_r_rb, 4),
             })
     res = pd.DataFrame(rows)
     res["p_holm"] = res.groupby("family")["p"].transform(lambda s: holm(s.values))
@@ -313,15 +316,20 @@ def findings_markdown(res, summary, fc, cases, n_excluded: int, synthetic: bool)
                  f"{int(cases['excluded_toggled'].sum())} case(s) dropped for facilitator toggling.")
     if not TARGET_N[0] <= n <= TARGET_N[1]:
         lines.append(f"**Warning:** the planned sample is {TARGET_N[0]} to {TARGET_N[1]} participants; this run has {n}.")
-    lines += ["", "**Method:** within-subjects; exact two-sided Wilcoxon signed-rank tests on per-participant values; "
+    lines += ["", "**Method:** within-subjects; exact two-sided Wilcoxon signed-rank tests on per-participant values "
+              "(primary) plus Mann-Whitney U (`U`, `p_mwu`, rank-biserial `r_mwu`) as unpaired sensitivity; "
               "Holm correction within the primary (marked *), secondary and conflict families. "
               "Effect size r is the rank-biserial correlation (positive favours the evidence report).", "",
-              "| Outcome | Evidence median | Score median | r | p (Holm) |", "|---|---|---|---|---|"]
+              "| Outcome | Evidence median | Score median | r (Wilcoxon) | p (Holm) | U (MWU) | r (MWU) | p (MWU) |",
+              "|---|---|---|---|---|---|---|---|"]
     for r in res.itertuples():
         name = f"{r.construct}: {r.label}" + (" *" if r.family == "primary" else "")
         if r.subset != "all cases":
             name = f"Conflict cases only: {r.label}"
-        lines.append(f"| {name} | {r.evidence_median:.2f} | {r.baseline_median:.2f} | {r.r_rb:+.2f} | {_p(r.p_holm)} |")
+        lines.append(
+            f"| {name} | {r.evidence_median:.2f} | {r.baseline_median:.2f} | {r.r_rb:+.2f} | {_p(r.p_holm)} "
+            f"| {r.mwu_U_unpaired_sensitivity:.1f} | {r.mwu_r_rb_effect_size:+.2f} | {_p(r.mwu_p_unpaired_sensitivity)} |"
+        )
 
     lines += ["", "## Findings"]
     for r in res[res["family"] == "primary"].itertuples():

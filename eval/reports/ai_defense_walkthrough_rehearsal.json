@@ -1,0 +1,235 @@
+{
+  "rehearsed_utc": "2026-12-25T19:50:56.878247+00:00",
+  "mode": "rehearsal",
+  "slow_threshold_s": 8.0,
+  "manifest_sha256": "688daa163adae1ff4df597be101da71a82853a03853d7b1183fe91209b5c5307",
+  "case1": {
+    "case_id": "CASE-1",
+    "title": "Real Manipulated Video \u2014 Two-Stage Orchestration, rPPG Gate, Grad-CAM, Judge & Court Bundle",
+    "input_video": "demo/defense_walkthrough/inputs/case1_faceswap_synthetic.mp4",
+    "input_video_sha256": "0c4b1c5a077b87b2d16f04176fd8461440fc8b8474fa29afa190970338fa541a",
+    "device": "cuda",
+    "video_metadata": {
+      "fps": 30.0,
+      "frame_count": 305,
+      "width": 854,
+      "height": 480,
+      "duration_seconds": 10.17,
+      "mean_luminance": 142.39,
+      "face_ratio": 1.0,
+      "sampled_frames": 12
+    },
+    "two_stage_plan": {
+      "eligible_detectors": [
+        "fusion",
+        "rppg",
+        "streaming-rppg",
+        "syncnet",
+        "video-classifier"
+      ],
+      "excluded_detectors": [
+        {
+          "detector_name": "aasist",
+          "reason": "modality 'video' not supported by this detector"
+        },
+        {
+          "detector_name": "detector_image",
+          "reason": "modality 'video' not supported by this detector"
+        },
+        {
+          "detector_name": "detector_text",
+          "reason": "modality 'video' not supported by this detector"
+        },
+        {
+          "detector_name": "image",
+          "reason": "modality 'video' not supported by this detector"
+        }
+      ],
+      "stage1_rule_detectors": [
+        "video-classifier",
+        "rppg",
+        "syncnet"
+      ],
+      "rppg_gate_passed": true,
+      "rppg_gate_flags": [],
+      "rppg_gate_reason": null
+    },
+    "video_inference": {
+      "registry_entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+      "checkpoint_sha256": "726aead1aaa748a3e65c1f55e082096fea89a5c65019855a0a9bc0cf043e8a99",
+      "calibrator_sha256": "2da87038744d1e76d415a382f01a18bcf67652fdf866a094615495194d34733f",
+      "raw_score": 0.993972,
+      "calibrated_score": 0.998992,
+      "peak_frame_idx": 9,
+      "peak_frame_score": 0.99904,
+      "frame_scores": [
+        0.996873,
+        0.996034,
+        0.997821,
+        0.993515,
+        0.997596,
+        0.996924,
+        0.960078,
+        0.998388,
+        0.998002,
+        0.99904,
+        0.996252,
+        0.997144
+      ],
+      "gradcam_overlay_path": "demo/defense_walkthrough/case1_gradcam_overlay.png",
+      "gradcam_overlay_sha256": "191e04efb12514026d3422fd3b529962ad9b0e265ccd96b3964154e6430737b5"
+    },
+    "judge": {
+      "mode": "deterministic",
+      "verdict": "SYNTHETIC",
+      "calibrated_score": 0.899,
+      "siem_alert_tier": "P1_CRITICAL",
+      "rounds_count": 3,
+      "citations_valid": true,
+      "forensic_justification": "FINDINGS: Detector video-classifier reported SYNTHETIC with confidence 1.00: Frame-level analysis found strong spatial evidence of face manipulation (estimated 100% probability of synthetic content across the sampled frames) [clm-video-classifier-DEFENSE-CASE-1]. Detector rppg reported SYNTHETIC with confidence 0.72: No stable heartbeat signal consistent with a live face was found in the facial skin region (signal quality 28%), moderately suggesting synthetic generation [clm-rppg-DEFENSE-CASE-1]. Detector syncnet reported SYNTHETIC with confidence 0.84: Severe lip-sync mismatch: the audio leads the video by 1 frame (~40 ms), consistent with dubbed audio or synthetic generation [clm-syncnet-DEFENSE-CASE-1].\n\nLIMITATIONS: Cross-examination (MEDIUM) for syncnet: Audio-visual desync detected; cross-examined for narration or foreign dubbing [clm-syncnet-DEFENSE-CASE-1].\n\nDISSENT: No inter-detector dissent or integrity guard override was recorded [verdict-vrd-f336357a3c7d].\n\nCONFIDENCE: Final verdict is SYNTHETIC with calibrated score 0.8990 (95% interval [0.759, 1.000]) [verdict-vrd-f336357a3c7d]. All considered claims are cryptographically sealed under evidence manifest [hash-c816da28a8929b67]."
+    },
+    "court_bundle_verification": {
+      "bundle_path": "tools/evidence_verifier/court_demo/bundles/genuine_video.zip",
+      "bundle_sha256": "0ef25d5218591df5b5f10591d02de66b119e3ff7934923b938d055a83b37ce77",
+      "exit_code": 0,
+      "verified": true,
+      "verifier_summary": {
+        "total": 1,
+        "passed": 1,
+        "failed": 0,
+        "all_valid": true,
+        "results": [
+          {
+            "target": "D:\\DeepFake_Grad\\tools\\evidence_verifier\\court_demo\\bundles\\genuine_video.zip",
+            "is_valid": true,
+            "error_reason": null,
+            "failed_artifacts": [],
+            "checks": [
+              {
+                "name": "artifact_presence",
+                "passed": true,
+                "detail": "All required artifacts present (4 core files + payload/bc5b7906851a97af3e8865b814f770ebd447c7c8d9bae4a15ac648f3de4affef.mp4)"
+              },
+              {
+                "name": "manifest_hashes",
+                "passed": true,
+                "detail": "All 14 SHA-256 checksums matched byte-for-byte"
+              },
+              {
+                "name": "bundle_signature",
+                "passed": true,
+                "detail": "HMAC-SHA256 bundle signature valid (sig=d1c6ee6e0d36c7bf...)"
+              },
+              {
+                "name": "payload_binding",
+                "passed": true,
+                "detail": "Raw payload SHA-256 matches evidence manifest (bc5b7906851a97af...)"
+              },
+              {
+                "name": "ledger_chain_hash",
+                "passed": true,
+                "detail": "Ledger chain hash valid (ab47713ad7185be9...)"
+              },
+              {
+                "name": "record_signature",
+                "passed": true,
+                "detail": "Record HMAC-SHA256 signature valid (b383f840337e2840...)"
+              },
+              {
+                "name": "artifact_chain",
+                "passed": true,
+                "detail": "Sequential SHA-256 artifact chain valid (13 artifacts, head=b741811aa544a7aa...)"
+              },
+              {
+                "name": "ledger_continuity",
+                "passed": true,
+                "detail": "Contiguous ledger chain verified (1 record(s) from GENESIS); checkpoint.json was taken later (ledger_size=3), this record is #1"
+              },
+              {
+                "name": "rfc3161_timestamp",
+                "passed": true,
+                "detail": "RFC 3161 TSA cert trusted (CN=AEGIS Local TSA,OU=Forensic Time-Stamping,O=AEGIS, genTime=2026-12-23T12:25:14.573580+00:00)"
+              },
+              {
+                "name": "ed25519_seal",
+                "passed": true,
+                "detail": "Ed25519 kid=f13edd4957a82f29 (node=aegis-demo-node, TSA time=2026-12-23T12:25:04.765992+00:00, stdlib check)"
+              }
+            ],
+            "summary": {
+              "bundle_format": "unified_signed_bundle",
+              "record_id": "VER-20261223-video-c7ae5954-feeafd16",
+              "job_id": "c7ae5954-d66e-45bb-9a77-4c67cf71319c",
+              "modality": "video",
+              "verdict": "UNCERTAIN",
+              "calibrated_score": 0.4646,
+              "calibration_version": "aegis-calibrator-v1.0",
+              "model_versions": {
+                "rppg": "rppg-chrom-v1.0",
+                "video-classifier": "efficientnet-b0-df40-v1.0"
+              },
+              "created_at_utc": "2026-12-23T12:25:04.727615+00:00",
+              "input_sha256": "bc5b7906851a97af3e8865b814f770ebd447c7c8d9bae4a15ac648f3de4affef",
+              "record_hash": "ab47713ad7185be934d368dd59f6494127126cd334ad73ec8d490c2f3b491000",
+              "debate_rounds_count": 3,
+              "files_verified": 14,
+              "has_ed25519_seal": true,
+              "seal_status": "Ed25519 kid=f13edd4957a82f29 (node=aegis-demo-node, TSA time=2026-12-23T12:25:04.765992+00:00, stdlib check)",
+              "authenticity": "ESTABLISHED",
+              "authenticity_detail": "Ed25519 seal verified against the supplied trusted keyring.",
+              "hmac_key_id": "hk-77987e2dbb7e1aba",
+              "used_public_dev_key": true,
+              "court_bundle_version": "2.0",
+              "artifact_chain_head": "b741811aa544a7aa8b748f974d4d2bac9e3097646d93a83beb21b7e87088b9b1",
+              "has_rfc3161_timestamp": true,
+              "rfc3161_gen_time": "2026-12-23T12:25:14.573580+00:00"
+            }
+          }
+        ]
+      }
+    },
+    "timings_ms": {
+      "stage1_orchestration_and_rppg_gate_ms": 3828.51,
+      "video_inference_and_gradcam_ms": 440.89,
+      "judge_debate_and_citations_ms": 8.39,
+      "court_bundle_verify_ms": 238.13,
+      "case1_total_ms": 4515.92
+    },
+    "exceeded_slow_threshold": false
+  },
+  "case2": {
+    "case_id": "CASE-2",
+    "title": "Deliberately Hard Cases \u2014 Optical Gating & Escalation to UNCERTAIN / INTEGRITY_UNKNOWN",
+    "elapsed_ms": 4.82,
+    "subcases": {
+      "EC-01_low_light_rppg_gate": {
+        "rppg_gate_passed": false,
+        "optical_flags": [
+          "rppg_gate_low_luminance"
+        ],
+        "verdict": "INTEGRITY_UNKNOWN",
+        "calibrated_score": 0.5,
+        "narrative": "FINDINGS: Detector video-classifier reported INCONCLUSIVE with confidence 0.50: Frame-level analysis was borderline (50% probability of synthetic content): the spatial evidence neither confirms nor rules out manipulation [clm-video-classifier-DEFENSE-CASE-2A].\n\nLIMITATIONS: Detector rppg was recorded as a coverage gap (NOT_APPLICABLE) and excluded from voting [clm-rppg-DEFENSE-CASE-2A]. rPPG optical quality gating was active (rppg_gate_low_luminance), so physiological readings were discounted and never counted toward AUTHENTIC [clm-rppg-DEFENSE-CASE-2A]. Cross-examination (LOW) for video-classifier: Detector confidence (0.50) falls in ambiguous borderline zone [0.35, 0.65]; Isolated as non-voting gap in arbitration to prevent noise injection [clm-video-classifier-DEFENSE-CASE-2A]. Cross-examination (HIGH) for rppg: rPPG optical gate: input optics are below rPPG requirements (rppg_gate_low_luminance); Any rPPG output is discounted; a skipped rPPG is a coverage gap, not evidence of authenticity [clm-rppg-DEFENSE-CASE-2A]. Cross-examination (HIGH) for rppg: Mean luminance (20.0/255) violates rPPG lighting threshold (<40.0); Chromatic noise mimics flat synthetic skin [clm-rppg-DEFENSE-CASE-2A].\n\nDISSENT: No inter-detector dissent or integrity guard override was recorded [verdict-vrd-0588b29f96a4].\n\nCONFIDENCE: Final verdict is INTEGRITY_UNKNOWN with calibrated score 0.5000 (95% interval [0.500, 0.500]) [verdict-vrd-0588b29f96a4]. All considered claims are cryptographically sealed under evidence manifest [hash-cb2c34c45858945e]."
+      },
+      "EC-05_ood_human_text": {
+        "verdict": "UNCERTAIN",
+        "calibrated_score": 0.6202,
+        "narrative": "FINDINGS: Detector detector_text reported SYNTHETIC at 0.81, which was discounted to 0.62 (Rule 8D Applied (Text OOD/Divergence Discounting: code_or_technical_domain, ood_human_text, stylometry_classifier_divergence)) [clm-detector_text-DEFENSE-CASE-2B].\n\nLIMITATIONS: No environmental, optical, or modality coverage limitations were triggered [cond-DEFENSE-CASE-2B].\n\nDISSENT: No inter-detector dissent or integrity guard override was recorded [verdict-vrd-bf1475fe097c].\n\nCONFIDENCE: Final verdict is UNCERTAIN with calibrated score 0.6202 (95% interval [0.620, 0.620]) [verdict-vrd-bf1475fe097c]. All considered claims are cryptographically sealed under evidence manifest [hash-e52cd5dd69759931]."
+      },
+      "EC-07_conflicting_bundle": {
+        "verdict": "UNCERTAIN",
+        "bundle_score": 0.91,
+        "verdict_drivers": [
+          "audio"
+        ],
+        "attribution_summary": "Bundle verdict escalated to UNCERTAIN (flag-dominant rule); driven by ['audio']: audio (score=0.9100, reasons=['score_above_synthetic_threshold (0.9100 >= 0.65)', 'hard_integrity_flag:voice_cloning_suspected'])."
+      }
+    }
+  },
+  "fallback_verification": {
+    "fallback_load_ms": 23.15,
+    "sha256_matched": true,
+    "case1_snapshot_sha256": "8b076c8eb2f7bcd97e671000be50a2b638a5e13a49d2e1f285f67887ecd16d69",
+    "case2_snapshot_sha256": "7da36fae9c16549a44d42a2516a37de13e99a071a7b6270c0dd803f2164b87b7"
+  }
+}

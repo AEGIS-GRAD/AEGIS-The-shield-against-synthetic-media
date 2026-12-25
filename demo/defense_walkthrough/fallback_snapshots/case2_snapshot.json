@@ -1,0 +1,29 @@
+{
+  "case_id": "CASE-2",
+  "title": "Deliberately Hard Cases \u2014 Optical Gating & Escalation to UNCERTAIN / INTEGRITY_UNKNOWN",
+  "elapsed_ms": 4.82,
+  "subcases": {
+    "EC-01_low_light_rppg_gate": {
+      "rppg_gate_passed": false,
+      "optical_flags": [
+        "rppg_gate_low_luminance"
+      ],
+      "verdict": "INTEGRITY_UNKNOWN",
+      "calibrated_score": 0.5,
+      "narrative": "FINDINGS: Detector video-classifier reported INCONCLUSIVE with confidence 0.50: Frame-level analysis was borderline (50% probability of synthetic content): the spatial evidence neither confirms nor rules out manipulation [clm-video-classifier-DEFENSE-CASE-2A].\n\nLIMITATIONS: Detector rppg was recorded as a coverage gap (NOT_APPLICABLE) and excluded from voting [clm-rppg-DEFENSE-CASE-2A]. rPPG optical quality gating was active (rppg_gate_low_luminance), so physiological readings were discounted and never counted toward AUTHENTIC [clm-rppg-DEFENSE-CASE-2A]. Cross-examination (LOW) for video-classifier: Detector confidence (0.50) falls in ambiguous borderline zone [0.35, 0.65]; Isolated as non-voting gap in arbitration to prevent noise injection [clm-video-classifier-DEFENSE-CASE-2A]. Cross-examination (HIGH) for rppg: rPPG optical gate: input optics are below rPPG requirements (rppg_gate_low_luminance); Any rPPG output is discounted; a skipped rPPG is a coverage gap, not evidence of authenticity [clm-rppg-DEFENSE-CASE-2A]. Cross-examination (HIGH) for rppg: Mean luminance (20.0/255) violates rPPG lighting threshold (<40.0); Chromatic noise mimics flat synthetic skin [clm-rppg-DEFENSE-CASE-2A].\n\nDISSENT: No inter-detector dissent or integrity guard override was recorded [verdict-vrd-0588b29f96a4].\n\nCONFIDENCE: Final verdict is INTEGRITY_UNKNOWN with calibrated score 0.5000 (95% interval [0.500, 0.500]) [verdict-vrd-0588b29f96a4]. All considered claims are cryptographically sealed under evidence manifest [hash-cb2c34c45858945e]."
+    },
+    "EC-05_ood_human_text": {
+      "verdict": "UNCERTAIN",
+      "calibrated_score": 0.6202,
+      "narrative": "FINDINGS: Detector detector_text reported SYNTHETIC at 0.81, which was discounted to 0.62 (Rule 8D Applied (Text OOD/Divergence Discounting: code_or_technical_domain, ood_human_text, stylometry_classifier_divergence)) [clm-detector_text-DEFENSE-CASE-2B].\n\nLIMITATIONS: No environmental, optical, or modality coverage limitations were triggered [cond-DEFENSE-CASE-2B].\n\nDISSENT: No inter-detector dissent or integrity guard override was recorded [verdict-vrd-bf1475fe097c].\n\nCONFIDENCE: Final verdict is UNCERTAIN with calibrated score 0.6202 (95% interval [0.620, 0.620]) [verdict-vrd-bf1475fe097c]. All considered claims are cryptographically sealed under evidence manifest [hash-e52cd5dd69759931]."
+    },
+    "EC-07_conflicting_bundle": {
+      "verdict": "UNCERTAIN",
+      "bundle_score": 0.91,
+      "verdict_drivers": [
+        "audio"
+      ],
+      "attribution_summary": "Bundle verdict escalated to UNCERTAIN (flag-dominant rule); driven by ['audio']: audio (score=0.9100, reasons=['score_above_synthetic_threshold (0.9100 >= 0.65)', 'hard_integrity_flag:voice_cloning_suspected'])."
+    }
+  }
+}
