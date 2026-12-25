@@ -157,6 +157,8 @@ services:
       - "3000:3000"
     tmpfs:
       - /app/.next:rw,nosuid,size=256m,mode=1777
+      # Job history: without this every save fails on the read-only root, and signed bundles cannot be downloaded.
+      - /app/.jobs:rw,noexec,nosuid,size=32m,mode=1777
       - /tmp:rw,noexec,nosuid,size=64m,mode=1777
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
@@ -507,6 +509,8 @@ services:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:-}
       - AEGIS_LIVE_INFERENCE=${AEGIS_LIVE_INFERENCE:-1}
       - AEGIS_LIVE_INFERENCE_OVERRIDE_REASON=${AEGIS_LIVE_INFERENCE_OVERRIDE_REASON:-}
+      # Must equal the rate the cameras send at, or genuine frames are reported as timestamp jumps.
+      - AEGIS_STREAM_EXPECTED_FPS=${AEGIS_BRIDGE_FPS:-10}
     networks:
       - aegis_net
     healthcheck:
@@ -523,8 +527,13 @@ services:
     container_name: aegis_rtsp_camera_sim
     profiles: [ live ]
     restart: unless-stopped
+    # Re-encoded with one keyframe per second at the bridge's rate. The clip itself has a keyframe only
+    # every 10 s, so a bridge joining in between decoded damaged pictures and failed the PRNU check.
     command: >
-      -re -stream_loop -1 -i /media/authentic_feed.mp4 -c copy -f rtsp -rtsp_transport tcp rtsp://mediamtx:8554/live/camera1
+      -re -stream_loop -1 -i /media/authentic_feed.mp4 -an
+      -c:v libx264 -preset ultrafast -tune zerolatency -crf 18
+      -r ${AEGIS_BRIDGE_FPS:-10} -g ${AEGIS_BRIDGE_FPS:-10}
+      -f rtsp -rtsp_transport tcp rtsp://mediamtx:8554/live/camera1
     volumes:
       - ./web/public/sample_videos:/media:ro
     tmpfs:
@@ -547,7 +556,7 @@ services:
       - INGESTION_HOST=aegis_ingestion
       - INGESTION_PORT=8443
       - CERT_DIR=/certs
-      - TARGET_FPS=10
+      - TARGET_FPS=${AEGIS_BRIDGE_FPS:-10}
     volumes:
       - ./security/transport/certs:/certs:ro
     tmpfs:

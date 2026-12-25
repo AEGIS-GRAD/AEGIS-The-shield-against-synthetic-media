@@ -34,6 +34,9 @@ INGESTION_HOST = os.environ.get("INGESTION_HOST", "aegis_ingestion")
 INGESTION_PORT = int(os.environ.get("INGESTION_PORT", "8443"))
 CERT_DIR = Path(os.environ.get("CERT_DIR", "/certs"))
 TARGET_FPS = float(os.environ.get("TARGET_FPS", "10.0"))
+# Frames discarded after joining a stream: until the next keyframe they can decode as damaged
+# pictures, which the gateway rightly rejects. Keep it longer than the camera's keyframe interval.
+WARMUP_S = float(os.environ.get("BRIDGE_WARMUP_S", "2.5"))
 FRAME_WIDTH = int(os.environ.get("FRAME_WIDTH", "320"))
 FRAME_HEIGHT = int(os.environ.get("FRAME_HEIGHT", "240"))
 
@@ -98,6 +101,9 @@ def open_rtsp_capture(rtsp_url: str) -> cv2.VideoCapture:
         cap = cv2.VideoCapture(rtsp_url, cv2.CAP_FFMPEG)
         if cap.isOpened():
             ret, _ = cap.read()
+            deadline = time.monotonic() + WARMUP_S
+            while ret and time.monotonic() < deadline:
+                ret, _ = cap.read()
             if ret:
                 logger.info("RTSP stream opened successfully: %s", rtsp_url)
                 return cap

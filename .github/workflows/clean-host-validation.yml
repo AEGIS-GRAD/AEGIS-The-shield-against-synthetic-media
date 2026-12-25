@@ -1,0 +1,45 @@
+name: Clean-Host Validation
+
+# Follows the README on a fresh machine: prod profile, live profile, sample verification,
+# offline bundle check and injected attack (Month 4 Week 3 Cyber Task 3).
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "README.md"
+      - "docker-compose.yml"
+      - ".env.example"
+      - "security/tests/clean_host_validation.py"
+      - ".github/workflows/clean-host-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  clean-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show the host
+        run: |
+          docker version
+          docker compose version
+          docker image ls
+          df -h /
+          free -h
+
+      - name: Follow the README
+        run: python3 security/tests/clean_host_validation.py --confirm-clean-host
+
+      - name: Disk after the run
+        if: always()
+        run: df -h /
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean-host-results
+          path: clean_host_results.json

@@ -1,0 +1,110 @@
+{
+  "bundles": [
+    {
+      "file": "genuine_video.zip",
+      "expect": "PASS",
+      "description": "Real video detection: UNCERTAIN (score 0.4646).",
+      "modality": "video",
+      "source_media": "web/public/sample_videos/deepfake_feed.mp4",
+      "input_sha256": "bc5b7906851a97af3e8865b814f770ebd447c7c8d9bae4a15ac648f3de4affef",
+      "record_id": "VER-20261223-video-c7ae5954-feeafd16",
+      "verdict": "UNCERTAIN",
+      "score": 0.4646,
+      "judge_mode": "expert_deterministic_judge",
+      "detectors": {
+        "video-classifier": {
+          "confidence": 0.3351,
+          "raw_score": 0.3351,
+          "latency_ms": 15683,
+          "model_version": "efficientnet-b0-df40-v1.0"
+        },
+        "rppg": {
+          "confidence": 0.7928,
+          "raw_score": 0.8964,
+          "latency_ms": 8434,
+          "model_version": "rppg-chrom-v1.0"
+        }
+      }
+    },
+    {
+      "file": "genuine_image.zip",
+      "expect": "PASS",
+      "description": "Real image detection: AUTHENTIC (score 0.0003).",
+      "modality": "image",
+      "source_media": "web/public/cctv.jpg",
+      "input_sha256": "a8e1eeaa6afe625674bb6ccfa04122c10938b49298b1d3df34037086b6a79731",
+      "record_id": "VER-20261223-image-bcec6f7c-8c78ac75",
+      "verdict": "AUTHENTIC",
+      "score": 0.0003,
+      "judge_mode": "expert_deterministic_judge",
+      "detectors": {
+        "detector_image": {
+          "confidence": 0.0003,
+          "raw_score": -8.2188,
+          "latency_ms": 4737,
+          "model_version": "commfor-model-384-fp16"
+        }
+      }
+    },
+    {
+      "file": "genuine_text.zip",
+      "expect": "PASS",
+      "description": "Real text detection: SYNTHETIC (score 0.7395).",
+      "modality": "text",
+      "source_media": "eval/datasets/hard_negatives/texts/txt_ai_cyber_01_adv_3.txt",
+      "input_sha256": "2269b2953d8d8abecfbbf35464e98d2e266fcc8feba548f1474e79e4edae2588",
+      "record_id": "VER-20261223-text-b1b7b7d2-40d84910",
+      "verdict": "SYNTHETIC",
+      "score": 0.7395,
+      "judge_mode": "expert_deterministic_judge",
+      "detectors": {
+        "detector_text": {
+          "confidence": 0.739502,
+          "raw_score": 0.998962,
+          "latency_ms": 2728,
+          "model_version": "desklib-v1.01-lora-finetuned-fp16"
+        }
+      }
+    },
+    {
+      "file": "tampered_video_swapped_overlay.zip",
+      "expect": "FAIL",
+      "modality": "video",
+      "source": "genuine_video.zip",
+      "failed_artifact": "artifacts/heatmaps/",
+      "description": "One Grad-CAM overlay replaced with the overlay of another frame."
+    },
+    {
+      "file": "tampered_text_edited_narrative.zip",
+      "expect": "FAIL",
+      "modality": "text",
+      "source": "genuine_text.zip",
+      "failed_artifact": "artifacts/narrative.json",
+      "description": "Judge narrative rewritten to say the media is authentic."
+    },
+    {
+      "file": "tampered_image_altered_timestamp.zip",
+      "expect": "FAIL",
+      "modality": "image",
+      "source": "genuine_image.zip",
+      "failed_artifact": "timestamp.tsr",
+      "description": "Trusted timestamp moved back one year, timestamp.json adjusted to match."
+    },
+    {
+      "file": "tampered_text_edited_narrative_resigned.zip",
+      "expect": "FAIL",
+      "modality": "text",
+      "source": "genuine_text.zip",
+      "failed_artifact": "timestamp.tsr",
+      "description": "Narrative rewritten in every file, then all hashes and HMACs recomputed (attacker holds the HMAC key)."
+    },
+    {
+      "file": "tampered_image_backdated_resigned.zip",
+      "expect": "FAIL",
+      "modality": "image",
+      "source": "genuine_image.zip",
+      "failed_artifact": "timestamp.tsr",
+      "description": "Record creation time moved back one year, then all hashes and HMACs recomputed."
+    }
+  ]
+}
