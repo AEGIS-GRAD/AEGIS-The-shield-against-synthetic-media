@@ -318,6 +318,36 @@ class JudgeArbitrator:
             elif "text_multi_signal_human_corroboration" in assess.applied_conditions:
                 discount_note = "Rule 8 Applied (Text Natural Perplexity/Burstiness Human Corroboration)"
                 notes.append(discount_note)
+            elif (
+                c.detector_id in ("detector_text", "text-desklib")
+                and (
+                    set(c.flags)
+                    & {
+                        "ood_text",
+                        "ood_human_text",
+                        "code_or_technical_domain",
+                        "short_text_attenuated",
+                        "chunk_disagreement",
+                        "stylometry_classifier_divergence",
+                    }
+                )
+                and not ("uniform_low_perplexity" in c.flags and "stylometry_synthetic" in c.flags)
+            ):
+                ood_hit = sorted(
+                    set(c.flags)
+                    & {
+                        "ood_text",
+                        "ood_human_text",
+                        "code_or_technical_domain",
+                        "short_text_attenuated",
+                        "chunk_disagreement",
+                        "stylometry_classifier_divergence",
+                    }
+                )
+                eff_conf = round(0.5 + (eff_conf - 0.5) * 0.40, 4)
+                w *= 0.50
+                discount_note = f"Rule 8D Applied (Text OOD/Divergence Discounting: {', '.join(ood_hit)})"
+                notes.append(discount_note)
 
             weighted_conf_sum += eff_conf * w
             total_weight += w
@@ -758,6 +788,44 @@ class JudgeArbitrator:
                     "Rule 8C Applied (Neural Precedence Over Perplexity): Desklib deep semantic features detect LLM synthesis "
                     f"(conf={desklib_claim.confidence:.2f}) despite high perplexity variance."
                 )
+        # 8D: OOD-Aware Text Discounting (short/marginal text, code/technical OOD, chunk disagreement)
+        text_ood_flags = {
+            "ood_text",
+            "ood_human_text",
+            "code_or_technical_domain",
+            "short_text_attenuated",
+            "chunk_disagreement",
+            "uncertain_authorship_band",
+        }
+        matched_ood_flags = sorted(text_flags & text_ood_flags)
+        desklib_ood_discounted = False
+        if desklib_claim and not is_coverage_gap(desklib_claim) and matched_ood_flags:
+            if not text_corroborated_synthetic:
+                desklib_ood_discounted = True
+                discount_reasons.append(
+                    f"Rule 8D Applied (Text OOD-Aware Discounting): DeBERTa/Desklib score "
+                    f"(conf={desklib_claim.confidence:.2f}) discounted due to OOD/uncertainty flags "
+                    f"({', '.join(matched_ood_flags)}); held from decisive synthetic ruling without corroboration."
+                )
+
+        # 8E: Stylometry vs. DeBERTa Disagreement Under Moderate/OOD Confidence
+        stylo_deberta_conflict_uncertain = False
+        has_divergence_flag = "stylometry_classifier_divergence" in text_flags
+        if desklib_claim and not is_coverage_gap(desklib_claim):
+            deberta_moderate_or_ood = (0.35 < desklib_claim.confidence < 0.75) or desklib_ood_discounted
+            stylo_opposes_deberta = (
+                has_divergence_flag
+                or (stylo_claim is not None and (
+                    (desklib_claim.confidence >= 0.55 and stylo_claim.confidence <= 0.35)
+                    or (desklib_claim.confidence <= 0.45 and stylo_claim.confidence >= 0.65)
+                ))
+            )
+            if deberta_moderate_or_ood and stylo_opposes_deberta:
+                stylo_deberta_conflict_uncertain = True
+                discount_reasons.append(
+                    "Rule 8E Applied (Stylometry vs. DeBERTa Conflict Triage): DeBERTa and stylometry "
+                    "disagree under moderate or OOD confidence; ruling held in UNCERTAIN with explicit dissent."
+                )
 
         # ── Precedence Rule Multi-Signal Corroboration Note ──
         for mod_claim in (img_claim, txt_claim):
@@ -803,19 +871,22 @@ class JudgeArbitrator:
                 else:
                     base_w *= 0.10  # 90% discount for Rules 1 & 2
                     accepted_conf = 0.50
-                    discount_note = "Discounted under Precedence Rule (Low Light, Short Clip or rPPG Optical Gate)"
+                    discount_note = (
+                        "Discounted under Rule 1 (Low-Light Inversion), Rule 2 (Short Clip), "
+                        "or rPPG Optical Gate"
+                    )
             elif c.detector_id == "rppg" and face_swap_case:
                 base_w *= 0.20  # 80% discount
-                discount_note = "Discounted under Face-Swap Inpainting Rule"
+                discount_note = "Discounted under Rule 3 (Face-Swap Inpainting Rule)"
             elif c.detector_id == "syncnet" and dubbing_case:
                 base_w *= 0.20  # 80% discount
-                discount_note = "Discounted under Audio Dubbing Rule"
+                discount_note = "Discounted under Rule 4 (Audio Dubbing Rule)"
             elif c.detector_id in ("video-classifier", "rppg") and voice_clone_case:
                 base_w *= 0.25  # 75% discount
-                discount_note = "Discounted under Synthetic Voice Injection Rule (authentic visual donor footage)"
+                discount_note = "Discounted under Rule 5 (Synthetic Voice Injection Rule: authentic visual donor footage)"
             elif c.detector_id == "aasist" and visual_tampering_case:
                 base_w *= 0.25  # 75% discount
-                discount_note = "Discounted under Visual Tampering Rule (authentic speech over manipulated video)"
+                discount_note = "Discounted under Rule 6 (Visual Tampering Rule: authentic speech over manipulated video)"
             elif c.detector_id == "image-exif" and exif_discounted:
                 base_w *= 0.15  # 85% discount
                 accepted_conf = 0.50
@@ -832,6 +903,12 @@ class JudgeArbitrator:
                 base_w *= 0.20  # 80% discount
                 accepted_conf = 0.50
                 discount_note = "Discounted under Rule 8C (perplexity subordinate to deep neural classifier)"
+            elif c.detector_id in ("detector_text", "text-desklib") and desklib_ood_discounted:
+                base_w *= 0.50  # 50% OOD discount
+                accepted_conf = round(0.5 + (accepted_conf - 0.5) * 0.45, 4)
+                discount_note = (
+                    f"Discounted under Rule 8D (Text OOD-Aware Discounting: {', '.join(matched_ood_flags)})"
+                )
 
             weighted_conf_sum += accepted_conf * base_w
             total_weight += base_w
@@ -916,6 +993,9 @@ class JudgeArbitrator:
         )
         if not non_gap_primary_synth and calibrated_score >= SYNTHETIC_VERDICT_THRESHOLD:
             calibrated_score = 0.58
+
+        if stylo_deberta_conflict_uncertain or (desklib_ood_discounted and not text_corroborated_synthetic):
+            calibrated_score = round(min(max(calibrated_score, 0.42), 0.58), 4)
 
         # Step 4: Final Verdict Classification
         if calibrated_score >= SYNTHETIC_VERDICT_THRESHOLD:
