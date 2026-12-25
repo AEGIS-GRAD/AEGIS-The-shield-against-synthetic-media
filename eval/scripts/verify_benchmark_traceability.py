@@ -521,16 +521,30 @@ def check_csv_traceability(repo_root: Path = REPO_ROOT) -> List[str]:
             vgen_rows = list(csv.DictReader(handle))
 
         expected_pairs: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        expected_unobtained: Dict[Tuple[str, str], str] = {}
+        unobtained_map = dict(vgen_recomputed.get("unobtained_datasets") or {})
         for ckpt_id, cinfo in vgen_recomputed["checkpoints"].items():
             for ds_name, ev in cinfo["evaluations"].items():
                 expected_pairs[(ckpt_id, ds_name)] = ev
+            for ds_name, reason in unobtained_map.items():
+                expected_unobtained[(ckpt_id, ds_name)] = reason
 
-        if len(vgen_rows) != len(expected_pairs):
+        expected_total = len(expected_pairs) + len(expected_unobtained)
+        if len(vgen_rows) != expected_total:
             errors.append(
-                f"video_cross_dataset_generalization_matrix.csv row count {len(vgen_rows)} != {len(expected_pairs)}"
+                f"video_cross_dataset_generalization_matrix.csv row count {len(vgen_rows)} != {expected_total}"
             )
         for r in vgen_rows:
             key = (r["checkpoint_id"], r["dataset"])
+            if key in expected_unobtained:
+                if r.get("status", "").strip().upper() != "UNOBTAINED":
+                    errors.append(f"Unobtained row {key} must have status=UNOBTAINED")
+                for col in ("auc", "dr_at_1pct_far", "operating_thresh", "sample_count", "real_count", "fake_count"):
+                    if str(r.get(col, "")).strip() != "":
+                        errors.append(
+                            f"Unobtained row {key} has fabricated value '{r[col]}' in '{col}' (must be empty)."
+                        )
+                continue
             if key not in expected_pairs:
                 errors.append(f"Unexpected row {key} in video_cross_dataset_generalization_matrix.csv")
                 continue

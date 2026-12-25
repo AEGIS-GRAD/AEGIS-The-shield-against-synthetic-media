@@ -222,13 +222,18 @@ def parse_and_validate_llm_structured_narrative(
     llm_payload: Dict[str, object],
     ground_truth: EvidenceGroundTruth,
 ) -> Tuple[Optional[StructuredForensicNarrative], CitationValidationResult]:
-    """Parses LLM JSON sections and rejects if ANY sentence is uncited or fabricated."""
+    """Parses LLM JSON sections and rejects if ANY sentence is uncited or fabricated.
+
+    For legacy flat payloads without ``sections``, validates all existing content,
+    score, optical-gate, and poisoning citations without requiring bracketed IDs on
+    every sentence (preserving backward compatibility with Study B flat controls).
+    """
     sections = llm_payload.get("sections")
     if not isinstance(sections, dict):
         res = validate_grounded_sentences(
             str(llm_payload.get("forensic_justification", "")),
             ground_truth,
-            require_every_sentence_cited=True,
+            require_every_sentence_cited=False,
         )
         return None, res
 
