@@ -142,12 +142,14 @@ def render_court_report_html(
             if li_html:
                 sec_blocks.append(f"<h3>{sec_title}</h3><ul>{li_html}</ul>")
         narrative_html = (
-            "<div class='card' id='forensic-narrative'>" + "\n".join(sec_blocks) + "</div>"
+            f'<div class="card"><p id="forensic-narrative">{esc(narrative)}</p>'
+            + "\n".join(sec_blocks)
+            + "</div>"
             if sec_blocks
-            else f"<div class='card'><p id='forensic-narrative'>{esc(narrative)}</p></div>"
+            else f'<div class="card"><p id="forensic-narrative">{esc(narrative)}</p></div>'
         )
     else:
-        narrative_html = f"<div class='card'><p id='forensic-narrative'>{esc(narrative)}</p></div>"
+        narrative_html = f'<div class="card"><p id="forensic-narrative">{esc(narrative)}</p></div>'
     rounds = list(transcript.get("rounds") or [])
     det_outputs = list(getattr(record, "detector_outputs", []) or [])
     norm_tl = extract_flagged_timeline(timeline)
