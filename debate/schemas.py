@@ -181,6 +181,34 @@ class ClaimAdjudication(BaseModel):
     applied_conditions: List[str] = Field(default_factory=list)
 
 
+class GroundedSentence(BaseModel):
+    """A single court-admissible sentence bound to at least one verified claim or artifact ID."""
+    text: str
+    citations: List[str] = Field(default_factory=list)
+
+
+class StructuredForensicNarrative(BaseModel):
+    """Structured court-admissible report sections produced by the Judge."""
+    findings: List[GroundedSentence] = Field(default_factory=list)
+    limitations: List[GroundedSentence] = Field(default_factory=list)
+    dissent: List[GroundedSentence] = Field(default_factory=list)
+    confidence: List[GroundedSentence] = Field(default_factory=list)
+
+    def render_plain_text(self) -> str:
+        """Flattens structured sections into a readable court narrative."""
+        blocks: List[str] = []
+        for title, items in (
+            ("FINDINGS", self.findings),
+            ("LIMITATIONS", self.limitations),
+            ("DISSENT", self.dissent),
+            ("CONFIDENCE", self.confidence),
+        ):
+            if items:
+                joined = " ".join(s.text.strip() for s in items if s.text.strip())
+                blocks.append(f"{title}: {joined}")
+        return "\n\n".join(blocks)
+
+
 class CourtAdmissibleVerdict(BaseModel):
     verdict_id: str
     job_id: str
@@ -193,7 +221,9 @@ class CourtAdmissibleVerdict(BaseModel):
     coverage_warnings: List[str] = Field(default_factory=list)
     siem_alert_tier: str  # "P1_CRITICAL" | "P2_ELEVATED" | "P4_INFORMATIONAL"
     evidence_manifest_hash: str  # SHA-256 digest of all considered inputs & claims
+    structured_narrative: Optional[StructuredForensicNarrative] = None
     signed_timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
 
     @property
     def is_decisive(self) -> bool:

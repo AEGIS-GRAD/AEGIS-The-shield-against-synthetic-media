@@ -44,14 +44,24 @@ LABEL_COLUMN_CANDIDATES: Tuple[str, ...] = ("label", "true_label", "y_true")
 UNSEEN_LOMO_METHODS = {"wav2lip", "uniface"}
 
 CHECKPOINT_METADATA: Dict[str, Dict[str, str]] = {
-    "baseline_2.0.0_df40": {
-        "name": "EfficientNet-B0 (DF40 Baseline v2.0.0)",
-        "path": "detectors/video-classifier/models/efficientnet_b0_df40_finetuned.pth",
-    },
-    "finetuned_2.1.0_hardneg": {
-        "name": "EfficientNet-B0 (Hard-Negative Fine-Tuned v2.1.0)",
-        "path": "detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth",
-    },
+       "original_ffpp_v1.0": {
+           "name": "EfficientNet-B0 (Original FF++ v1.0)",
+           "path": "detectors/video-classifier/models/ffpp_legacy_baseline/efficientnet_b0_ffpp_finetuned.pth",
+       },
+       "baseline_2.0.0_df40": {
+           "name": "EfficientNet-B0 (DF40 Baseline v2.0.0)",
+           "path": "detectors/video-classifier/models/efficientnet_b0_df40_finetuned.pth",
+       },
+       "finetuned_2.1.0_hardneg": {
+           "name": "EfficientNet-B0 (Frozen Hard-Negative v2.1.0)",
+           "path": "detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth",
+       },
+   }
+
+UNOBTAINED_DATASETS_DEFAULT: Dict[str, str] = {
+    "Celeb-DF-v2": "UNOBTAINED (not staged locally; see eval/DATA.md)",
+    "Wild-Deepfake": "UNOBTAINED (not staged locally; see eval/DATA.md)",
+    "Deepfake-Eval-2024": "UNOBTAINED (not staged locally; see eval/DATA.md)",
 }
 
 
@@ -330,6 +340,7 @@ def _build_slices_from_predictions_rows(
 def run_cross_dataset_evaluation(
     predictions_csv: Path = DEFAULT_PREDICTIONS_CSV,
     target_far: float = 0.01,
+    unobtained_datasets: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """
     Executes cross-dataset / cross-domain generalization evaluation strictly from
@@ -392,6 +403,7 @@ def run_cross_dataset_evaluation(
         "matrix": [],
     }
 
+    measured_dataset_names: set[str] = set()
     for tag in ordered_tags:
         tag_rows = [r for r in all_rows if r.get("model_tag", "measured_checkpoint").strip() == tag]
         meta = CHECKPOINT_METADATA.get(
@@ -399,6 +411,7 @@ def run_cross_dataset_evaluation(
             {"name": tag, "path": source_rel},
         )
         evals = _build_slices_from_predictions_rows(tag_rows, source_rel=source_rel, target_far=target_far)
+        measured_dataset_names.update(evals.keys())
         results["checkpoints"][tag] = {
             "name": meta["name"],
             "path": meta["path"],
@@ -425,6 +438,12 @@ def run_cross_dataset_evaluation(
             }
         )
 
+    results["unobtained_datasets"] = {
+        ds: reason
+        for ds, reason in (unobtained_datasets if unobtained_datasets is not None else UNOBTAINED_DATASETS_DEFAULT).items()
+        if ds not in measured_dataset_names
+    }
+
     return results
 
 
@@ -435,12 +454,17 @@ def format_generalization_matrix_markdown(results: Dict[str, Any]) -> str:
 
     source_csv = results.get("source_csv", "")
     dataset_order = list(results["matrix"][0]["scores"].keys())
+    unobtained = dict(results.get("unobtained_datasets") or {})
 
-    header_cols = ["Model Checkpoint"] + [
-        f"{'Seen' if results['matrix'][0]['scores'][ds]['is_seen'] else 'Unseen'}: {ds} (AUC / DR@1%FAR / N)"
-        for ds in dataset_order
-    ]
-    align_cols = [":---"] + [":---:" for _ in dataset_order]
+    header_cols = (
+        ["Model Checkpoint"]
+        + [
+            f"{'Seen' if results['matrix'][0]['scores'][ds]['is_seen'] else 'Unseen'}: {ds} (AUC / DR@1%FAR / N)"
+            for ds in dataset_order
+        ]
+        + [f"Unseen: {ds}" for ds in unobtained]
+    )
+    align_cols = [":---"] + [":---:" for _ in dataset_order] + [":---:" for _ in unobtained]
 
     lines = [
         "# Video Deepfake Cross-Dataset Generalization Matrix",
@@ -451,7 +475,7 @@ def format_generalization_matrix_markdown(results: Dict[str, Any]) -> str:
         f"> **Raw Per-Video CSV Source**: `{source_csv}`",
         f"> **Operating Criterion**: Detection Rate ($TPR$) measured at fixed **{results['target_far']*100:.0f}% False Alarm Rate** ($FAR = {results['target_far']:.2f}$).",
         "> **Scope Note (`M3-L3` Remediation)**: Simulated score generation (`simulate_model_inference`) has been deleted. "
-        "Only slices with committed per-video model inference predictions in raw CSV are reported; external datasets without local inference predictions (Celeb-DF v2, Wild Deepfake, Deepfake-Eval-2024) are omitted rather than simulated.",
+        "Only slices with committed per-video model inference predictions in raw CSV are reported; external datasets without local inference predictions are explicitly flagged `UNOBTAINED` instead of filled in.",
         "",
         "## 1. Measured Cross-Dataset Generalization Matrix (Seen vs. Unseen)",
         "",
@@ -469,6 +493,8 @@ def format_generalization_matrix_markdown(results: Dict[str, Any]) -> str:
                 cells.append(
                     f"**{sc['auc']:.4f}** / {sc['dr_at_1pct_far']*100:.2f}% (N={sc['sample_count']})"
                 )
+        for _ds in unobtained:
+            cells.append("UNOBTAINED — Not Staged")
         lines.append("| " + " | ".join(cells) + " |")
 
     lines.extend(
@@ -478,17 +504,22 @@ def format_generalization_matrix_markdown(results: Dict[str, Any]) -> str:
             "",
             "## 2. Per-Slice Traceability Table",
             "",
-            "| Checkpoint ID | Dataset Slice | Seen Domain | Samples (N) | Real | Fake | ROC-AUC | DR @ 1% FAR | Source CSV |",
-            "|:---|:---|:---:|---:|---:|---:|---:|---:|:---|",
+            "| Checkpoint ID | Dataset Slice | Status | Seen Domain | Samples (N) | Real | Fake | ROC-AUC | DR @ 1% FAR | Source CSV |",
+            "|:---|:---|:---:|:---:|---:|---:|---:|---:|---:|:---|",
         ]
     )
 
     for ckpt_id, ckpt_info in results["checkpoints"].items():
         for ds_name, ev in ckpt_info["evaluations"].items():
             lines.append(
-                f"| `{ckpt_id}` | `{ds_name}` | `{ev['is_seen']}` | {ev['sample_count']} "
+                f"| `{ckpt_id}` | `{ds_name}` | `MEASURED` | `{ev['is_seen']}` | {ev['sample_count']} "
                 f"| {ev['real_count']} | {ev['fake_count']} | {ev['auc']:.4f} "
                 f"| {ev['dr_at_1pct_far']*100:.2f}% | `{ev['source_csv']}` |"
+            )
+        for ds_name, reason in unobtained.items():
+            lines.append(
+                f"| `{ckpt_id}` | `{ds_name}` | `UNOBTAINED` | `False` |  "
+                f"|  |  |  |  | `{reason}` |"
             )
 
     lines.extend(
@@ -514,6 +545,7 @@ def export_generalization_outputs(results: Dict[str, Any], output_dir: Path) -> 
     md_path.write_text(md_content, encoding="utf-8")
 
     csv_path = output_dir / "video_cross_dataset_generalization_matrix.csv"
+    unobtained = dict(results.get("unobtained_datasets") or {})
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(
@@ -521,6 +553,7 @@ def export_generalization_outputs(results: Dict[str, Any], output_dir: Path) -> 
                 "checkpoint_id",
                 "checkpoint_name",
                 "dataset",
+                "status",
                 "is_seen",
                 "auc",
                 "dr_at_1pct_far",
@@ -538,6 +571,7 @@ def export_generalization_outputs(results: Dict[str, Any], output_dir: Path) -> 
                         ckpt_id,
                         ckpt_info["name"],
                         ds_name,
+                        "MEASURED",
                         eval_info["is_seen"],
                         eval_info["auc"],
                         eval_info["dr_at_1pct_far"],
@@ -546,6 +580,23 @@ def export_generalization_outputs(results: Dict[str, Any], output_dir: Path) -> 
                         eval_info["real_count"],
                         eval_info["fake_count"],
                         eval_info["source_csv"],
+                    ]
+                )
+            for ds_name, reason in unobtained.items():
+                writer.writerow(
+                    [
+                        ckpt_id,
+                        ckpt_info["name"],
+                        ds_name,
+                        "UNOBTAINED",
+                        False,
+                        "",
+                        "",
+                        "",
+                        "",
+                        "",
+                        "",
+                        reason,
                     ]
                 )
 

@@ -1,9 +1,15 @@
-checkpoint_id,checkpoint_name,dataset,is_seen,auc,dr_at_1pct_far,operating_thresh,sample_count,real_count,fake_count,source_csv
-baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),FFpp-DF40-Seen,True,0.9974,0.9417,0.595,439,199,240,eval/reports/video_hardneg_before_after_predictions.csv
-baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),DF40-LOMO-Wav2Lip,False,0.8614,0.1168,0.5892,473,199,274,eval/reports/video_hardneg_before_after_predictions.csv
-baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),DF40-LOMO-UniFace,False,0.9999,0.9912,0.8496,312,199,113,eval/reports/video_hardneg_before_after_predictions.csv
-baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),Low-Light-Optical-OOD,False,0.776,0.2067,0.9076,299,149,150,eval/reports/video_hardneg_before_after_predictions.csv
-finetuned_2.1.0_hardneg,EfficientNet-B0 (Hard-Negative Fine-Tuned v2.1.0),FFpp-DF40-Seen,True,0.9938,0.9542,0.3909,439,199,240,eval/reports/video_hardneg_before_after_predictions.csv
-finetuned_2.1.0_hardneg,EfficientNet-B0 (Hard-Negative Fine-Tuned v2.1.0),DF40-LOMO-Wav2Lip,False,0.9993,0.9927,0.3789,473,199,274,eval/reports/video_hardneg_before_after_predictions.csv
-finetuned_2.1.0_hardneg,EfficientNet-B0 (Hard-Negative Fine-Tuned v2.1.0),DF40-LOMO-UniFace,False,1.0,1.0,0.674,312,199,113,eval/reports/video_hardneg_before_after_predictions.csv
-finetuned_2.1.0_hardneg,EfficientNet-B0 (Hard-Negative Fine-Tuned v2.1.0),Low-Light-Optical-OOD,False,0.9487,0.5933,0.6562,299,149,150,eval/reports/video_hardneg_before_after_predictions.csv
+checkpoint_id,checkpoint_name,dataset,status,is_seen,auc,dr_at_1pct_far,operating_thresh,sample_count,real_count,fake_count,source_csv
+baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),FFpp-DF40-Seen,MEASURED,True,0.9974,0.9417,0.595,439,199,240,eval/reports/video_hardneg_before_after_predictions.csv
+baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),DF40-LOMO-Wav2Lip,MEASURED,False,0.8614,0.1168,0.5892,473,199,274,eval/reports/video_hardneg_before_after_predictions.csv
+baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),DF40-LOMO-UniFace,MEASURED,False,0.9999,0.9912,0.7095,312,199,113,eval/reports/video_hardneg_before_after_predictions.csv
+baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),Low-Light-Optical-OOD,MEASURED,False,0.776,0.2067,0.9076,299,149,150,eval/reports/video_hardneg_before_after_predictions.csv
+baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),Celeb-DF-v2,UNOBTAINED,False,,,,,,,UNOBTAINED (not staged locally; see eval/DATA.md)
+baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),Wild-Deepfake,UNOBTAINED,False,,,,,,,UNOBTAINED (not staged locally; see eval/DATA.md)
+baseline_2.0.0_df40,EfficientNet-B0 (DF40 Baseline v2.0.0),Deepfake-Eval-2024,UNOBTAINED,False,,,,,,,UNOBTAINED (not staged locally; see eval/DATA.md)
+finetuned_2.1.0_hardneg,EfficientNet-B0 (Frozen Hard-Negative v2.1.0),FFpp-DF40-Seen,MEASURED,True,0.9938,0.9542,0.3909,439,199,240,eval/reports/video_hardneg_before_after_predictions.csv
+finetuned_2.1.0_hardneg,EfficientNet-B0 (Frozen Hard-Negative v2.1.0),DF40-LOMO-Wav2Lip,MEASURED,False,0.9993,0.9927,0.3789,473,199,274,eval/reports/video_hardneg_before_after_predictions.csv
+finetuned_2.1.0_hardneg,EfficientNet-B0 (Frozen Hard-Negative v2.1.0),DF40-LOMO-UniFace,MEASURED,False,1.0,1.0,0.514,312,199,113,eval/reports/video_hardneg_before_after_predictions.csv
+finetuned_2.1.0_hardneg,EfficientNet-B0 (Frozen Hard-Negative v2.1.0),Low-Light-Optical-OOD,MEASURED,False,0.9487,0.5933,0.6562,299,149,150,eval/reports/video_hardneg_before_after_predictions.csv
+finetuned_2.1.0_hardneg,EfficientNet-B0 (Frozen Hard-Negative v2.1.0),Celeb-DF-v2,UNOBTAINED,False,,,,,,,UNOBTAINED (not staged locally; see eval/DATA.md)
+finetuned_2.1.0_hardneg,EfficientNet-B0 (Frozen Hard-Negative v2.1.0),Wild-Deepfake,UNOBTAINED,False,,,,,,,UNOBTAINED (not staged locally; see eval/DATA.md)
+finetuned_2.1.0_hardneg,EfficientNet-B0 (Frozen Hard-Negative v2.1.0),Deepfake-Eval-2024,UNOBTAINED,False,,,,,,,UNOBTAINED (not staged locally; see eval/DATA.md)
