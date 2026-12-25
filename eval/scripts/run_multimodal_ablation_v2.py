@@ -118,17 +118,35 @@ def compute_sha256(file_path: Path) -> str:
     return digest.hexdigest().lower()
 
 
-def verify_sha256(file_path: Path, expected_sha256: str) -> str:
+def verify_sha256(
+    file_path: Path,
+    expected_sha256: str,
+    *,
+    allow_eol_normalization: bool = False,
+) -> str:
     """Fail-closed SHA-256 verification for model checkpoints and calibrators."""
     if not file_path.is_file():
         raise FileNotFoundError(f"Required artifact not found: {file_path}")
     actual = compute_sha256(file_path)
     expected = expected_sha256.strip().lower()
-    if actual != expected:
-        raise RuntimeError(
-            f"SHA-256 integrity mismatch for {file_path}: expected {expected}, got {actual}"
-        )
-    return actual
+    if actual == expected:
+        return actual
+    if allow_eol_normalization:
+        raw = file_path.read_bytes()
+        lf_bytes = raw.replace(b"\r\n", b"\n")
+        lf_sha = hashlib.sha256(lf_bytes).hexdigest().lower()
+        crlf_sha = hashlib.sha256(lf_bytes.replace(b"\n", b"\r\n")).hexdigest().lower()
+        if expected in (lf_sha, crlf_sha):
+            logger.info(
+                "SHA-256 matched %s after cross-OS Git EOL normalization (raw=%s..., expected=%s...)",
+                file_path.name,
+                actual[:12],
+                expected[:12],
+            )
+            return expected
+    raise RuntimeError(
+        f"SHA-256 integrity mismatch for {file_path}: expected {expected}, got {actual}"
+    )
 
 
 def load_frozen_registry_config(
@@ -205,7 +223,7 @@ def load_v2_calibrator(
 ) -> LoadedCalibrator:
     """Loads a held-out v2 calibrator JSON via CalibratorRegistry and rejects placeholders."""
     if expected_sha256:
-        verify_sha256(cal_path, expected_sha256)
+        verify_sha256(cal_path, expected_sha256, allow_eol_normalization=True)
     cal = CalibratorRegistry.load_file(cal_path)
     if cal.is_placeholder_synthetic:
         raise ValueError(f"Refusing to load synthetic placeholder calibrator: {cal_path}")

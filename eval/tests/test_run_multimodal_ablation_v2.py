@@ -297,6 +297,29 @@ def test_end_to_end_ablation_runner_with_mock_suite_and_traceable_report(tmp_pat
     assert "dubbed_attacks_only" in report_text
 
 
+def test_verify_sha256_handles_json_eol_and_stays_strict_for_binary(tmp_path: Path):
+    src = REPO_ROOT / "eval" / "calibration" / "checkpoints" / "v2" / "aasist_temperature_v2.0.0.json"
+    expected_crlf_sha = "2add3dab06ca130e6e5aa4ddad0a10a9005c54d4dd741147997d19848a15c081"
+
+    lf_copy = tmp_path / "aasist_temperature_v2.0.0_lf.json"
+    lf_bytes = src.read_bytes().replace(b"\r\n", b"\n")
+    lf_copy.write_bytes(lf_bytes)
+
+    # JSON calibrator loader accepts cross-OS LF vs CRLF match
+    cal = ablation_v2.load_v2_calibrator(lf_copy, expected_sha256=expected_crlf_sha)
+    assert cal.calibrator_version == "2.0.0"
+
+    # Strict default (used for binary checkpoints) still rejects raw-byte mismatch
+    with pytest.raises(RuntimeError, match="SHA-256 integrity mismatch"):
+        ablation_v2.verify_sha256(lf_copy, expected_crlf_sha)
+
+    # Tampered JSON content is rejected even with EOL normalization enabled
+    tampered = tmp_path / "aasist_tampered.json"
+    tampered.write_bytes(lf_bytes.replace(b"2.0788519969055845", b"2.0788519969055846"))
+    with pytest.raises(RuntimeError, match="SHA-256 integrity mismatch"):
+        ablation_v2.load_v2_calibrator(tampered, expected_sha256=expected_crlf_sha)
+
+
 def test_cli_help_exits_zero():
     proc = subprocess.run(
         [sys.executable, str(REPO_ROOT / "eval" / "scripts" / "run_multimodal_ablation_v2.py"), "--help"],
