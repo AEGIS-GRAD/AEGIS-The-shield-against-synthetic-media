@@ -1,0 +1,5 @@
+detector,entry_id,n_samples,baseline_auroc,measured_auroc,auroc_delta,baseline_accuracy,measured_accuracy,accuracy_delta,baseline_ece,measured_ece,ece_delta,avg_latency_ms,p95_latency_ms,device_tag,status
+video-classifier,video-classifier@2.1.0-hardneg-finetuned,2,1.0,1.0,0.0,0.5,0.5,0.0,0.4462,0.3779,-0.0683,3767.4,3784.68,[CONTAINER CPU],PASS
+image,image@1.1.0-hardneg-finetuned,32,0.9609,0.9609,0.0,0.8438,0.8438,0.0,0.1419,0.1419,0.0,157.71,218.98,[CONTAINER CPU],PASS
+detector_text,detector_text@1.0.0-asis,10,1.0,1.0,0.0,0.9,0.9,0.0,0.1141,0.1142,0.0001,792.68,1236.72,[CONTAINER CPU],PASS
+aasist,aasist@1.0.0-asvspoof19,8,1.0,1.0,0.0,0.875,0.875,0.0,0.1654,0.1655,0.0001,308.8,320.91,[CONTAINER CPU],PASS

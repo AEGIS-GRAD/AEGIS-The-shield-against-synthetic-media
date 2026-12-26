@@ -1,0 +1,364 @@
+{
+  "schema_version": "1.0",
+  "mode": "container",
+  "provenance": {
+    "timestamp_utc": "2026-12-26T02:14:47.256497+00:00",
+    "git_commit": "3cecbf9870c616a6bc1c9780f39e41a74b3258aa",
+    "git_branch": "feat/m4-release-validation-suite",
+    "working_tree_dirty": true,
+    "freeze_tag": "m4-w4-model-freeze-v1.1",
+    "registry_path": "model_registry/registry.json",
+    "registry_sha256": "a01fac8bb9c95b5ca0882355b47827ff6ebab272833ea976fd90451ff93d9bca",
+    "smoke_manifest_path": "eval/manifests/freeze_smoke_set.json",
+    "smoke_manifest_sha256": "0c3d10af578bf0a12ad6f0894f592c8ebf44986228584a18e3f340ee69c5e4dc",
+    "expected_smoke_manifest_sha256": "0c3d10af578bf0a12ad6f0894f592c8ebf44986228584a18e3f340ee69c5e4dc",
+    "smoke_manifest_sha256_match": true,
+    "smoke_manifest_modalities": [
+      "aasist",
+      "detector_text",
+      "image",
+      "video-classifier"
+    ],
+    "artifact_checks": [
+      {
+        "detector": "aasist",
+        "artifact": "checkpoint_path",
+        "path": "detectors/aasist/AASIST.pth",
+        "expected_sha256": "51d2d9cf0738172f61e2a384ec50a54a55363240f67c971ed55a92435bc1a1c0",
+        "actual_sha256": "51d2d9cf0738172f61e2a384ec50a54a55363240f67c971ed55a92435bc1a1c0",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "aasist",
+        "artifact": "calibration_path",
+        "path": "eval/calibration/checkpoints/v2/aasist_temperature_v2.0.0.json",
+        "expected_sha256": "2add3dab06ca130e6e5aa4ddad0a10a9005c54d4dd741147997d19848a15c081",
+        "actual_sha256": "2add3dab06ca130e6e5aa4ddad0a10a9005c54d4dd741147997d19848a15c081",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "aasist",
+        "artifact": "manifest_path",
+        "path": "capability_manifests/aasist.json",
+        "expected_sha256": "3487a58c99364026836ddaf41fdb7530eef1a3039ce637811c34638c3b911e38",
+        "actual_sha256": "3487a58c99364026836ddaf41fdb7530eef1a3039ce637811c34638c3b911e38",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "detector_text",
+        "artifact": "checkpoint_path",
+        "path": "detectors/text-detector/models/desklib-base/model.safetensors",
+        "expected_sha256": "c024a1704c65f5a4bffeda58745c58fc0ed67d6ca07b158b068a257238815265",
+        "actual_sha256": "c024a1704c65f5a4bffeda58745c58fc0ed67d6ca07b158b068a257238815265",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "detector_text",
+        "artifact": "calibration_path",
+        "path": "eval/calibration/checkpoints/v2/detector_text_temperature_v2.0.0.json",
+        "expected_sha256": "301bb6aa08061c047b0da9131e3c0c2e7e2867f10438df90bbd34ea6c59ba307",
+        "actual_sha256": "301bb6aa08061c047b0da9131e3c0c2e7e2867f10438df90bbd34ea6c59ba307",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "detector_text",
+        "artifact": "manifest_path",
+        "path": "capability_manifests/detector_text.json",
+        "expected_sha256": "b16d0039e89ebe34834cdb7ea191ee03ffaa371503fc71a641d20ec7d4e6b65c",
+        "actual_sha256": "b16d0039e89ebe34834cdb7ea191ee03ffaa371503fc71a641d20ec7d4e6b65c",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "image",
+        "artifact": "checkpoint_path",
+        "path": "detectors/image/weights/commfor_vit_s_hardneg_v1.1.safetensors",
+        "expected_sha256": "2204630442e62d3fce28204f2b333354602956eef2da1734b18fcefad8664371",
+        "actual_sha256": "2204630442e62d3fce28204f2b333354602956eef2da1734b18fcefad8664371",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "image",
+        "artifact": "calibration_path",
+        "path": "eval/calibration/checkpoints/v2/image_temperature_v2.1.0.json",
+        "expected_sha256": "b19aa108ed73957b279307b132d1d01b148eaaece6e2ec113d203a1e2a66fc34",
+        "actual_sha256": "b19aa108ed73957b279307b132d1d01b148eaaece6e2ec113d203a1e2a66fc34",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "image",
+        "artifact": "manifest_path",
+        "path": "capability_manifests/image.json",
+        "expected_sha256": "2dfacbf48eb51638d939b99978792f4231f7e1592b4983f1a943f83499cefb84",
+        "actual_sha256": "2dfacbf48eb51638d939b99978792f4231f7e1592b4983f1a943f83499cefb84",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "video-classifier",
+        "artifact": "checkpoint_path",
+        "path": "detectors/video-classifier/models/efficientnet_b0_df40_hardneg_v2.1.pth",
+        "expected_sha256": "726aead1aaa748a3e65c1f55e082096fea89a5c65019855a0a9bc0cf043e8a99",
+        "actual_sha256": "726aead1aaa748a3e65c1f55e082096fea89a5c65019855a0a9bc0cf043e8a99",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "video-classifier",
+        "artifact": "calibration_path",
+        "path": "eval/calibration/checkpoints/v2/video_classifier_temperature_v2.1.0.json",
+        "expected_sha256": "2da87038744d1e76d415a382f01a18bcf67652fdf866a094615495194d34733f",
+        "actual_sha256": "2da87038744d1e76d415a382f01a18bcf67652fdf866a094615495194d34733f",
+        "matched": true,
+        "reason": "ok"
+      },
+      {
+        "detector": "video-classifier",
+        "artifact": "manifest_path",
+        "path": "capability_manifests/video-classifier.json",
+        "expected_sha256": "a8bdb205e3d77889a63daa2537d53301a9583026ae1b21069453d8df0ab30ffb",
+        "actual_sha256": "a8bdb205e3d77889a63daa2537d53301a9583026ae1b21069453d8df0ab30ffb",
+        "matched": true,
+        "reason": "ok"
+      }
+    ],
+    "all_artifacts_matched": true,
+    "docker": {
+      "docker_available": true,
+      "server_version": "29.9.3",
+      "images": {
+        "aegis_orchestrator": {
+          "present": false,
+          "image": null,
+          "image_id": null,
+          "repo_digests": []
+        },
+        "aegis_gateway_validator": {
+          "present": false,
+          "image": null,
+          "image_id": null,
+          "repo_digests": []
+        },
+        "aegis_web": {
+          "present": false,
+          "image": null,
+          "image_id": null,
+          "repo_digests": []
+        },
+        "aegis_detector_video_classifier": {
+          "present": true,
+          "image": "gradprojectteccuuuuu-detector_video_classifier",
+          "image_id": "sha256:71d28284c8a1d608e25fa04648b91dc03f4457a777221c16e87263852b027660",
+          "repo_digests": [
+            "gradprojectteccuuuuu-detector_video_classifier@sha256:71d28284c8a1d608e25fa04648b91dc03f4457a777221c16e87263852b027660"
+          ]
+        },
+        "aegis_detector_image": {
+          "present": true,
+          "image": "gradprojectteccuuuuu-detector_image",
+          "image_id": "sha256:e4bc6d3023d6c993d947a0f892f7d48c8158d91f89744003f26108877e73685b",
+          "repo_digests": [
+            "gradprojectteccuuuuu-detector_image@sha256:e4bc6d3023d6c993d947a0f892f7d48c8158d91f89744003f26108877e73685b"
+          ]
+        },
+        "aegis_detector_text": {
+          "present": true,
+          "image": "gradprojectteccuuuuu-detector_text",
+          "image_id": "sha256:6b6f257dca10c60f4ffd1905a53bcc734238c8266c84c91a31efa319915051f7",
+          "repo_digests": [
+            "gradprojectteccuuuuu-detector_text@sha256:6b6f257dca10c60f4ffd1905a53bcc734238c8266c84c91a31efa319915051f7"
+          ]
+        },
+        "aegis_detector_aasist": {
+          "present": true,
+          "image": "gradprojectteccuuuuu-detector_aasist",
+          "image_id": "sha256:b46d189c4185978bfcb13036548e5aa60f045f88b21c376ef1947401051a380c",
+          "repo_digests": [
+            "gradprojectteccuuuuu-detector_aasist@sha256:b46d189c4185978bfcb13036548e5aa60f045f88b21c376ef1947401051a380c"
+          ]
+        },
+        "aegis_detector_rppg": {
+          "present": true,
+          "image": "gradprojectteccuuuuu-detector_rppg",
+          "image_id": "sha256:d98a927f5906e5db5e643af1945c1e06f39871ec193b644e19b200858ce5fc0a",
+          "repo_digests": [
+            "gradprojectteccuuuuu-detector_rppg@sha256:d98a927f5906e5db5e643af1945c1e06f39871ec193b644e19b200858ce5fc0a"
+          ]
+        },
+        "aegis_detector_syncnet": {
+          "present": false,
+          "image": null,
+          "image_id": null,
+          "repo_digests": []
+        },
+        "aegis_live_ingestion_gateway": {
+          "present": false,
+          "image": null,
+          "image_id": null,
+          "repo_digests": []
+        }
+      }
+    }
+  },
+  "tolerance_policy": {
+    "max_auroc_drop": 0.005,
+    "max_accuracy_drop": 0.01,
+    "max_ece_increase": 0.01,
+    "max_score_diff_same_device": 0.0001,
+    "max_score_diff_cross_device": 0.01,
+    "max_avg_latency_ms_cpu": 2500.0,
+    "max_p95_latency_ms_cpu": 4000.0,
+    "max_avg_latency_ms_video_cpu": 5000.0,
+    "max_p95_latency_ms_video_cpu": 7000.0
+  },
+  "baselines_summary": {
+    "video-classifier": {
+      "entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+      "source": "eval/reports/model_freeze_rollback_rehearsal.json"
+    },
+    "detector_text": {
+      "entry_id": "detector_text@1.0.0-asis",
+      "source": "eval/reports/model_freeze_rollback_rehearsal.json"
+    },
+    "aasist": {
+      "entry_id": "aasist@1.0.0-asvspoof19",
+      "source": "eval/reports/model_freeze_rollback_rehearsal.json"
+    },
+    "image": {
+      "entry_id": "image@1.1.0-hardneg-finetuned",
+      "source": "eval/reports/image_hardneg_promotion_rollback.json"
+    }
+  },
+  "smoke_results": [
+    {
+      "detector": "video-classifier",
+      "entry_id": "video-classifier@2.1.0-hardneg-finetuned",
+      "n_samples": 2,
+      "baseline_auroc": 1.0,
+      "measured_auroc": 1.0,
+      "auroc_delta": 0.0,
+      "baseline_accuracy": 0.5,
+      "measured_accuracy": 0.5,
+      "accuracy_delta": 0.0,
+      "baseline_ece": 0.4462,
+      "measured_ece": 0.3779,
+      "ece_delta": -0.0683,
+      "avg_latency_ms": 3767.4,
+      "p95_latency_ms": 3784.68,
+      "device_tag": "[CONTAINER CPU]",
+      "same_device": false,
+      "within_tolerance": true,
+      "breaches": [],
+      "status": "PASS"
+    },
+    {
+      "detector": "image",
+      "entry_id": "image@1.1.0-hardneg-finetuned",
+      "n_samples": 32,
+      "baseline_auroc": 0.9609,
+      "measured_auroc": 0.9609,
+      "auroc_delta": 0.0,
+      "baseline_accuracy": 0.8438,
+      "measured_accuracy": 0.8438,
+      "accuracy_delta": 0.0,
+      "baseline_ece": 0.1419,
+      "measured_ece": 0.1419,
+      "ece_delta": 0.0,
+      "avg_latency_ms": 157.71,
+      "p95_latency_ms": 218.98,
+      "device_tag": "[CONTAINER CPU]",
+      "same_device": true,
+      "within_tolerance": true,
+      "breaches": [],
+      "status": "PASS"
+    },
+    {
+      "detector": "detector_text",
+      "entry_id": "detector_text@1.0.0-asis",
+      "n_samples": 10,
+      "baseline_auroc": 1.0,
+      "measured_auroc": 1.0,
+      "auroc_delta": 0.0,
+      "baseline_accuracy": 0.9,
+      "measured_accuracy": 0.9,
+      "accuracy_delta": 0.0,
+      "baseline_ece": 0.1141,
+      "measured_ece": 0.1142,
+      "ece_delta": 0.0001,
+      "avg_latency_ms": 792.68,
+      "p95_latency_ms": 1236.72,
+      "device_tag": "[CONTAINER CPU]",
+      "same_device": false,
+      "within_tolerance": true,
+      "breaches": [],
+      "status": "PASS"
+    },
+    {
+      "detector": "aasist",
+      "entry_id": "aasist@1.0.0-asvspoof19",
+      "n_samples": 8,
+      "baseline_auroc": 1.0,
+      "measured_auroc": 1.0,
+      "auroc_delta": 0.0,
+      "baseline_accuracy": 0.875,
+      "measured_accuracy": 0.875,
+      "accuracy_delta": 0.0,
+      "baseline_ece": 0.1654,
+      "measured_ece": 0.1655,
+      "ece_delta": 0.0001,
+      "avg_latency_ms": 308.8,
+      "p95_latency_ms": 320.91,
+      "device_tag": "[CONTAINER CPU]",
+      "same_device": false,
+      "within_tolerance": true,
+      "breaches": [],
+      "status": "PASS"
+    }
+  ],
+  "regression_results": [
+    {
+      "suite": "final_edge_case_matrix",
+      "command": "python eval/scripts/run_final_edge_case_verification.py",
+      "expected": "7/7 PASS",
+      "exit_code": 0,
+      "passed": true,
+      "detail": "Wrote D:\\Grad Projectt eccuuuuu\\eval\\reports\\final_edge_case_matrix.csv and D:\\Grad Projectt eccuuuuu\\eval\\reports\\final_edge_case_matrix.md (7/7 PASS)"
+    },
+    {
+      "suite": "court_demo_bundles_offline",
+      "command": "python tools/evidence_verifier/court_demo/verify_demo.py --checksums security/docs/week15/court_demo_checksums.sha256",
+      "expected": "all genuine PASS and tampered FAIL naming tampered artifact",
+      "exit_code": 0,
+      "passed": true,
+      "detail": "Result: ALL AS EXPECTED (8 bundles)"
+    },
+    {
+      "suite": "surveillance_windows_eer",
+      "command": "load_measured_eer_from_csv(surveillance_benchmark_windows.csv)",
+      "expected": "N=136, fused_eer=0.0000, spatial_eer=0.3304",
+      "exit_code": 0,
+      "passed": true,
+      "detail": "N=136, fused_eer=0.0000, spatial_eer=0.3304"
+    },
+    {
+      "suite": "benchmark_traceability_gate",
+      "command": "python eval/scripts/verify_benchmark_traceability.py",
+      "expected": "0 violations",
+      "exit_code": 0,
+      "passed": true,
+      "detail": "[PASS] Zero banned generators detected and every reported benchmark figure verified against raw CSV sources."
+    }
+  ],
+  "error": null,
+  "all_artifacts_matched": true,
+  "all_smoke_within_tolerance": true,
+  "all_regressions_passed": true,
+  "all_within_tolerance": true
+}

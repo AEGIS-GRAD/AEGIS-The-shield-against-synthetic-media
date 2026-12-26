@@ -251,7 +251,12 @@ export function ForensicReportExport({ job, evidence }: { job: any; evidence: Se
                 The PDF/HTML is a rendering. The evidence is the signed bundle. Check it on any machine with the Python 3 standard library only:
               </p>
               <div className="mt-2 flex items-start gap-2">
-                <pre className="flex-1 overflow-x-auto rounded-md bg-background p-2 font-mono text-xs">{VERIFY_COMMAND(bundleName)}</pre>
+                <pre
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Offline verification command"
+                  className="flex-1 overflow-x-auto rounded-md bg-background p-2 font-mono text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >{VERIFY_COMMAND(bundleName)}</pre>
                 <button
                   type="button"
                   aria-label="Copy verify command"

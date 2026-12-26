@@ -100,8 +100,9 @@ test.describe("Stress Tests — Worst-Case UI Scenarios", () => {
     await page.goto("/reports");
     await expect(page.locator("h1")).toBeVisible({ timeout: 10000 });
 
-    // Table must be visible and have rows
+    // Table must be visible and hydrated with rows (avoid WebKit race before /api/jobs resolves)
     await expect(page.locator("table")).toBeVisible({ timeout: 10000 });
+    await expect(page.locator("tbody tr").first()).toBeVisible({ timeout: 10000 });
     const rowCount = await page.locator("tbody tr").count();
     console.log(`\n📊 Report flood: ${rowCount} rows rendered.`);
     expect(rowCount).toBeGreaterThan(0);

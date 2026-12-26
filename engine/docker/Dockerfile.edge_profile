@@ -25,12 +25,19 @@ RUN pip install --no-cache-dir --upgrade pip==26.3 setuptools==84.2.1 wheel==0.4
         psutil==7.2.2 \
         numpy==2.4.6 \
         scipy==1.17.1 \
+        PyWavelets==1.9.0 \
         opencv-python-headless==4.14.0.94 \
         tabulate==0.10.0 && \
     rm -f /tmp/requirements.txt
 
-# Copy engine codebase
+# Copy engine codebase and live forensic/tracker modules (PRNU, FaceTracker)
 COPY --chown=edgeuser:edgeuser engine /app/engine
+COPY --chown=edgeuser:edgeuser security/__init__.py /app/security/__init__.py
+COPY --chown=edgeuser:edgeuser security/forensics/__init__.py /app/security/forensics/__init__.py
+COPY --chown=edgeuser:edgeuser security/forensics/prnu.py /app/security/forensics/prnu.py
+COPY --chown=edgeuser:edgeuser security/gateway/__init__.py /app/security/gateway/__init__.py
+COPY --chown=edgeuser:edgeuser security/gateway/ingestion/__init__.py /app/security/gateway/ingestion/__init__.py
+COPY --chown=edgeuser:edgeuser security/gateway/ingestion/live_inference.py /app/security/gateway/ingestion/live_inference.py
 RUN chown -R edgeuser:edgeuser /app
 
 ENV PYTHONPATH=/app:/app/engine
@@ -38,7 +45,7 @@ ENV PYTHONPATH=/app:/app/engine
 USER edgeuser
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python -c "import onnxruntime, cv2; print('ok')" || exit 1
+    CMD python -c "import onnxruntime, cv2, pywt; assert hasattr(cv2, 'CascadeClassifier'); print('ok')" || exit 1
 
 # By default, run the edge profiler and output results
 ENTRYPOINT ["python", "/app/engine/benchmark/profile_edge_hardware.py"]

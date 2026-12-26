@@ -596,10 +596,13 @@ def check_csv_traceability(repo_root: Path = REPO_ROOT) -> List[str]:
                     f"results_edge_profiling.csv spatial_ai_eer={r['spatial_ai_eer']} != recomputed {eer_recomputed['spatial_ai_eer']}"
                 )
 
+        edge_stage_csv = repo_root / "engine/benchmark/results_edge_live_stages.csv"
+        edge_stage_vals = _collect_csv_numeric_values(edge_stage_csv) if edge_stage_csv.is_file() else []
         edge_pool = build_allowed_number_pool(
             [266.67, 16.0, 8.0, 30.0, 1.0]
             + _collect_csv_numeric_values(edge_csv)
             + _collect_csv_numeric_values(edge_batch_csv)
+            + edge_stage_vals
         )
         errors.extend(
             verify_markdown_tables_against_csv_pool(
