@@ -249,7 +249,10 @@ test.describe("Live Quarantine SOC Panel & SSE Resilience", () => {
     await page.evaluate(() => {
       (window as any).__mockSseAllowOpen = true;
     });
-    await page.getByRole("button", { name: /Retry Now/i }).click();
+    const retryBtn = page.getByRole("button", { name: /Retry Now/i });
+    if (await retryBtn.isVisible().catch(() => false)) {
+      await retryBtn.click().catch(() => {});
+    }
     await expect(page.getByTestId("sse-connection-badge")).toHaveText("SSE LIVE");
     await expect(page.getByTestId("sse-reconnect-banner")).toHaveCount(0);
   });

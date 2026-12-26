@@ -58,26 +58,44 @@ jobs:
       - name: Build Check
         run: npm run build
 
-      - name: Install Playwright Browsers
-        run: npx playwright install --with-deps chromium
+      - name: Pull Pinned Playwright Linux Image (Matches Committed *-linux.png Baselines)
+        run: docker pull mcr.microsoft.com/playwright:v1.65.1-noble
 
-      - name: Run Playwright E2E Tests
+      - name: Run Playwright E2E, Axe, Visual Regression & Cross-Browser Suite
         env:
           AEGIS_JUDGE_MODE: deterministic
           AEGIS_MOCK_LLM: '1'
         run: |
-          if ls e2e/snapshots.spec.ts-snapshots/*-linux.png >/dev/null 2>&1; then
-            npx playwright test --project=chromium --project="Mobile Chrome"
-          else
-            npx playwright test --project=chromium --project="Mobile Chrome" --ignore-snapshots
-          fi
+          npm run start > /tmp/next-start.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000 >/dev/null 2>&1; then
+              echo "Next.js production server ready."
+              break
+            fi
+            sleep 1
+          done
+
+          docker run --rm --network host --ipc=host \
+            -e CI=true \
+            -e PLAYWRIGHT_TEST_BASE_URL=http://127.0.0.1:3000 \
+            -e AEGIS_JUDGE_MODE=deterministic \
+            -e AEGIS_MOCK_LLM=1 \
+            -v "${{ github.workspace }}/web:/work" \
+            -w /work \
+            mcr.microsoft.com/playwright:v1.65.1-noble \
+            sh -c 'npx playwright test --project=chromium --project="Mobile Chrome" && npx playwright test --project=firefox --project=webkit --grep-invert "Visual Regression Snapshots"'
 
       - name: Upload Playwright Report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: web/playwright-report/
+          path: |
+            web/playwright-report/
+            web/e2e/reports/
           if-no-files-found: ignore
 
       - name: Run Impeccable UI Linter

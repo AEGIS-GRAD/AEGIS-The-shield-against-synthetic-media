@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-21T20:59:17Z",
+  "timestamp": "2026-12-26T01:05:08Z",
   "total_modalities": 7,
   "modalities": {
     "video": {
@@ -154,15 +154,15 @@
       "decisive_false_synthetics": 0,
       "ece": 0.0453,
       "brier_score": 0.0055,
-      "mean_latency_ms": 598.36,
-      "p50_latency_ms": 598.36,
-      "p95_latency_ms": 607.83,
-      "peak_ram_mb": 4049.43,
-      "throughput_samples_per_sec": 34.1,
+      "mean_latency_ms": 615.82,
+      "p50_latency_ms": 527.72,
+      "p95_latency_ms": 818.24,
+      "peak_ram_mb": 3647.88,
+      "throughput_samples_per_sec": 35.0,
       "modality": "live_path",
       "detector": "LiveSurveillancePipeline (Video Swin-Tiny INT8 Fused + Streaming rPPG + Feed-Integrity)",
       "checkpoint": "swin3d_t_surveillance_int8.onnx (GraphOptimizationLevel.ORT_ENABLE_ALL)",
-      "realtime_ratio": 2.2438,
+      "realtime_ratio": 2.3093,
       "realtime_pass": false,
       "window_duration_budget_ms": 266.67,
       "source_csv": "eval/reports/surveillance_benchmark_windows.csv;engine/benchmark/results_edge_profiling.csv"
@@ -217,8 +217,8 @@
     {
       "track": "Live Pipeline Real-Time Ratio (RTR)",
       "month2_value": "0.1770",
-      "month3_value": "2.2438",
-      "delta": "+2.0668",
+      "month3_value": "2.3093",
+      "delta": "+2.1323",
       "direction": "REGRESSED",
       "source_csv": "eval/reports/month2_vs_month1_full_benchmark_raw.csv;eval/reports/surveillance_benchmark_windows.csv;engine/benchmark/results_edge_profiling.csv",
       "forensic_reason": "Month 4 replaced lightweight MobileNetV3 with 3D Video Swin-Tiny + streaming rPPG on CPU emulation."

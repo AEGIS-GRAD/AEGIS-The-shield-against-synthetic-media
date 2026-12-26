@@ -1,11 +1,9 @@
 configuration,precision,kernel_fusion,batch_size,p50_ms,p90_ms,p95_ms,mean_ms,throughput_fps,latency_per_frame_ms,source_sample_video
-Video Swin-Tiny INT8 (Quantized),INT8,Disabled,1,1073.65,1080.12,1080.93,1073.65,14.9,67.1,web/public/sample_videos/authentic_feed.mp4
-Video Swin-Tiny INT8 (Quantized),INT8,Disabled,2,1923.22,1945.93,1948.76,1923.22,16.6,60.1,web/public/sample_videos/authentic_feed.mp4
-Video Swin-Tiny INT8 (Quantized),INT8,Disabled,4,4259.81,4545.37,4581.06,4259.81,15.0,66.56,web/public/sample_videos/authentic_feed.mp4
-Video Swin-Tiny INT8 (Quantized),INT8,Disabled,8,8344.66,8824.33,8884.29,8344.66,15.3,65.19,web/public/sample_videos/authentic_feed.mp4
-Video Swin-Tiny INT8 (Quantized),INT8,Disabled,16,16815.48,17568.53,17662.66,16815.48,15.2,65.69,web/public/sample_videos/authentic_feed.mp4
-Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,1,492.28,518.7,522.0,492.28,32.5,30.77,web/public/sample_videos/authentic_feed.mp4
-Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,2,955.65,964.03,965.07,955.65,33.5,29.86,web/public/sample_videos/authentic_feed.mp4
-Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,4,1841.15,1904.32,1912.21,1841.15,34.8,28.77,web/public/sample_videos/authentic_feed.mp4
-Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,8,3291.36,3292.25,3292.36,3291.36,38.9,25.71,web/public/sample_videos/authentic_feed.mp4
-Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,16,7509.88,7612.31,7625.12,7509.88,34.1,29.34,web/public/sample_videos/authentic_feed.mp4
+Video Swin-Tiny INT8 (Quantized),INT8,Disabled,1,963.66,1059.19,1071.14,980.16,16.3,61.26,web/public/sample_videos/authentic_feed.mp4
+Video Swin-Tiny INT8 (Quantized),INT8,Disabled,2,1840.68,1990.95,2009.73,1885.78,17.0,58.93,web/public/sample_videos/authentic_feed.mp4
+Video Swin-Tiny INT8 (Quantized),INT8,Disabled,4,3542.85,3737.99,3762.38,3611.88,17.7,56.44,web/public/sample_videos/authentic_feed.mp4
+Video Swin-Tiny INT8 (Quantized),INT8,Disabled,8,7220.68,7778.42,7848.14,7423.61,17.2,58.0,web/public/sample_videos/authentic_feed.mp4
+Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,1,508.55,516.03,516.96,507.31,31.5,31.71,web/public/sample_videos/authentic_feed.mp4
+Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,2,927.49,992.01,1000.08,951.51,33.6,29.73,web/public/sample_videos/authentic_feed.mp4
+Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,4,1810.53,1877.68,1886.07,1829.64,35.0,28.59,web/public/sample_videos/authentic_feed.mp4
+Video Swin-Tiny INT8 + Kernel Fusion (Optimized),INT8,Enabled,8,3691.37,3706.97,3708.92,3657.97,35.0,28.58,web/public/sample_videos/authentic_feed.mp4

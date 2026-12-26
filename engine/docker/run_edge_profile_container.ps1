@@ -13,8 +13,12 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "Running Edge Hardware Profiler with --cpus=$Cpus --memory=$Memory..."
-docker run --rm --cpus=$Cpus --memory=$Memory -v "${PWD}/engine/benchmark:/app/engine/benchmark" $ImageTag
+Write-Host "Running Edge Hardware Profiler with --cpus=$Cpus --memory=$Memory --memory-swap=$Memory..."
+docker run --rm --cpus=$Cpus --memory=$Memory --memory-swap=$Memory `
+    -v "${PWD}/engine/benchmark:/app/engine/benchmark" `
+    -v "${PWD}/web/public/sample_videos:/app/web/public/sample_videos:ro" `
+    -v "${PWD}/eval/reports:/app/eval/reports:ro" `
+    $ImageTag
 
 if ($LASTEXITCODE -eq 0) {
     Write-Host "Edge profiling container completed successfully."

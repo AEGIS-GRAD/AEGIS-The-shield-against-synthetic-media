@@ -1,0 +1,82 @@
+{
+  "Live": {
+    "name": "Live",
+    "url": "/live",
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  },
+  "Reports List": {
+    "name": "Reports List",
+    "url": "/reports",
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  },
+  "Sealed Report + Grad-CAM Scrubber": {
+    "name": "Sealed Report + Grad-CAM Scrubber",
+    "url": "/reports/AEG-E2E-SEALED",
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  },
+  "Live Quarantine SOC Panel (QUARANTINED)": {
+    "name": "Live Quarantine SOC Panel (QUARANTINED)",
+    "url": "/live",
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  },
+  "Report Detail (clean_baseline)": {
+    "name": "Report Detail (clean_baseline)",
+    "url": "/reports/clean_baseline",
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  },
+  "Developer Dashboard": {
+    "name": "Developer Dashboard",
+    "url": "/developer",
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  },
+  "RQ3 Study": {
+    "name": "RQ3 Study",
+    "url": "/study",
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  },
+  "Settings": {
+    "name": "Settings",
+    "url": "/settings",
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  },
+  "Home": {
+    "name": "Home",
+    "url": "/",
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  },
+  "Analyze": {
+    "name": "Analyze",
+    "url": "/analyze",
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  }
+}
